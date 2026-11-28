@@ -11,6 +11,7 @@ import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
+import com.rahuldevmurari.expensepro.util.StartupSafety
 import kotlinx.coroutines.flow.StateFlow
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -25,9 +26,14 @@ class ExpenseRepository(
     private val firestoreSyncManager: FirestoreSyncManager,
     context: Context? = null
 ) {
-    val appContext: Context? = context?.applicationContext
+    val appContext: Context? = context?.applicationContext ?: context
     // Lightweight UI settings only (Dark/Light theme)
-    private val uiPrefs = appContext?.getSharedPreferences("expensepro_ui_prefs", Context.MODE_PRIVATE)
+    private val uiPrefs = try {
+        appContext?.getSharedPreferences("expensepro_ui_prefs", Context.MODE_PRIVATE)
+    } catch (t: Throwable) {
+        StartupSafety.recordException("ExpenseRepository", "Failed to open UI SharedPreferences", t)
+        null
+    }
 
     val allTransactions: StateFlow<List<TransactionEntity>> = firestoreSyncManager.transactions
     val allBudgets: StateFlow<List<BudgetEntity>> = firestoreSyncManager.budgets
@@ -67,11 +73,20 @@ class ExpenseRepository(
     // --- UI Preference Only (Dark/Light Theme) ---
 
     fun isDarkTheme(): Boolean {
-        return uiPrefs?.getBoolean("is_dark_theme", true) ?: true
+        return try {
+            uiPrefs?.getBoolean("is_dark_theme", true) ?: true
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseRepository", "Failed to read dark theme preference; defaulting to dark", t)
+            true
+        }
     }
 
     fun setDarkTheme(isDark: Boolean) {
-        uiPrefs?.edit()?.putBoolean("is_dark_theme", isDark)?.apply()
+        try {
+            uiPrefs?.edit()?.putBoolean("is_dark_theme", isDark)?.apply()
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseRepository", "Failed to save dark theme preference", t)
+        }
     }
 
     // --- User Profile & Family (Direct Firestore) ---

@@ -8,6 +8,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import com.rahuldevmurari.expensepro.util.NotificationHelper
 import com.rahuldevmurari.expensepro.util.OperationType
+import com.rahuldevmurari.expensepro.util.StartupSafety
 import com.rahuldevmurari.expensepro.util.handleFirestoreError
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -28,8 +29,9 @@ fun FirestoreSyncManager.stopFamilyGroupListeners() {
 }
 
 fun FirestoreSyncManager.startFamilyGroupListener(rawCode: String) {
+    val firestore = db ?: return
     val code = rawCode.trim().uppercase(Locale.getDefault()).replace(Regex("[^A-Z0-9-]"), "")
-    if (code.isBlank() || auth.currentUser == null) return
+    if (code.isBlank() || auth?.currentUser == null) return
 
     stopFamilyGroupListeners()
     activeFamilyListenerCode = code
@@ -38,7 +40,8 @@ fun FirestoreSyncManager.startFamilyGroupListener(rawCode: String) {
     // Register current user in the shared family room
     uploadFamilyMemberToGroup(code, _userDisplayName.value, "Family Head / Partner")
 
-    val membersCol = db.collection("family_groups").document(code).collection("members")
+    try {
+        val membersCol = firestore.collection("family_groups").document(code).collection("members")
     familyMembersListener = membersCol.addSnapshotListener { snapshot, error ->
         if (error != null) {
             Log.w(TAG, "Family members listener warning: ${error.message}")
@@ -61,7 +64,7 @@ fun FirestoreSyncManager.startFamilyGroupListener(rawCode: String) {
         }
     }
 
-    val famTxCol = db.collection("family_groups").document(code).collection("transactions")
+    val famTxCol = firestore.collection("family_groups").document(code).collection("transactions")
     familyTxListener = famTxCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
         if (error != null) {
             Log.w(TAG, "Family transactions listener warning: ${error.message}")
@@ -97,7 +100,7 @@ fun FirestoreSyncManager.startFamilyGroupListener(rawCode: String) {
                 }
             }
             if (familyTxInitialLoaded) {
-                val myUid = auth.currentUser?.uid
+                val myUid = auth?.currentUser?.uid
                 snapshot.documentChanges.forEach { change ->
                     if (change.type == DocumentChange.Type.ADDED) {
                         val d = change.document
@@ -121,6 +124,9 @@ fun FirestoreSyncManager.startFamilyGroupListener(rawCode: String) {
             updatePendingWrites("family_transactions", pending, snapshot.metadata.isFromCache)
         }
     }
+    } catch (t: Throwable) {
+        StartupSafety.recordException(TAG, "Failed to attach family group listeners", t)
+    }
 }
 
 fun FirestoreSyncManager.uploadFamilyMemberToGroup(
@@ -128,7 +134,8 @@ fun FirestoreSyncManager.uploadFamilyMemberToGroup(
     memberEntryOrName: String,
     defaultRole: String = "Family Member"
 ) {
-    val uid = auth.currentUser?.uid ?: return
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
     val code = rawCode.trim().uppercase(Locale.getDefault()).replace(Regex("[^A-Z0-9-]"), "")
     val parts = memberEntryOrName.split("|")
     val cleanName = (parts.getOrNull(0) ?: memberEntryOrName).trim().take(90)
@@ -138,7 +145,7 @@ fun FirestoreSyncManager.uploadFamilyMemberToGroup(
 
     val memberId = cleanName.lowercase(Locale.getDefault()).replace(Regex("[^a-z0-9]"), "_").take(40)
         .ifBlank { "member_${uid.take(6)}" }
-    val docRef = db.collection("family_groups").document(code).collection("members").document(memberId)
+    val docRef = firestore.collection("family_groups").document(code).collection("members").document(memberId)
     val payload = hashMapOf<String, Any>(
         "id" to memberId,
         "userId" to uid,
@@ -155,13 +162,14 @@ fun FirestoreSyncManager.uploadFamilyMemberToGroup(
 }
 
 fun FirestoreSyncManager.removeFamilyMemberFromGroup(rawCode: String, memberEntryOrName: String) {
-    if (auth.currentUser == null) return
+    val firestore = db ?: return
+    if (auth?.currentUser == null) return
     val code = rawCode.trim().uppercase(Locale.getDefault()).replace(Regex("[^A-Z0-9-]"), "")
     val cleanName = memberEntryOrName.split("|").firstOrNull()?.trim() ?: ""
     if (code.isBlank() || cleanName.isBlank()) return
     val memberId = cleanName.lowercase(Locale.getDefault()).replace(Regex("[^a-z0-9]"), "_").take(40)
     if (memberId.isNotBlank()) {
-        val docRef = db.collection("family_groups").document(code).collection("members").document(memberId)
+        val docRef = firestore.collection("family_groups").document(code).collection("members").document(memberId)
         docRef.delete()
             .addOnSuccessListener { markCloudSyncedNow() }
             .addOnFailureListener { e ->
@@ -171,12 +179,13 @@ fun FirestoreSyncManager.removeFamilyMemberFromGroup(rawCode: String, memberEntr
 }
 
 internal fun FirestoreSyncManager.uploadTransactionToFamilyGroup(rawCode: String, tx: TransactionEntity) {
-    val uid = auth.currentUser?.uid ?: return
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
     val code = rawCode.trim().uppercase(Locale.getDefault()).replace(Regex("[^A-Z0-9-]"), "")
     if (code.isBlank()) return
 
     val addedBy = tx.remarks.ifBlank { _userDisplayName.value }
-    val famDocRef = db.collection("family_groups").document(code).collection("transactions").document(tx.id)
+    val famDocRef = firestore.collection("family_groups").document(code).collection("transactions").document(tx.id)
     val payload = hashMapOf<String, Any>(
         "id" to tx.id,
         "userId" to uid,

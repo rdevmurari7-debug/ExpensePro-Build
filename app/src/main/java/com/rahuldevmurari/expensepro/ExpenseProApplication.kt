@@ -1,0 +1,39 @@
+package com.rahuldevmurari.expensepro
+
+import android.app.Application
+import android.util.Log
+import com.rahuldevmurari.expensepro.util.StartupSafety
+
+class ExpenseProApplication : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        try {
+            StartupSafety.ensureFirebaseInitialized(this)
+        } catch (t: Throwable) {
+            Log.e(TAG, "Unexpected error during Application.onCreate Firebase init", t)
+        }
+
+        try {
+            val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+                try {
+                    StartupSafety.recordException(
+                        TAG,
+                        "Uncaught exception on thread ${thread.name}",
+                        throwable
+                    )
+                } catch (_: Throwable) {
+                    // Never mask the original uncaught exception
+                }
+                defaultHandler?.uncaughtException(thread, throwable)
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException(TAG, "Failed to install uncaught exception logger", t)
+        }
+    }
+
+    companion object {
+        private const val TAG = "ExpenseProApplication"
+    }
+}

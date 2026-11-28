@@ -51,55 +51,69 @@ object NotificationHelper {
     }
 
     fun loadSettings(context: Context): NotificationSettings {
-        val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return NotificationSettings(
-            masterEnabled = p.getBoolean("master_enabled", true),
-            udhaarOverdue = p.getBoolean("udhaar_overdue", true),
-            recurringAlerts = p.getBoolean("recurring_alerts", true),
-            budgetAlerts = p.getBoolean("budget_alerts", true),
-            upcomingBills = p.getBoolean("upcoming_bills", true),
-            lowBalance = p.getBoolean("low_balance", true),
-            highExpense = p.getBoolean("high_expense", true),
-            gullakMilestones = p.getBoolean("gullak_milestones", true),
-            dailyReminders = p.getBoolean("daily_reminders", true),
-            weeklyMonthlySummary = p.getBoolean("weekly_monthly_summary", true),
-            smsFamilyAlerts = p.getBoolean("sms_family_alerts", true),
-            mileageAlerts = p.getBoolean("mileage_alerts", true),
-            highExpenseLimit = p.getFloat("high_expense_limit", 5000f).toDouble(),
-            lowCashLimit = p.getFloat("low_cash_limit", 500f).toDouble(),
-            lowBankLimit = p.getFloat("low_bank_limit", 2000f).toDouble()
-        )
+        return try {
+            val p = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            NotificationSettings(
+                masterEnabled = p.getBoolean("master_enabled", true),
+                udhaarOverdue = p.getBoolean("udhaar_overdue", true),
+                recurringAlerts = p.getBoolean("recurring_alerts", true),
+                budgetAlerts = p.getBoolean("budget_alerts", true),
+                upcomingBills = p.getBoolean("upcoming_bills", true),
+                lowBalance = p.getBoolean("low_balance", true),
+                highExpense = p.getBoolean("high_expense", true),
+                gullakMilestones = p.getBoolean("gullak_milestones", true),
+                dailyReminders = p.getBoolean("daily_reminders", true),
+                weeklyMonthlySummary = p.getBoolean("weekly_monthly_summary", true),
+                smsFamilyAlerts = p.getBoolean("sms_family_alerts", true),
+                mileageAlerts = p.getBoolean("mileage_alerts", true),
+                highExpenseLimit = p.getFloat("high_expense_limit", 5000f).toDouble(),
+                lowCashLimit = p.getFloat("low_cash_limit", 500f).toDouble(),
+                lowBankLimit = p.getFloat("low_bank_limit", 2000f).toDouble()
+            )
+        } catch (t: Throwable) {
+            StartupSafety.recordException("NotificationHelper", "Failed to load notification settings; using defaults", t)
+            NotificationSettings()
+        }
     }
 
     fun saveSettings(context: Context, settings: NotificationSettings) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean("master_enabled", settings.masterEnabled)
-            .putBoolean("udhaar_overdue", settings.udhaarOverdue)
-            .putBoolean("recurring_alerts", settings.recurringAlerts)
-            .putBoolean("budget_alerts", settings.budgetAlerts)
-            .putBoolean("upcoming_bills", settings.upcomingBills)
-            .putBoolean("low_balance", settings.lowBalance)
-            .putBoolean("high_expense", settings.highExpense)
-            .putBoolean("gullak_milestones", settings.gullakMilestones)
-            .putBoolean("daily_reminders", settings.dailyReminders)
-            .putBoolean("weekly_monthly_summary", settings.weeklyMonthlySummary)
-            .putBoolean("sms_family_alerts", settings.smsFamilyAlerts)
-            .putBoolean("mileage_alerts", settings.mileageAlerts)
-            .putFloat("high_expense_limit", settings.highExpenseLimit.coerceAtLeast(100.0).toFloat())
-            .putFloat("low_cash_limit", settings.lowCashLimit.coerceAtLeast(0.0).toFloat())
-            .putFloat("low_bank_limit", settings.lowBankLimit.coerceAtLeast(0.0).toFloat())
-            .apply()
+        try {
+            (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("master_enabled", settings.masterEnabled)
+                .putBoolean("udhaar_overdue", settings.udhaarOverdue)
+                .putBoolean("recurring_alerts", settings.recurringAlerts)
+                .putBoolean("budget_alerts", settings.budgetAlerts)
+                .putBoolean("upcoming_bills", settings.upcomingBills)
+                .putBoolean("low_balance", settings.lowBalance)
+                .putBoolean("high_expense", settings.highExpense)
+                .putBoolean("gullak_milestones", settings.gullakMilestones)
+                .putBoolean("daily_reminders", settings.dailyReminders)
+                .putBoolean("weekly_monthly_summary", settings.weeklyMonthlySummary)
+                .putBoolean("sms_family_alerts", settings.smsFamilyAlerts)
+                .putBoolean("mileage_alerts", settings.mileageAlerts)
+                .putFloat("high_expense_limit", settings.highExpenseLimit.coerceAtLeast(100.0).toFloat())
+                .putFloat("low_cash_limit", settings.lowCashLimit.coerceAtLeast(0.0).toFloat())
+                .putFloat("low_bank_limit", settings.lowBankLimit.coerceAtLeast(0.0).toFloat())
+                .apply()
+        } catch (t: Throwable) {
+            StartupSafety.recordException("NotificationHelper", "Failed to save notification settings", t)
+        }
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                NotificationManagerCompat.from(context).areNotificationsEnabled()
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("NotificationHelper", "Failed to check notification permission", t)
+            false
         }
     }
 
@@ -109,38 +123,42 @@ object NotificationHelper {
      */
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                ?: return
+            try {
+                val nm = (context.applicationContext ?: context).getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    ?: return
 
-            val instantChannel = NotificationChannel(
-                CHANNEL_INSTANT,
-                "Instant Alerts",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Budget alerts, high expense, low balance, auto-recurring & family alerts"
-                enableVibration(true)
+                val instantChannel = NotificationChannel(
+                    CHANNEL_INSTANT,
+                    "Instant Alerts",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Budget alerts, high expense, low balance, auto-recurring & family alerts"
+                    enableVibration(true)
+                }
+
+                val remindersChannel = NotificationChannel(
+                    CHANNEL_REMINDERS,
+                    "Reminders & Udhaar",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Daily Hisab reminder, safe-to-spend, Udhaar overdue & upcoming bills/EMI"
+                    enableVibration(true)
+                }
+
+                val summaryChannel = NotificationChannel(
+                    CHANNEL_SUMMARY,
+                    "Summaries & Milestones",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Gullak milestones, mileage updates, weekly & monthly PDF summaries"
+                }
+
+                nm.createNotificationChannel(instantChannel)
+                nm.createNotificationChannel(remindersChannel)
+                nm.createNotificationChannel(summaryChannel)
+            } catch (t: Throwable) {
+                StartupSafety.recordException("NotificationHelper", "Failed to create notification channels", t)
             }
-
-            val remindersChannel = NotificationChannel(
-                CHANNEL_REMINDERS,
-                "Reminders & Udhaar",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                description = "Daily Hisab reminder, safe-to-spend, Udhaar overdue & upcoming bills/EMI"
-                enableVibration(true)
-            }
-
-            val summaryChannel = NotificationChannel(
-                CHANNEL_SUMMARY,
-                "Summaries & Milestones",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Gullak milestones, mileage updates, weekly & monthly PDF summaries"
-            }
-
-            nm.createNotificationChannel(instantChannel)
-            nm.createNotificationChannel(remindersChannel)
-            nm.createNotificationChannel(summaryChannel)
         }
     }
 

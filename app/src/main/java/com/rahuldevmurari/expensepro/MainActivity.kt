@@ -50,6 +50,7 @@ import com.rahuldevmurari.expensepro.util.ApkInstallerUtil
 import com.rahuldevmurari.expensepro.util.AppLanguageManager
 import com.rahuldevmurari.expensepro.util.ExpenseWorkScheduler
 import com.rahuldevmurari.expensepro.util.NotificationHelper
+import com.rahuldevmurari.expensepro.util.StartupSafety
 import com.rahuldevmurari.expensepro.widget.ExpenseWidgetProvider
 import com.google.firebase.auth.FirebaseAuth
 import java.text.SimpleDateFormat
@@ -60,64 +61,137 @@ class MainActivity : FragmentActivity() {
     private val pendingRouteFromIntent = mutableStateOf<String?>(null)
 
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLanguageManager.wrapContext(newBase))
+        val wrapped = try {
+            AppLanguageManager.wrapContext(newBase)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "Failed to wrap base context locale", t)
+            newBase
+        }
+        super.attachBaseContext(wrapped)
     }
 
     private fun processLaunchIntent(intent: Intent?) {
         if (intent == null) return
-        if (intent.getBooleanExtra(ExpenseWidgetProvider.EXTRA_OPEN_ADD_TX, false)) {
-            openAddTxTrigger.value = true
-            intent.removeExtra(ExpenseWidgetProvider.EXTRA_OPEN_ADD_TX)
-        }
-        val targetRoute = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_SCREEN)
-        if (!targetRoute.isNullOrBlank()) {
-            pendingRouteFromIntent.value = targetRoute
-            intent.removeExtra(NotificationHelper.EXTRA_OPEN_SCREEN)
+        try {
+            if (intent.getBooleanExtra(ExpenseWidgetProvider.EXTRA_OPEN_ADD_TX, false)) {
+                openAddTxTrigger.value = true
+                intent.removeExtra(ExpenseWidgetProvider.EXTRA_OPEN_ADD_TX)
+            }
+            val targetRoute = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_SCREEN)
+            if (!targetRoute.isNullOrBlank()) {
+                pendingRouteFromIntent.value = targetRoute
+                intent.removeExtra(NotificationHelper.EXTRA_OPEN_SCREEN)
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "Failed to process launch intent extras", t)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
-        processLaunchIntent(intent)
+        try {
+            setIntent(intent)
+            processLaunchIntent(intent)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "Failed handling onNewIntent", t)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+
+        try {
+            enableEdgeToEdge()
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "enableEdgeToEdge failed on startup", t)
+        }
+
+        val appCtx = applicationContext ?: this
+        try {
+            StartupSafety.ensureFirebaseInitialized(appCtx)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "Firebase startup check failed", t)
+        }
+
         processLaunchIntent(intent)
-        NotificationHelper.ensureChannels(applicationContext)
-        ApkInstallerUtil.recordInstalledVersionAndClearUpdateAlerts(applicationContext)
-        ExpenseWorkScheduler.scheduleAll(applicationContext)
+
+        try {
+            NotificationHelper.ensureChannels(appCtx)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "Notification channel creation failed", t)
+        }
+
+        try {
+            ApkInstallerUtil.recordInstalledVersionAndClearUpdateAlerts(appCtx)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "Startup update alert cleanup failed", t)
+        }
+
+        try {
+            ExpenseWorkScheduler.scheduleAll(appCtx)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "WorkManager scheduling failed on startup", t)
+        }
+
         setContent {
             val context = LocalContext.current
-            var currentUser by remember { mutableStateOf(AuthManager.currentUser) }
+            var currentUser by remember {
+                mutableStateOf(AuthManager.getCurrentUserSafely(context))
+            }
 
-            val isBiometricLockConfigured = remember { BiometricAuthManager.isBiometricLockEnabled(context) }
+            val isBiometricLockConfigured = remember {
+                StartupSafety.runSafely("MainActivity", "read biometric lock setting", false) {
+                    BiometricAuthManager.isBiometricLockEnabled(context)
+                }
+            }
             var isAppUnlocked by rememberSaveable { mutableStateOf(!isBiometricLockConfigured) }
 
             DisposableEffect(Unit) {
+                val firebaseAuth = AuthManager.getAuthOrNull(context)
                 val listener = FirebaseAuth.AuthStateListener { auth ->
-                    currentUser = auth.currentUser
+                    try {
+                        val user = auth.currentUser
+                        currentUser = user
+                        StartupSafety.setUserIdentifierSafely(user?.uid)
+                    } catch (t: Throwable) {
+                        StartupSafety.recordException("MainActivity", "Error in AuthStateListener callback", t)
+                    }
                 }
-                AuthManager.auth.addAuthStateListener(listener)
+                try {
+                    firebaseAuth?.addAuthStateListener(listener)
+                } catch (t: Throwable) {
+                    StartupSafety.recordException("MainActivity", "Failed to add AuthStateListener", t)
+                }
                 onDispose {
-                    AuthManager.auth.removeAuthStateListener(listener)
+                    try {
+                        firebaseAuth?.removeAuthStateListener(listener)
+                    } catch (t: Throwable) {
+                        StartupSafety.recordException("MainActivity", "Failed to remove AuthStateListener", t)
+                    }
                 }
             }
 
             // Silent Auto-Sign-In on App Startup
             LaunchedEffect(Unit) {
-                val credentialManager = CredentialManager.create(context)
-                AuthManager.attemptAutoSignIn(
-                    context = context,
-                    credentialManager = credentialManager,
-                    onAuthSuccess = {
-                        currentUser = AuthManager.currentUser
-                    },
-                    onUnauthenticated = {},
-                    scope = this
-                )
+                try {
+                    val credentialManager = try {
+                        CredentialManager.create(context)
+                    } catch (t: Throwable) {
+                        StartupSafety.recordException("MainActivity", "CredentialManager.create failed on startup", t)
+                        null
+                    }
+                    AuthManager.attemptAutoSignIn(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthSuccess = {
+                            currentUser = AuthManager.getCurrentUserSafely(context)
+                        },
+                        onUnauthenticated = {},
+                        scope = this
+                    )
+                } catch (t: Throwable) {
+                    StartupSafety.recordException("MainActivity", "Silent auto-sign-in failed on startup", t)
+                }
             }
 
             val signedInUser = currentUser
@@ -134,7 +208,7 @@ class MainActivity : FragmentActivity() {
                 MyApplicationTheme(darkTheme = true) {
                     AuthScreen(
                         onAuthSuccess = {
-                            currentUser = AuthManager.currentUser
+                            currentUser = AuthManager.getCurrentUserSafely(context)
                         }
                     )
                 }
@@ -144,9 +218,17 @@ class MainActivity : FragmentActivity() {
                         FirestoreSyncManager(context)
                     }
                     DisposableEffect(signedInUser.uid) {
-                        firestoreSyncManager.startSyncing()
+                        try {
+                            firestoreSyncManager.startSyncing()
+                        } catch (t: Throwable) {
+                            StartupSafety.recordException("MainActivity", "Failed to start FirestoreSyncManager", t)
+                        }
                         onDispose {
-                            firestoreSyncManager.stopSyncing()
+                            try {
+                                firestoreSyncManager.stopSyncing()
+                            } catch (t: Throwable) {
+                                StartupSafety.recordException("MainActivity", "Failed to stop FirestoreSyncManager", t)
+                            }
                         }
                     }
                     val repository = remember(signedInUser.uid) {
@@ -215,7 +297,11 @@ fun ExpenseProMainApp(
 
     // Silent once-per-session GitHub Releases update check on app launch
     LaunchedEffect(Unit) {
-        viewModel.checkForAppUpdate(isManual = false)
+        try {
+            viewModel.checkForAppUpdate(isManual = false)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "Silent GitHub update check failed", t)
+        }
     }
 
     // Request POST_NOTIFICATIONS ONLY on Android 13+ (API 33+); Android 6.0-12 needs no runtime prompt
@@ -224,14 +310,18 @@ fun ExpenseProMainApp(
     ) { /* Gracefully respected regardless of user choice */ }
 
     LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
             }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "Notification permission check/request failed", t)
         }
     }
 

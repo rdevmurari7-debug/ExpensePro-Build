@@ -11,8 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import com.rahuldevmurari.expensepro.R
-import com.google.firebase.auth.FirebaseAuth
+import com.rahuldevmurari.expensepro.auth.AuthManager
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
@@ -29,13 +28,29 @@ class RecurringAndAlertsWorker(
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
 
+    @android.annotation.SuppressLint("DiscouragedApi")
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         NotificationHelper.ensureChannels(ctx)
 
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.success()
+        if (!StartupSafety.ensureFirebaseInitialized(ctx)) {
+            return Result.success()
+        }
+
+        val uid = AuthManager.getCurrentUserSafely(ctx)?.uid ?: return Result.success()
         val db = try {
-            FirebaseFirestore.getInstance(ctx.getString(R.string.firestore_database_id)).apply {
+            val dbIdRes = ctx.resources.getIdentifier("firestore_database_id", "string", ctx.packageName)
+            val dbId = if (dbIdRes != 0) ctx.getString(dbIdRes).trim() else ""
+            val instance = if (dbId.isNotBlank()) {
+                try {
+                    FirebaseFirestore.getInstance(dbId)
+                } catch (_: Throwable) {
+                    FirebaseFirestore.getInstance()
+                }
+            } else {
+                FirebaseFirestore.getInstance()
+            }
+            instance.apply {
                 try {
                     firestoreSettings = FirebaseFirestoreSettings.Builder()
                         .setLocalCacheSettings(
@@ -44,11 +59,11 @@ class RecurringAndAlertsWorker(
                                 .build()
                         )
                         .build()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
-        } catch (e: Exception) {
-            Log.w("RecurringAlertsWorker", "Firestore init skipped: ${e.message}")
+        } catch (t: Throwable) {
+            StartupSafety.recordException("RecurringAlertsWorker", "Firestore init skipped in worker", t)
             return Result.retry()
         }
 
@@ -257,9 +272,9 @@ object ExpenseWorkScheduler {
     private const val IMMEDIATE_WORK_NAME = "expensepro_recurring_and_alerts_now"
 
     fun scheduleAll(context: Context) {
-        val appCtx = context.applicationContext
-        NotificationHelper.ensureChannels(appCtx)
         try {
+            val appCtx = context.applicationContext ?: context
+            NotificationHelper.ensureChannels(appCtx)
             val periodicRequest = PeriodicWorkRequestBuilder<RecurringAndAlertsWorker>(
                 4, TimeUnit.HOURS
             ).build()
@@ -269,22 +284,22 @@ object ExpenseWorkScheduler {
                 ExistingPeriodicWorkPolicy.KEEP,
                 periodicRequest
             )
-        } catch (e: Exception) {
-            Log.w("ExpenseWorkScheduler", "Could not enqueue periodic work: ${e.message}")
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not enqueue periodic work", t)
         }
     }
 
     fun runCheckNow(context: Context) {
-        val appCtx = context.applicationContext
         try {
+            val appCtx = context.applicationContext ?: context
             val oneTime = OneTimeWorkRequestBuilder<RecurringAndAlertsWorker>().build()
             WorkManager.getInstance(appCtx).enqueueUniqueWork(
                 IMMEDIATE_WORK_NAME,
                 ExistingWorkPolicy.REPLACE,
                 oneTime
             )
-        } catch (e: Exception) {
-            Log.w("ExpenseWorkScheduler", "Could not enqueue immediate check: ${e.message}")
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not enqueue immediate check", t)
         }
     }
 }
@@ -292,9 +307,13 @@ object ExpenseWorkScheduler {
 class BootCompletedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         if (context == null || intent == null) return
-        val action = intent.action
-        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            ExpenseWorkScheduler.scheduleAll(context.applicationContext)
+        try {
+            val action = intent.action
+            if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                ExpenseWorkScheduler.scheduleAll(context.applicationContext ?: context)
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("BootCompletedReceiver", "Failed handling boot broadcast", t)
         }
     }
 }

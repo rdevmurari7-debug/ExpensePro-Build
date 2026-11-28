@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.rahuldevmurari.expensepro.auth.AuthManager
+import com.rahuldevmurari.expensepro.util.StartupSafety
 
 @Composable
 fun AuthScreen(
@@ -32,10 +33,17 @@ fun AuthScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
-    val credentialManager = remember { CredentialManager.create(context) }
+    val credentialManager = remember {
+        try {
+            CredentialManager.create(context)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("AuthScreen", "CredentialManager.create failed", t)
+            null
+        }
+    }
 
     var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(StartupSafety.startupWarning) }
 
     Surface(
         modifier = Modifier.fillMaxSize(),

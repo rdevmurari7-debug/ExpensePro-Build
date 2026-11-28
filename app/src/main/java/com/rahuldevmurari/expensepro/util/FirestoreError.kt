@@ -1,7 +1,7 @@
 package com.rahuldevmurari.expensepro.util
 
 import android.util.Log
-import com.google.firebase.auth.FirebaseAuth
+import com.rahuldevmurari.expensepro.auth.AuthManager
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,32 +15,37 @@ enum class OperationType(val value: String) {
 }
 
 fun handleFirestoreError(exception: Exception, operationType: OperationType, path: String?): String {
-    val auth = FirebaseAuth.getInstance()
-    val currentUser = auth.currentUser
+    return try {
+        val currentUser = AuthManager.currentUser
 
-    val providerInfoList = currentUser?.providerData?.map { provider ->
-        JSONObject().apply {
-            put("providerId", provider.providerId)
-            put("email", provider.email)
+        val providerInfoList = currentUser?.providerData?.map { provider ->
+            JSONObject().apply {
+                put("providerId", provider.providerId)
+                put("email", provider.email)
+            }
+        } ?: emptyList()
+
+        val authInfoJson = JSONObject().apply {
+            put("userId", currentUser?.uid)
+            put("email", currentUser?.email)
+            put("emailVerified", currentUser?.isEmailVerified)
+            put("tenantId", currentUser?.tenantId)
+            put("providerInfo", JSONArray(providerInfoList))
         }
-    } ?: emptyList()
 
-    val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
+        val errorInfoJson = JSONObject().apply {
+            put("error", exception.message ?: exception.toString())
+            put("operationType", operationType.value)
+            put("path", path)
+            put("authInfo", authInfoJson)
+        }
+
+        val jsonString = errorInfoJson.toString()
+        StartupSafety.recordException("FirestoreError", "Firestore Error: $jsonString", exception)
+        jsonString
+    } catch (t: Throwable) {
+        Log.e("FirestoreError", "Firestore Error (${operationType.value} on $path): ${exception.message}", exception)
+        Log.w("FirestoreError", "Secondary error building Firestore error payload: ${t.message}")
+        exception.message ?: exception.toString()
     }
-
-    val errorInfoJson = JSONObject().apply {
-        put("error", exception.message ?: exception.toString())
-        put("operationType", operationType.value)
-        put("path", path)
-        put("authInfo", authInfoJson)
-    }
-
-    val jsonString = errorInfoJson.toString()
-    Log.e("FirestoreError", "Firestore Error: $jsonString")
-    return jsonString
 }

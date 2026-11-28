@@ -89,49 +89,61 @@ object ApkInstallerUtil {
      * active update notifications on launch or after updating.
      */
     fun recordInstalledVersionAndClearUpdateAlerts(context: Context) {
-        val appCtx = context.applicationContext
-        val installedName = getInstalledVersionName(appCtx)
-        val installedCode = getInstalledVersionCode(appCtx)
-        val prefs = appCtx.getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
-        val editor = prefs.edit()
-            .putString(KEY_LAST_INSTALLED_VERSION_NAME, installedName)
-            .putLong(KEY_LAST_INSTALLED_VERSION_CODE, installedCode)
+        try {
+            val appCtx = context.applicationContext ?: context
+            val installedName = getInstalledVersionName(appCtx)
+            val installedCode = getInstalledVersionCode(appCtx)
+            val prefs = appCtx.getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+                .putString(KEY_LAST_INSTALLED_VERSION_NAME, installedName)
+                .putLong(KEY_LAST_INSTALLED_VERSION_CODE, installedCode)
 
-        val dismissed = prefs.getString(KEY_DISMISSED_UPDATE_VERSION, "").orEmpty()
-        if (dismissed.isNotBlank() && !isRemoteVersionNewer(dismissed, installedName)) {
-            editor.remove(KEY_DISMISSED_UPDATE_VERSION)
-        }
-        val prompted = prefs.getString(KEY_PROMPTED_UPDATE_VERSION, "").orEmpty()
-        if (prompted.isNotBlank() && !isRemoteVersionNewer(prompted, installedName)) {
-            editor.remove(KEY_PROMPTED_UPDATE_VERSION)
-        }
-        editor.apply()
+            val dismissed = prefs.getString(KEY_DISMISSED_UPDATE_VERSION, "").orEmpty()
+            if (dismissed.isNotBlank() && !isRemoteVersionNewer(dismissed, installedName)) {
+                editor.remove(KEY_DISMISSED_UPDATE_VERSION)
+            }
+            val prompted = prefs.getString(KEY_PROMPTED_UPDATE_VERSION, "").orEmpty()
+            if (prompted.isNotBlank() && !isRemoteVersionNewer(prompted, installedName)) {
+                editor.remove(KEY_PROMPTED_UPDATE_VERSION)
+            }
+            editor.apply()
 
-        NotificationHelper.clearUpdateNotifications(appCtx)
+            NotificationHelper.clearUpdateNotifications(appCtx)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ApkInstallerUtil", "Failed to record installed version on startup", t)
+        }
     }
 
     fun recordCheckedRelease(context: Context, info: GithubReleaseInfo) {
-        val appCtx = context.applicationContext
-        appCtx.getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_LAST_CHECKED_RELEASE_TAG, info.tagName)
-            .apply()
-        if (!info.isUpdateAvailable) {
-            NotificationHelper.clearUpdateNotifications(appCtx)
+        try {
+            val appCtx = context.applicationContext ?: context
+            appCtx.getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LAST_CHECKED_RELEASE_TAG, info.tagName)
+                .apply()
+            if (!info.isUpdateAvailable) {
+                NotificationHelper.clearUpdateNotifications(appCtx)
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ApkInstallerUtil", "Failed to record checked release", t)
         }
     }
 
     fun markUpdateDismissedOrHandled(context: Context, versionString: String) {
-        val appCtx = context.applicationContext
-        val normalized = normalizeVersion(versionString)
-        if (normalized.isNotBlank()) {
-            appCtx.getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_DISMISSED_UPDATE_VERSION, normalized)
-                .putString(KEY_PROMPTED_UPDATE_VERSION, normalized)
-                .apply()
+        try {
+            val appCtx = context.applicationContext ?: context
+            val normalized = normalizeVersion(versionString)
+            if (normalized.isNotBlank()) {
+                appCtx.getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_DISMISSED_UPDATE_VERSION, normalized)
+                    .putString(KEY_PROMPTED_UPDATE_VERSION, normalized)
+                    .apply()
+            }
+            NotificationHelper.clearUpdateNotifications(appCtx)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ApkInstallerUtil", "Failed to mark update dismissed", t)
         }
-        NotificationHelper.clearUpdateNotifications(appCtx)
     }
 
     /**
@@ -139,29 +151,34 @@ object ApkInstallerUtil {
      * AND has not already been prompted or dismissed for this specific version in SharedPreferences.
      */
     fun shouldShowStartupUpdatePopup(context: Context, info: GithubReleaseInfo): Boolean {
-        val appCtx = context.applicationContext
-        val installedName = getInstalledVersionName(appCtx)
-        if (!info.isUpdateAvailable || !info.hasNumericVersion) {
-            NotificationHelper.clearUpdateNotifications(appCtx)
-            return false
+        return try {
+            val appCtx = context.applicationContext ?: context
+            val installedName = getInstalledVersionName(appCtx)
+            if (!info.isUpdateAvailable || !info.hasNumericVersion) {
+                NotificationHelper.clearUpdateNotifications(appCtx)
+                return false
+            }
+            if (!isRemoteVersionNewer(info.cleanVersion, installedName)) {
+                NotificationHelper.clearUpdateNotifications(appCtx)
+                return false
+            }
+            val prefs = appCtx.getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
+            val dismissed = prefs.getString(KEY_DISMISSED_UPDATE_VERSION, "").orEmpty()
+            val prompted = prefs.getString(KEY_PROMPTED_UPDATE_VERSION, "").orEmpty()
+            val targetVersion = normalizeVersion(info.cleanVersion)
+            if (targetVersion.isBlank()) return false
+            if (dismissed.equals(targetVersion, ignoreCase = true) ||
+                prompted.equals(targetVersion, ignoreCase = true)
+            ) {
+                return false
+            }
+            // Persist immediately so this specific version won't re-popup on every app startup
+            prefs.edit().putString(KEY_PROMPTED_UPDATE_VERSION, targetVersion).apply()
+            true
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ApkInstallerUtil", "Failed to evaluate startup update popup", t)
+            false
         }
-        if (!isRemoteVersionNewer(info.cleanVersion, installedName)) {
-            NotificationHelper.clearUpdateNotifications(appCtx)
-            return false
-        }
-        val prefs = appCtx.getSharedPreferences(PREFS_UPDATE, Context.MODE_PRIVATE)
-        val dismissed = prefs.getString(KEY_DISMISSED_UPDATE_VERSION, "").orEmpty()
-        val prompted = prefs.getString(KEY_PROMPTED_UPDATE_VERSION, "").orEmpty()
-        val targetVersion = normalizeVersion(info.cleanVersion)
-        if (targetVersion.isBlank()) return false
-        if (dismissed.equals(targetVersion, ignoreCase = true) ||
-            prompted.equals(targetVersion, ignoreCase = true)
-        ) {
-            return false
-        }
-        // Persist immediately so this specific version won't re-popup on every app startup
-        prefs.edit().putString(KEY_PROMPTED_UPDATE_VERSION, targetVersion).apply()
-        return true
     }
 
     /**

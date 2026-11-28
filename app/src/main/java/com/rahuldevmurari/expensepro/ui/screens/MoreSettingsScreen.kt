@@ -47,6 +47,7 @@ import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import com.rahuldevmurari.expensepro.util.AppLanguageManager
 import com.rahuldevmurari.expensepro.util.BackupDataBundle
 import com.rahuldevmurari.expensepro.util.BackupRestoreManager
+import com.rahuldevmurari.expensepro.util.StartupSafety
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -109,7 +110,14 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                 val context = LocalContext.current
                 val activity = context as? Activity
                 val scope = rememberCoroutineScope()
-                val credentialManager = remember { CredentialManager.create(context) }
+                val credentialManager = remember {
+                    try {
+                        CredentialManager.create(context)
+                    } catch (t: Throwable) {
+                        StartupSafety.recordException("MoreScreen", "CredentialManager.create failed", t)
+                        null
+                    }
+                }
                 var showClearConfirmDialog by remember { mutableStateOf(false) }
                 var showReloadConfirmDialog by remember { mutableStateOf(false) }
 

@@ -33,54 +33,74 @@ object AppLanguageManager {
     val currentLanguage: StateFlow<String> = _currentLanguage.asStateFlow()
 
     fun getSavedLanguage(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val saved = prefs.getString(KEY_APP_LANGUAGE, LANG_EN) ?: LANG_EN
-        return when (saved) {
-            LANG_HI, LANG_GU -> saved
-            else -> LANG_EN
-        }.also {
-            _currentLanguage.value = it
+        return try {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val saved = prefs.getString(KEY_APP_LANGUAGE, LANG_EN) ?: LANG_EN
+            when (saved) {
+                LANG_HI, LANG_GU -> saved
+                else -> LANG_EN
+            }.also {
+                _currentLanguage.value = it
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("AppLanguageManager", "Failed to read saved language; defaulting to English", t)
+            _currentLanguage.value = LANG_EN
+            LANG_EN
         }
     }
 
     fun setLanguage(context: Context, languageCode: String, activity: Activity? = null) {
-        val normalized = when (languageCode) {
-            LANG_HI, LANG_GU -> languageCode
-            else -> LANG_EN
-        }
-        val previous = getSavedLanguage(context)
-        context.applicationContext
-            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_APP_LANGUAGE, normalized)
-            .apply()
-        _currentLanguage.value = normalized
+        try {
+            val normalized = when (languageCode) {
+                LANG_HI, LANG_GU -> languageCode
+                else -> LANG_EN
+            }
+            val previous = getSavedLanguage(context)
+            val prefsCtx = context.applicationContext ?: context
+            prefsCtx
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_APP_LANGUAGE, normalized)
+                .apply()
+            _currentLanguage.value = normalized
 
-        val locale = Locale(normalized)
-        Locale.setDefault(locale)
+            val locale = Locale(normalized)
+            Locale.setDefault(locale)
 
-        if (activity != null && previous != normalized) {
-            applyResourcesLocale(activity, locale)
-            activity.recreate()
+            if (activity != null && previous != normalized) {
+                applyResourcesLocale(activity, locale)
+                activity.recreate()
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("AppLanguageManager", "Failed to update app language", t)
         }
     }
 
     fun wrapContext(base: Context): Context {
-        val langCode = getSavedLanguage(base)
-        val locale = Locale(langCode)
-        Locale.setDefault(locale)
-        val config = Configuration(base.resources.configuration)
-        config.setLocale(locale)
-        config.setLayoutDirection(locale)
-        return base.createConfigurationContext(config)
+        return try {
+            val langCode = getSavedLanguage(base)
+            val locale = Locale(langCode)
+            Locale.setDefault(locale)
+            val config = Configuration(base.resources.configuration)
+            config.setLocale(locale)
+            config.setLayoutDirection(locale)
+            base.createConfigurationContext(config)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("AppLanguageManager", "Failed to wrap base context locale; using default context", t)
+            base
+        }
     }
 
     @Suppress("DEPRECATION")
     private fun applyResourcesLocale(context: Context, locale: Locale) {
-        val res = context.resources
-        val config = Configuration(res.configuration)
-        config.setLocale(locale)
-        config.setLayoutDirection(locale)
-        res.updateConfiguration(config, res.displayMetrics)
+        try {
+            val res = context.resources
+            val config = Configuration(res.configuration)
+            config.setLocale(locale)
+            config.setLayoutDirection(locale)
+            res.updateConfiguration(config, res.displayMetrics)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("AppLanguageManager", "Failed to apply resources locale", t)
+        }
     }
 }

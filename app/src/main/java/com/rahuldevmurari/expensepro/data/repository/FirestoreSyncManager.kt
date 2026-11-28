@@ -6,10 +6,11 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.util.Log
-import com.rahuldevmurari.expensepro.R
+import com.rahuldevmurari.expensepro.auth.AuthManager
 import com.rahuldevmurari.expensepro.data.model.*
 import com.rahuldevmurari.expensepro.util.NotificationHelper
 import com.rahuldevmurari.expensepro.util.OperationType
+import com.rahuldevmurari.expensepro.util.StartupSafety
 import com.rahuldevmurari.expensepro.util.handleFirestoreError
 import com.rahuldevmurari.expensepro.widget.ExpenseWidgetProvider
 import com.google.firebase.auth.FirebaseAuth
@@ -44,29 +45,61 @@ class FirestoreSyncManager(
     context: Context
 ) {
     internal val TAG = "FirestoreSyncManager"
-    internal val appContext = context.applicationContext
+    internal val appContext = context.applicationContext ?: context
 
-    // Named Firestore database initialized strictly from firebase_applet_config.xml
+    // Named Firestore database initialized defensively from firebase_applet_config.xml
     // Configured with PersistentCacheSettings so offline reads & queued writes work seamlessly
-    internal val db: FirebaseFirestore = FirebaseFirestore.getInstance(
-        appContext.getString(R.string.firestore_database_id)
-    ).apply {
-        try {
-            val settings = FirebaseFirestoreSettings.Builder()
-                .setLocalCacheSettings(
-                    PersistentCacheSettings.newBuilder()
-                        .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
-                        .build()
-                )
-                .build()
-            firestoreSettings = settings
-        } catch (_: Exception) {
-            // Firestore settings already applied for this process
+    internal val db: FirebaseFirestore? = initFirestoreSafely()
+
+    internal val auth: FirebaseAuth? = AuthManager.getAuthOrNull(appContext)
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @android.annotation.SuppressLint("DiscouragedApi")
+    private fun initFirestoreSafely(): FirebaseFirestore? {
+        return try {
+            if (!StartupSafety.ensureFirebaseInitialized(appContext)) {
+                StartupSafety.logBreadcrumb(TAG, "Skipping Firestore init because FirebaseApp is not ready.")
+                return null
+            }
+            val dbIdRes = appContext.resources.getIdentifier(
+                "firestore_database_id",
+                "string",
+                appContext.packageName
+            )
+            val dbId = if (dbIdRes != 0) appContext.getString(dbIdRes).trim() else ""
+            val instance = if (dbId.isNotBlank()) {
+                try {
+                    FirebaseFirestore.getInstance(dbId)
+                } catch (namedError: Throwable) {
+                    StartupSafety.recordException(
+                        TAG,
+                        "Named Firestore DB '$dbId' init failed; falling back to default Firestore instance",
+                        namedError
+                    )
+                    FirebaseFirestore.getInstance()
+                }
+            } else {
+                FirebaseFirestore.getInstance()
+            }
+
+            try {
+                val settings = FirebaseFirestoreSettings.Builder()
+                    .setLocalCacheSettings(
+                        PersistentCacheSettings.newBuilder()
+                            .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
+                            .build()
+                    )
+                    .build()
+                instance.firestoreSettings = settings
+            } catch (_: Throwable) {
+                // Firestore settings already applied for this process
+            }
+            instance
+        } catch (t: Throwable) {
+            StartupSafety.recordException(TAG, "Failed to initialize FirebaseFirestore; continuing safely", t)
+            null
         }
     }
-
-    internal val auth: FirebaseAuth = FirebaseAuth.getInstance()
-    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var userDocListener: ListenerRegistration? = null
     private var txListener: ListenerRegistration? = null
@@ -139,7 +172,7 @@ class FirestoreSyncManager(
     private val _isNetworkAvailable = MutableStateFlow(checkCurrentNetwork())
     val isNetworkAvailable: StateFlow<Boolean> = _isNetworkAvailable.asStateFlow()
 
-    private val _isCloudConnected = MutableStateFlow(checkCurrentNetwork() && auth.currentUser != null)
+    private val _isCloudConnected = MutableStateFlow(checkCurrentNetwork() && db != null && auth?.currentUser != null)
     val isCloudConnected: StateFlow<Boolean> = _isCloudConnected.asStateFlow()
 
     private val _pendingSyncCount = MutableStateFlow(0)
@@ -172,33 +205,39 @@ class FirestoreSyncManager(
     }
 
     private fun flushPendingWritesToCloud() {
-        if (!checkCurrentNetwork() || auth.currentUser == null) return
+        val firestore = db ?: return
+        if (!checkCurrentNetwork() || auth?.currentUser == null) return
         if (_pendingSyncCount.value > 0) {
             _isSyncingNow.value = true
         }
-        db.enableNetwork()
-        db.waitForPendingWrites()
-            .addOnCompleteListener { task ->
-                _isSyncingNow.value = false
-                if (task.isSuccessful && checkCurrentNetwork()) {
-                    pendingByCollection.clear()
-                    _pendingSyncCount.value = 0
-                    markCloudSyncedNow()
+        try {
+            firestore.enableNetwork()
+            firestore.waitForPendingWrites()
+                .addOnCompleteListener { task ->
+                    _isSyncingNow.value = false
+                    if (task.isSuccessful && checkCurrentNetwork()) {
+                        pendingByCollection.clear()
+                        _pendingSyncCount.value = 0
+                        markCloudSyncedNow()
+                    }
                 }
-            }
+        } catch (t: Throwable) {
+            _isSyncingNow.value = false
+            StartupSafety.recordException(TAG, "Failed to flush pending Firestore writes", t)
+        }
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             _isNetworkAvailable.value = true
-            _isCloudConnected.value = auth.currentUser != null
+            _isCloudConnected.value = db != null && auth?.currentUser != null
             flushPendingWritesToCloud()
         }
 
         override fun onLost(network: Network) {
             val online = checkCurrentNetwork()
             _isNetworkAvailable.value = online
-            _isCloudConnected.value = online && auth.currentUser != null
+            _isCloudConnected.value = online && db != null && auth?.currentUser != null
             if (!online) {
                 _isSyncingNow.value = false
             }
@@ -206,9 +245,10 @@ class FirestoreSyncManager(
     }
 
     private fun defaultDisplayName(): String {
-        val fromAuth = auth.currentUser?.displayName?.trim()
+        val user = try { auth?.currentUser } catch (_: Throwable) { null }
+        val fromAuth = user?.displayName?.trim()
         if (!fromAuth.isNullOrBlank()) return fromAuth
-        val emailName = auth.currentUser?.email?.substringBefore("@")?.replaceFirstChar { it.uppercase() }
+        val emailName = user?.email?.substringBefore("@")?.replaceFirstChar { it.uppercase() }
         if (!emailName.isNullOrBlank()) return emailName
         return "ExpensePro User"
     }
@@ -304,13 +344,21 @@ class FirestoreSyncManager(
                 }
             }
         }
-        ExpenseWidgetProvider.updateWidgetBalances(appContext, totalBank + totalCC, totalCash)
+        try {
+            ExpenseWidgetProvider.updateWidgetBalances(appContext, totalBank + totalCC, totalCash)
+        } catch (t: Throwable) {
+            StartupSafety.recordException(TAG, "Failed to refresh home screen widget balances", t)
+        }
     }
 
     fun startSyncing() {
         registerNetworkMonitor()
-        val uid = auth.currentUser?.uid
-        if (uid == null) {
+        val firestore = db
+        val uid = try { auth?.currentUser?.uid } catch (t: Throwable) {
+            StartupSafety.recordException(TAG, "Failed to read uid in startSyncing", t)
+            null
+        }
+        if (firestore == null || uid == null) {
             _isCloudConnected.value = false
             return
         }
@@ -321,8 +369,9 @@ class FirestoreSyncManager(
 
         stopListenersOnly()
 
-        // 0. User Profile Document Listener (/users/{uid})
-        val userDoc = db.collection("users").document(uid)
+        try {
+            // 0. User Profile Document Listener (/users/{uid})
+            val userDoc = firestore.collection("users").document(uid)
         userDocListener = userDoc.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.GET, userDoc.path)
@@ -363,7 +412,7 @@ class FirestoreSyncManager(
         }
 
         // 1. Personal Transactions Real-time Listener
-        val txCollection = db.collection("users").document(uid).collection("transactions")
+        val txCollection = firestore.collection("users").document(uid).collection("transactions")
         txListener = txCollection.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.LIST, txCollection.path)
@@ -414,7 +463,7 @@ class FirestoreSyncManager(
         }
 
         // 2. Budgets Real-time Listener
-        val budgetCol = db.collection("users").document(uid).collection("budgets")
+        val budgetCol = firestore.collection("users").document(uid).collection("budgets")
         budgetListener = budgetCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.LIST, budgetCol.path)
@@ -439,7 +488,7 @@ class FirestoreSyncManager(
         }
 
         // 3. Subscriptions Real-time Listener
-        val subCol = db.collection("users").document(uid).collection("subscriptions")
+        val subCol = firestore.collection("users").document(uid).collection("subscriptions")
         subListener = subCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.LIST, subCol.path)
@@ -469,7 +518,7 @@ class FirestoreSyncManager(
         }
 
         // 4. Loans Real-time Listener
-        val loanCol = db.collection("users").document(uid).collection("loans")
+        val loanCol = firestore.collection("users").document(uid).collection("loans")
         loanListener = loanCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.LIST, loanCol.path)
@@ -497,7 +546,7 @@ class FirestoreSyncManager(
         }
 
         // 5. Upcoming Payments Real-time Listener
-        val upcomingCol = db.collection("users").document(uid).collection("upcoming_payments")
+        val upcomingCol = firestore.collection("users").document(uid).collection("upcoming_payments")
         upcomingListener = upcomingCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.LIST, upcomingCol.path)
@@ -523,7 +572,7 @@ class FirestoreSyncManager(
         }
 
         // 6. Udhaar (Hisab-Kitab) Real-time Listener
-        val udhaarCol = db.collection("users").document(uid).collection("udhaar_entries")
+        val udhaarCol = firestore.collection("users").document(uid).collection("udhaar_entries")
         udhaarListener = udhaarCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.LIST, udhaarCol.path)
@@ -571,7 +620,7 @@ class FirestoreSyncManager(
         }
 
         // 7. Savings Goals (Gullak) Real-time Listener
-        val goalsCol = db.collection("users").document(uid).collection("savings_goals")
+        val goalsCol = firestore.collection("users").document(uid).collection("savings_goals")
         goalsListener = goalsCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.LIST, goalsCol.path)
@@ -599,7 +648,7 @@ class FirestoreSyncManager(
         }
 
         // 8. Quick Templates Real-time Listener
-        val qtCol = db.collection("users").document(uid).collection("quick_templates")
+        val qtCol = firestore.collection("users").document(uid).collection("quick_templates")
         quickTemplatesListener = qtCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.LIST, qtCol.path)
@@ -626,7 +675,7 @@ class FirestoreSyncManager(
         }
 
         // 9. Auto-Recurring Entries Real-time Listener
-        val recCol = db.collection("users").document(uid).collection("recurring_entries")
+        val recCol = firestore.collection("users").document(uid).collection("recurring_entries")
         recurringListener = recCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.LIST, recCol.path)
@@ -658,7 +707,7 @@ class FirestoreSyncManager(
         }
 
         // 10. Vehicle Fuel & Mileage Logs Real-time Listener
-        val fuelCol = db.collection("users").document(uid).collection("fuel_logs")
+        val fuelCol = firestore.collection("users").document(uid).collection("fuel_logs")
         fuelLogsListener = fuelCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
             if (error != null) {
                 handleFirestoreError(error, OperationType.LIST, fuelCol.path)
@@ -686,10 +735,14 @@ class FirestoreSyncManager(
                 updatePendingWrites("fuel_logs", pending, snapshot.metadata.isFromCache)
             }
         }
+        } catch (t: Throwable) {
+            StartupSafety.recordException(TAG, "Failed while attaching Firestore snapshot listeners", t)
+            _isCloudConnected.value = false
+        }
     }
 
     private fun checkAndAutoPostDueRecurring(entries: List<RecurringEntry>) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         val cal = Calendar.getInstance()
         val currentYm = String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
         val todayDay = cal.get(Calendar.DAY_OF_MONTH)
@@ -742,24 +795,30 @@ class FirestoreSyncManager(
     }
 
     fun refreshCloudConnection() {
+        val firestore = db
         val online = checkCurrentNetwork()
         _isNetworkAvailable.value = online
-        _isCloudConnected.value = online && auth.currentUser != null
-        if (_isCloudConnected.value) {
+        _isCloudConnected.value = online && firestore != null && auth?.currentUser != null
+        if (_isCloudConnected.value && firestore != null) {
             if (txListener == null) {
                 startSyncing()
             }
             _isSyncingNow.value = true
-            db.enableNetwork()
-            db.waitForPendingWrites()
-                .addOnCompleteListener { task ->
-                    _isSyncingNow.value = false
-                    if (task.isSuccessful && checkCurrentNetwork()) {
-                        pendingByCollection.clear()
-                        _pendingSyncCount.value = 0
-                        markCloudSyncedNow()
+            try {
+                firestore.enableNetwork()
+                firestore.waitForPendingWrites()
+                    .addOnCompleteListener { task ->
+                        _isSyncingNow.value = false
+                        if (task.isSuccessful && checkCurrentNetwork()) {
+                            pendingByCollection.clear()
+                            _pendingSyncCount.value = 0
+                            markCloudSyncedNow()
+                        }
                     }
-                }
+            } catch (t: Throwable) {
+                _isSyncingNow.value = false
+                StartupSafety.recordException(TAG, "Failed to refresh cloud connection", t)
+            }
         } else {
             _isSyncingNow.value = false
         }
@@ -814,7 +873,11 @@ class FirestoreSyncManager(
         _myUpiId.value = ""
         _familyMembers.value = emptyList()
         _isCloudConnected.value = false
-        ExpenseWidgetProvider.clearWidgetDisplayOnSignOut(appContext)
+        try {
+            ExpenseWidgetProvider.clearWidgetDisplayOnSignOut(appContext)
+        } catch (t: Throwable) {
+            StartupSafety.recordException(TAG, "Failed to clear home widget on sign-out", t)
+        }
     }
 
     // --- User Profile Document CRUD (/users/{uid}) ---
@@ -825,11 +888,13 @@ class FirestoreSyncManager(
         monthlySpendLimit: Double? = null,
         myUpiId: String? = null
     ) {
-        val uid = auth.currentUser?.uid ?: return
+        val firestore = db ?: return
+        val currentUser = auth?.currentUser ?: return
+        val uid = currentUser.uid
         val payload = hashMapOf<String, Any>(
             "updatedAt" to FieldValue.serverTimestamp()
         )
-        auth.currentUser?.email?.let { payload["email"] = it }
+        currentUser.email?.let { payload["email"] = it }
         if (displayName != null) {
             val cleaned = displayName.trim().take(100)
             if (cleaned.isNotEmpty()) {
@@ -857,12 +922,16 @@ class FirestoreSyncManager(
             _myUpiId.value = cleanUpi
         }
 
-        val docRef = db.collection("users").document(uid)
-        docRef.set(payload, SetOptions.merge())
-            .addOnSuccessListener { markCloudSyncedNow() }
-            .addOnFailureListener { e ->
-                handleFirestoreError(e, OperationType.WRITE, docRef.path)
-            }
+        try {
+            val docRef = firestore.collection("users").document(uid)
+            docRef.set(payload, SetOptions.merge())
+                .addOnSuccessListener { markCloudSyncedNow() }
+                .addOnFailureListener { e ->
+                    handleFirestoreError(e, OperationType.WRITE, docRef.path)
+                }
+        } catch (t: Throwable) {
+            StartupSafety.recordException(TAG, "Failed to save user profile to Firestore", t)
+        }
     }
 }
 

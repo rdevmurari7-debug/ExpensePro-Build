@@ -20,10 +20,11 @@ import java.util.Date
 import java.util.Locale
 
 fun FirestoreSyncManager.uploadTransaction(tx: TransactionEntity) {
-    val uid = auth.currentUser?.uid ?: return
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
     val isFamily = tx.scope.equals("family", ignoreCase = true) || tx.scope.equals("shared", ignoreCase = true)
     val normalizedScope = if (isFamily) "family" else "personal"
-    val docRef = db.collection("users").document(uid).collection("transactions").document(tx.id)
+    val docRef = firestore.collection("users").document(uid).collection("transactions").document(tx.id)
     val payload = hashMapOf<String, Any>(
         "id" to tx.id,
         "userId" to uid,
@@ -52,14 +53,15 @@ fun FirestoreSyncManager.uploadTransaction(tx: TransactionEntity) {
         if (isFamily) {
             uploadTransactionToFamilyGroup(famCode, tx)
         } else {
-            db.collection("family_groups").document(famCode).collection("transactions").document(tx.id).delete()
+            firestore.collection("family_groups").document(famCode).collection("transactions").document(tx.id).delete()
         }
     }
 }
 
 fun FirestoreSyncManager.deleteTransactionFromCloud(id: String) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("transactions").document(id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("transactions").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -68,13 +70,14 @@ fun FirestoreSyncManager.deleteTransactionFromCloud(id: String) {
 
     val famCode = _familyCode.value
     if (famCode.isNotBlank()) {
-        db.collection("family_groups").document(famCode).collection("transactions").document(id).delete()
+        firestore.collection("family_groups").document(famCode).collection("transactions").document(id).delete()
     }
 }
 
 fun FirestoreSyncManager.uploadBudget(budget: BudgetEntity) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("budgets").document(budget.id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("budgets").document(budget.id)
     val payload = hashMapOf<String, Any>(
         "id" to budget.id,
         "userId" to uid,
@@ -92,8 +95,9 @@ fun FirestoreSyncManager.uploadBudget(budget: BudgetEntity) {
 }
 
 fun FirestoreSyncManager.deleteBudgetFromCloud(id: String) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("budgets").document(id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("budgets").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -102,8 +106,9 @@ fun FirestoreSyncManager.deleteBudgetFromCloud(id: String) {
 }
 
 fun FirestoreSyncManager.uploadSubscription(sub: SubscriptionEntity) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("subscriptions").document(sub.id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("subscriptions").document(sub.id)
     val payload = hashMapOf<String, Any>(
         "id" to sub.id,
         "userId" to uid,
@@ -123,8 +128,9 @@ fun FirestoreSyncManager.uploadSubscription(sub: SubscriptionEntity) {
 }
 
 fun FirestoreSyncManager.deleteSubscriptionFromCloud(id: String) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("subscriptions").document(id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("subscriptions").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -133,8 +139,9 @@ fun FirestoreSyncManager.deleteSubscriptionFromCloud(id: String) {
 }
 
 fun FirestoreSyncManager.uploadLoan(loan: LoanEntity) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("loans").document(loan.id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("loans").document(loan.id)
     val payload = hashMapOf<String, Any>(
         "id" to loan.id,
         "userId" to uid,
@@ -155,8 +162,9 @@ fun FirestoreSyncManager.uploadLoan(loan: LoanEntity) {
 }
 
 fun FirestoreSyncManager.deleteLoanFromCloud(id: String) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("loans").document(id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("loans").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -165,8 +173,9 @@ fun FirestoreSyncManager.deleteLoanFromCloud(id: String) {
 }
 
 fun FirestoreSyncManager.uploadUpcoming(item: UpcomingEntity) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("upcoming_payments").document(item.id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("upcoming_payments").document(item.id)
     val payload = hashMapOf<String, Any>(
         "id" to item.id,
         "userId" to uid,
@@ -185,8 +194,9 @@ fun FirestoreSyncManager.uploadUpcoming(item: UpcomingEntity) {
 }
 
 fun FirestoreSyncManager.deleteUpcomingFromCloud(id: String) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("upcoming_payments").document(id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("upcoming_payments").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -195,8 +205,9 @@ fun FirestoreSyncManager.deleteUpcomingFromCloud(id: String) {
 }
 
 fun FirestoreSyncManager.uploadUdhaarEntry(entry: UdhaarEntry) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("udhaar_entries").document(entry.id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("udhaar_entries").document(entry.id)
     val normalizedPaid = entry.paidAmount.coerceAtLeast(0.0)
     val normalizedRemaining = if (entry.isSettled) 0.0 else entry.remainingAmount.coerceAtLeast(0.0)
     val historyPayload = entry.paymentHistory.map { rec ->
@@ -230,8 +241,9 @@ fun FirestoreSyncManager.uploadUdhaarEntry(entry: UdhaarEntry) {
 }
 
 fun FirestoreSyncManager.deleteUdhaarFromCloud(id: String) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("udhaar_entries").document(id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("udhaar_entries").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -240,8 +252,9 @@ fun FirestoreSyncManager.deleteUdhaarFromCloud(id: String) {
 }
 
 fun FirestoreSyncManager.uploadSavingsGoal(goal: SavingsGoal) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("savings_goals").document(goal.id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("savings_goals").document(goal.id)
     val payload = hashMapOf<String, Any>(
         "id" to goal.id,
         "userId" to uid,
@@ -262,8 +275,9 @@ fun FirestoreSyncManager.uploadSavingsGoal(goal: SavingsGoal) {
 }
 
 fun FirestoreSyncManager.deleteSavingsGoalFromCloud(id: String) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("savings_goals").document(id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("savings_goals").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -272,8 +286,9 @@ fun FirestoreSyncManager.deleteSavingsGoalFromCloud(id: String) {
 }
 
 fun FirestoreSyncManager.uploadQuickTemplate(template: QuickTemplate) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("quick_templates").document(template.id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("quick_templates").document(template.id)
     val payload = hashMapOf<String, Any>(
         "id" to template.id,
         "userId" to uid,
@@ -293,8 +308,9 @@ fun FirestoreSyncManager.uploadQuickTemplate(template: QuickTemplate) {
 }
 
 fun FirestoreSyncManager.deleteQuickTemplateFromCloud(id: String) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("quick_templates").document(id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("quick_templates").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -303,8 +319,9 @@ fun FirestoreSyncManager.deleteQuickTemplateFromCloud(id: String) {
 }
 
 fun FirestoreSyncManager.uploadRecurringEntry(entry: RecurringEntry) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("recurring_entries").document(entry.id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("recurring_entries").document(entry.id)
     val payload = hashMapOf<String, Any>(
         "id" to entry.id,
         "userId" to uid,
@@ -327,8 +344,9 @@ fun FirestoreSyncManager.uploadRecurringEntry(entry: RecurringEntry) {
 }
 
 fun FirestoreSyncManager.deleteRecurringEntryFromCloud(id: String) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("recurring_entries").document(id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("recurring_entries").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -337,8 +355,9 @@ fun FirestoreSyncManager.deleteRecurringEntryFromCloud(id: String) {
 }
 
 fun FirestoreSyncManager.uploadFuelLog(log: FuelLog) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("fuel_logs").document(log.id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("fuel_logs").document(log.id)
     val payload = hashMapOf<String, Any>(
         "id" to log.id,
         "userId" to uid,
@@ -361,8 +380,9 @@ fun FirestoreSyncManager.uploadFuelLog(log: FuelLog) {
 }
 
 fun FirestoreSyncManager.deleteFuelLogFromCloud(id: String) {
-    val uid = auth.currentUser?.uid ?: return
-    val docRef = db.collection("users").document(uid).collection("fuel_logs").document(id)
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("fuel_logs").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -371,7 +391,8 @@ fun FirestoreSyncManager.deleteFuelLogFromCloud(id: String) {
 }
 
 suspend fun FirestoreSyncManager.clearAllUserData() {
-    val uid = auth.currentUser?.uid ?: return
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
     _isSyncingNow.value = true
     try {
         val subCollections = listOf(
@@ -386,11 +407,11 @@ suspend fun FirestoreSyncManager.clearAllUserData() {
             "recurring_entries",
             "fuel_logs"
         )
-        val userRef = db.collection("users").document(uid)
+        val userRef = firestore.collection("users").document(uid)
         for (colName in subCollections) {
             val snap = userRef.collection(colName).get().await()
             if (!snap.isEmpty) {
-                val batch = db.batch()
+                val batch = firestore.batch()
                 snap.documents.forEach { batch.delete(it.reference) }
                 batch.commit().await()
             }
