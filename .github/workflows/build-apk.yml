@@ -37,6 +37,9 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Print debug.keystore SHA-1 and SHA-256 fingerprints
+        run: keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey
+
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 

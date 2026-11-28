@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -27,14 +28,22 @@ object AuthManager {
 
     private const val TAG = "AuthManager"
 
+    @Volatile
+    var lastAuthInitError: String? = null
+        private set
+
     fun getAuthOrNull(context: Context? = null): FirebaseAuth? {
         return try {
             if (context != null) {
                 StartupSafety.ensureFirebaseInitialized(context)
             }
-            FirebaseAuth.getInstance()
+            val instance = FirebaseAuth.getInstance()
+            lastAuthInitError = null
+            instance
         } catch (t: Throwable) {
-            StartupSafety.recordException(TAG, "FirebaseAuth unavailable; returning null safely", t)
+            val detail = StartupSafety.formatThrowableDetails(t)
+            lastAuthInitError = detail
+            StartupSafety.recordException(TAG, "FirebaseAuth.getInstance() failed", t)
             null
         }
     }
@@ -85,7 +94,10 @@ object AuthManager {
     ) {
         val firebaseAuth = getAuthOrNull(context)
         if (firebaseAuth == null) {
-            StartupSafety.logBreadcrumb(TAG, "Skipping auto-sign-in because FirebaseAuth is unavailable.")
+            StartupSafety.logBreadcrumb(
+                TAG,
+                "Skipping auto-sign-in: ${lastAuthInitError ?: StartupSafety.lastInitError ?: "FirebaseAuth unavailable"}"
+            )
             onUnauthenticated()
             return
         }
@@ -97,14 +109,14 @@ object AuthManager {
         }
 
         if (credentialManager == null) {
-            StartupSafety.logBreadcrumb(TAG, "Skipping auto-sign-in because CredentialManager is unavailable.")
+            StartupSafety.logBreadcrumb(TAG, "Skipping auto-sign-in because CredentialManager is null.")
             onUnauthenticated()
             return
         }
 
         val clientId = getClientId(context)
         if (clientId.isBlank()) {
-            Log.w(TAG, "default_web_client_id not found; skipping silent auto-sign-in.")
+            Log.w(TAG, "default_web_client_id not found for package ${context.packageName}; skipping silent auto-sign-in.")
             onUnauthenticated()
             return
         }
@@ -139,7 +151,7 @@ object AuthManager {
                     onUnauthenticated()
                 }
             } catch (t: Throwable) {
-                Log.d(TAG, "Silent auto-sign-in skipped or no credential found: ${t.message}")
+                Log.w(TAG, "Silent auto-sign-in skipped/failed: ${StartupSafety.formatThrowableDetails(t)}", t)
                 onUnauthenticated()
             }
         }
@@ -147,6 +159,7 @@ object AuthManager {
 
     /**
      * Mandatory Google Sign-In Button Handler via Jetpack Credential Manager.
+     * Always surfaces and logs the exact underlying exception type, error/status code, and message.
      */
     fun onGoogleSignInClicked(
         activity: Activity,
@@ -158,18 +171,26 @@ object AuthManager {
     ) {
         val firebaseAuth = getAuthOrNull(activity)
         if (firebaseAuth == null) {
-            onAuthError("Firebase Authentication is temporarily unavailable. Please restart the app and check your connection.")
+            val detail = lastAuthInitError
+                ?: StartupSafety.lastInitError
+                ?: "FirebaseAuth.getInstance() returned null"
+            Log.e(TAG, "Google Sign-In aborted: $detail")
+            onAuthError("Firebase Auth init error:\n$detail")
             return
         }
 
         if (credentialManager == null) {
-            onAuthError("Google Sign-In services are unavailable on this device.")
+            val detail = "CredentialManager.create() returned null on this device."
+            Log.e(TAG, "Google Sign-In aborted: $detail")
+            onAuthError(detail)
             return
         }
 
         val clientId = getClientId(activity)
         if (clientId.isBlank()) {
-            onAuthError("Google Sign-In configuration missing (default_web_client_id). Please verify app/google-services.json.")
+            val detail = "Missing string resource 'default_web_client_id' for package '${activity.packageName}'. Verify app/google-services.json."
+            Log.e(TAG, "Google Sign-In aborted: $detail")
+            onAuthError(detail)
             return
         }
 
@@ -179,8 +200,9 @@ object AuthManager {
                 .addCredentialOption(signInOption)
                 .build()
         } catch (t: Throwable) {
+            val detail = StartupSafety.formatThrowableDetails(t)
             StartupSafety.recordException(TAG, "Failed to build Google Sign-In request", t)
-            onAuthError(t.localizedMessage ?: "Unable to start Google Sign-In.")
+            onAuthError("Credential request build error:\n$detail")
             return
         }
 
@@ -196,14 +218,21 @@ object AuthManager {
                     Log.i(TAG, "Google Sign-In successful for user ${firebaseAuth.currentUser?.email}")
                     onAuthSuccess()
                 } else {
-                    onAuthError("Unexpected credential format received")
+                    val detail = "Unexpected credential type: ${credential.javaClass.simpleName} (${credential.type})"
+                    Log.e(TAG, detail)
+                    onAuthError(detail)
                 }
             } catch (e: GetCredentialCancellationException) {
-                Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+                Log.w(TAG, "Google Sign-In cancelled [${e.type}]: ${e.errorMessage ?: e.message}", e)
                 onAuthCancelled()
+            } catch (e: GetCredentialException) {
+                val detail = StartupSafety.formatThrowableDetails(e)
+                StartupSafety.recordException(TAG, "Google Sign-In GetCredentialException", e)
+                onAuthError(detail)
             } catch (t: Throwable) {
-                StartupSafety.recordException(TAG, "Google Sign-In failed", t)
-                onAuthError(t.localizedMessage ?: "Google Sign-In failed. Please check internet connection and try again.")
+                val detail = StartupSafety.formatThrowableDetails(t)
+                StartupSafety.recordException(TAG, "Google Sign-In / Firebase Auth failed", t)
+                onAuthError(detail)
             }
         }
     }

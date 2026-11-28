@@ -1,14 +1,23 @@
 package com.rahuldevmurari.expensepro.util
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.util.Log
+import androidx.credentials.exceptions.GetCredentialException
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseException
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.crashlytics.FirebaseCrashlytics
+import com.rahuldevmurari.expensepro.BuildConfig
 
 /**
  * Centralized defensive startup helper so Firebase, Crashlytics, Auth, and
  * startup resource failures never crash the app on launch.
- * All caught exceptions are safely logged to both Logcat and Crashlytics.
+ * All caught exceptions are safely logged to both Logcat and Crashlytics,
+ * preserving the real underlying exception type/code/message for diagnostics.
  */
 object StartupSafety {
 
@@ -22,6 +31,11 @@ object StartupSafety {
     var startupWarning: String? = null
         private set
 
+    @Volatile
+    var lastInitError: String? = null
+        private set
+
+    @SuppressLint("DiscouragedApi")
     @Synchronized
     fun ensureFirebaseInitialized(context: Context): Boolean {
         if (isFirebaseReady) {
@@ -39,20 +53,72 @@ object StartupSafety {
             if (app != null) {
                 isFirebaseReady = true
                 startupWarning = null
+                lastInitError = null
                 enableCrashlyticsSafely()
                 true
             } else {
+                val options = runCatching { FirebaseOptions.fromResource(appContext) }.getOrNull()
+                val res = appContext.resources
+                val pkg = appContext.packageName
+                val hasAppId = res.getIdentifier("google_app_id", "string", pkg) != 0
+                val hasApiKey = res.getIdentifier("google_api_key", "string", pkg) != 0
+                val hasProjectId = res.getIdentifier("project_id", "string", pkg) != 0
+                val hasWebClientId = res.getIdentifier("default_web_client_id", "string", pkg) != 0
+                val detail = "FirebaseApp.initializeApp returned null " +
+                    "(pkg=$pkg, appId=${BuildConfig.APPLICATION_ID}, optionsLoaded=${options != null}, " +
+                    "google_app_id=$hasAppId, google_api_key=$hasApiKey, project_id=$hasProjectId, default_web_client_id=$hasWebClientId)"
                 isFirebaseReady = false
-                startupWarning = "Cloud services are temporarily unavailable. Please try again shortly."
-                Log.w(TAG, "FirebaseApp.initializeApp returned null; continuing with safe fallback.")
+                lastInitError = detail
+                startupWarning = detail
+                Log.e(TAG, detail)
                 false
             }
         } catch (t: Throwable) {
+            val detail = "FirebaseApp init failed: ${formatThrowableDetails(t)}"
             isFirebaseReady = false
-            startupWarning = "Cloud services could not be initialized on startup."
-            Log.e(TAG, "Failed to initialize FirebaseApp during startup", t)
+            lastInitError = detail
+            startupWarning = detail
+            Log.e(TAG, detail, t)
             false
         }
+    }
+
+    /**
+     * Formats the exact underlying exception class, status/error code (ApiException,
+     * FirebaseAuthException, GetCredentialException, etc.), message, and root cause.
+     */
+    fun formatThrowableDetails(throwable: Throwable): String {
+        val parts = mutableListOf<String>()
+        var current: Throwable? = throwable
+        var depth = 0
+        while (current != null && depth < 4) {
+            val formatted = when (current) {
+                is FirebaseAuthException -> {
+                    "FirebaseAuthException [${current.errorCode}]: ${current.message ?: "No message"}"
+                }
+                is ApiException -> {
+                    val statusName = runCatching {
+                        CommonStatusCodes.getStatusCodeString(current.statusCode)
+                    }.getOrDefault("UNKNOWN")
+                    "ApiException [code=${current.statusCode} $statusName]: ${current.statusMessage ?: current.message ?: "No message"}"
+                }
+                is GetCredentialException -> {
+                    "${current.javaClass.simpleName} [type=${current.type}]: ${current.errorMessage ?: current.message ?: "No message"}"
+                }
+                is FirebaseException -> {
+                    "${current.javaClass.simpleName}: ${current.message ?: "No message"}"
+                }
+                else -> {
+                    "${current.javaClass.simpleName}: ${current.message ?: current.toString()}"
+                }
+            }
+            if (parts.none { it == formatted }) {
+                parts.add(if (depth == 0) formatted else "Caused by $formatted")
+            }
+            current = current.cause
+            depth++
+        }
+        return parts.joinToString("\n")
     }
 
     private fun enableCrashlyticsSafely() {
@@ -66,11 +132,11 @@ object StartupSafety {
     }
 
     fun recordException(tag: String, message: String, throwable: Throwable) {
-        Log.e(tag, message, throwable)
+        Log.e(tag, "$message -> ${formatThrowableDetails(throwable)}", throwable)
         if (!isFirebaseReady) return
         try {
             val crashlytics = FirebaseCrashlytics.getInstance()
-            crashlytics.log("[$tag] $message")
+            crashlytics.log("[$tag] $message: ${formatThrowableDetails(throwable)}")
             crashlytics.recordException(throwable)
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to report exception to Crashlytics: ${t.message}")

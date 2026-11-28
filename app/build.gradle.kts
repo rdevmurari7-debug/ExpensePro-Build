@@ -1,4 +1,6 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.security.KeyStore
+import java.security.MessageDigest
 import java.time.Duration
 
 plugins {
@@ -151,4 +153,39 @@ tasks.withType<Test> {
   testLogging {
     events("passed", "failed", "skipped")
   }
+}
+
+val printDebugKeystoreSha1 = tasks.register("printDebugKeystoreSha1") {
+  val keystoreRegularFile = rootProject.layout.projectDirectory.file("debug.keystore")
+  doLast {
+    val ksFile = keystoreRegularFile.asFile
+    if (!ksFile.exists()) {
+      println("[ExpensePro Signing] debug.keystore not found at ${ksFile.absolutePath}")
+      return@doLast
+    }
+    try {
+      val ks = KeyStore.getInstance("JKS")
+      ksFile.inputStream().use { input -> ks.load(input, "android".toCharArray()) }
+      val cert = ks.getCertificate("androiddebugkey")
+      if (cert != null) {
+        fun digestHex(algo: String): String =
+          MessageDigest.getInstance(algo)
+            .digest(cert.encoded)
+            .joinToString(":") { b -> "%02X".format(b) }
+        println("============================================================")
+        println("[ExpensePro Signing] debug.keystore: ${ksFile.absolutePath}")
+        println("[ExpensePro Signing] SHA-1:   ${digestHex("SHA-1")}")
+        println("[ExpensePro Signing] SHA-256: ${digestHex("SHA-256")}")
+        println("============================================================")
+      } else {
+        println("[ExpensePro Signing] Alias 'androiddebugkey' not found in debug.keystore")
+      }
+    } catch (e: Exception) {
+      println("[ExpensePro Signing] Could not inspect debug.keystore: ${e.message}")
+    }
+  }
+}
+
+tasks.matching { it.name == "preDebugBuild" }.configureEach {
+  dependsOn(printDebugKeystoreSha1)
 }

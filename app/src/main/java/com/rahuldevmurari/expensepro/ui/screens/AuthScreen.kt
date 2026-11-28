@@ -1,11 +1,15 @@
 package com.rahuldevmurari.expensepro.ui.screens
 
 import android.app.Activity
+import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Lock
@@ -18,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -33,17 +38,21 @@ fun AuthScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
-    val credentialManager = remember {
+    val credentialInitPair = remember {
         try {
-            CredentialManager.create(context)
+            CredentialManager.create(context) to null
         } catch (t: Throwable) {
             StartupSafety.recordException("AuthScreen", "CredentialManager.create failed", t)
-            null
+            null to "CredentialManager.create failed:\n${StartupSafety.formatThrowableDetails(t)}"
         }
     }
+    val credentialManager = credentialInitPair.first
+    val credentialInitError = credentialInitPair.second
 
     var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(StartupSafety.startupWarning) }
+    var errorMessage by remember {
+        mutableStateOf<String?>(StartupSafety.lastInitError ?: StartupSafety.startupWarning ?: credentialInitError)
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -52,6 +61,7 @@ fun AuthScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(28.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
@@ -118,21 +128,36 @@ fun AuthScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 16.dp)
+                        .testTag("auth_error_banner")
                 ) {
-                    Text(
-                        text = errorMessage ?: "",
-                        color = Color(0xFFFCA5A5),
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = errorMessage ?: "",
+                            color = Color(0xFFFCA5A5),
+                            fontSize = 11.sp,
+                            lineHeight = 16.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.Start,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
                 }
             }
 
             // Mandatory Google Sign-In Button
             Button(
                 onClick = {
-                    if (activity == null) return@Button
+                    if (activity == null) {
+                        val msg = "Activity context unavailable for Google Sign-In."
+                        Log.e("AuthScreen", msg)
+                        errorMessage = msg
+                        return@Button
+                    }
+                    if (credentialManager == null && credentialInitError != null) {
+                        Log.e("AuthScreen", credentialInitError)
+                        errorMessage = credentialInitError
+                        return@Button
+                    }
                     isLoading = true
                     errorMessage = null
                     AuthManager.onGoogleSignInClicked(
@@ -143,6 +168,7 @@ fun AuthScreen(
                             onAuthSuccess()
                         },
                         onAuthError = { err ->
+                            Log.e("AuthScreen", "Sign-In failed: $err")
                             isLoading = false
                             errorMessage = err
                         },
