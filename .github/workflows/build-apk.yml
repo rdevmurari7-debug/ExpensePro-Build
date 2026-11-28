@@ -40,8 +40,23 @@ jobs:
       - name: Print debug.keystore SHA-1 and SHA-256 fingerprints
         run: keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey
 
+      - name: Verify app/google-services.json exists and matches package
+        run: |
+          test -f app/google-services.json
+          grep -q '"package_name": "com.rahuldevmurari.expensepro"' app/google-services.json
+
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
+
+      - name: Verify generated Firebase resources
+        run: |
+          VALUES_XML="app/build/generated/res/processDebugGoogleServices/values/values.xml"
+          test -f "$VALUES_XML"
+          cat "$VALUES_XML"
+          grep -q 'name="google_app_id"' "$VALUES_XML"
+          grep -q 'name="default_web_client_id"' "$VALUES_XML"
+          grep -q 'name="google_api_key"' "$VALUES_XML"
+          grep -q 'name="gcm_defaultSenderId"' "$VALUES_XML"
 
       - name: Copy APK to ExpensePro_Latest.apk
         run: |

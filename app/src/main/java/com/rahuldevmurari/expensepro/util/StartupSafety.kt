@@ -44,10 +44,24 @@ object StartupSafety {
         val appContext = context.applicationContext ?: context
         return try {
             val existingApps = runCatching { FirebaseApp.getApps(appContext) }.getOrDefault(emptyList())
-            val app = if (existingApps.isNotEmpty()) {
+            var app: FirebaseApp? = if (existingApps.isNotEmpty()) {
                 runCatching { FirebaseApp.getInstance() }.getOrNull() ?: existingApps.first()
             } else {
                 FirebaseApp.initializeApp(appContext)
+            }
+
+            if (app == null) {
+                val resourceOptions = runCatching { FirebaseOptions.fromResource(appContext) }.getOrNull()
+                if (resourceOptions != null) {
+                    app = runCatching { FirebaseApp.initializeApp(appContext, resourceOptions) }.getOrNull()
+                }
+            }
+
+            if (app == null) {
+                val manualOptions = buildOptionsFromResources(appContext)
+                if (manualOptions != null) {
+                    app = runCatching { FirebaseApp.initializeApp(appContext, manualOptions) }.getOrNull()
+                }
             }
 
             if (app != null) {
@@ -80,6 +94,34 @@ object StartupSafety {
             startupWarning = detail
             Log.e(TAG, detail, t)
             false
+        }
+    }
+
+    @SuppressLint("DiscouragedApi")
+    private fun buildOptionsFromResources(context: Context): FirebaseOptions? {
+        return try {
+            fun getStr(name: String): String {
+                val id = context.resources.getIdentifier(name, "string", context.packageName)
+                return if (id != 0) context.getString(id).trim() else ""
+            }
+            val appId = getStr("google_app_id")
+            val apiKey = getStr("google_api_key")
+            val projectId = getStr("project_id")
+            if (appId.isBlank() || apiKey.isBlank()) {
+                return null
+            }
+            val builder = FirebaseOptions.Builder()
+                .setApplicationId(appId)
+                .setApiKey(apiKey)
+            if (projectId.isNotBlank()) builder.setProjectId(projectId)
+            val senderId = getStr("gcm_defaultSenderId")
+            if (senderId.isNotBlank()) builder.setGcmSenderId(senderId)
+            val storageBucket = getStr("google_storage_bucket")
+            if (storageBucket.isNotBlank()) builder.setStorageBucket(storageBucket)
+            builder.build()
+        } catch (t: Throwable) {
+            Log.w(TAG, "Manual FirebaseOptions build skipped: ${t.message}")
+            null
         }
     }
 

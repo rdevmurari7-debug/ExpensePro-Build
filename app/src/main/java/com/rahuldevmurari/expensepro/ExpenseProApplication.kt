@@ -2,12 +2,21 @@ package com.rahuldevmurari.expensepro
 
 import android.app.Application
 import android.util.Log
+import com.google.firebase.FirebaseApp
 import com.rahuldevmurari.expensepro.util.StartupSafety
 
 class ExpenseProApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        try {
+            if (FirebaseApp.getApps(this).isEmpty()) {
+                FirebaseApp.initializeApp(this)
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Direct FirebaseApp.initializeApp(this) failed; falling back to StartupSafety", t)
+        }
+
         try {
             StartupSafety.ensureFirebaseInitialized(this)
         } catch (t: Throwable) {
