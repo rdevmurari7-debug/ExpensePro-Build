@@ -1,5 +1,6 @@
 package com.rahuldevmurari.expensepro.auth
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.util.Log
@@ -8,7 +9,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.rahuldevmurari.expensepro.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -30,8 +30,14 @@ object AuthManager {
 
     val currentUser: FirebaseUser? get() = auth.currentUser
 
+    @SuppressLint("DiscouragedApi")
     fun getClientId(context: Context): String {
-        return context.getString(R.string.default_web_client_id)
+        val resId = context.resources.getIdentifier(
+            "default_web_client_id",
+            "string",
+            context.packageName
+        )
+        return if (resId != 0) context.getString(resId) else ""
     }
 
     /**
@@ -50,6 +56,11 @@ object AuthManager {
         }
 
         val clientId = getClientId(context)
+        if (clientId.isBlank()) {
+            Log.w(TAG, "default_web_client_id not found; skipping silent auto-sign-in.")
+            onUnauthenticated()
+            return
+        }
 
         val googleIdOption = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(true)
@@ -92,6 +103,10 @@ object AuthManager {
         onAuthCancelled: () -> Unit = {}
     ) {
         val clientId = getClientId(activity)
+        if (clientId.isBlank()) {
+            onAuthError("Google Sign-In configuration missing (default_web_client_id). Please verify app/google-services.json.")
+            return
+        }
 
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
         val request = GetCredentialRequest.Builder()
