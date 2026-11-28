@@ -195,7 +195,7 @@ object ApkInstallerUtil {
                 readTimeout = 12_000
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "ExpensePro-Android/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "ExpensePro-Android")
             }
             val code = connection.responseCode
             if (code !in 200..299) {
@@ -348,7 +348,7 @@ object ApkInstallerUtil {
                     connectTimeout = 20_000
                     readTimeout = 60_000
                     instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "ExpensePro-Android/${BuildConfig.VERSION_NAME}")
+                    setRequestProperty("User-Agent", "ExpensePro-Android")
                     setRequestProperty("Accept", "application/octet-stream, */*")
                 }
                 val code = conn.responseCode

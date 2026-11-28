@@ -124,4 +124,146 @@
     <string name="udhaar_got">You Got</string>
     <string name="udhaar_pending">Pending</string>
     <string name="udhaar_settled">Settled</string>
+
+    <!-- Greetings & Overview Cards -->
+    <string name="greeting_morning">GOOD MORNING ☀️</string>
+    <string name="greeting_afternoon">GOOD AFTERNOON 🌤️</string>
+    <string name="greeting_evening">GOOD EVENING 🌆</string>
+    <string name="greeting_night">GOOD NIGHT 🌙</string>
+    <string name="dialog_update_name_title">Update Your Name</string>
+    <string name="dialog_update_name_desc">Enter the name to display on your dashboard:</string>
+    <string name="dialog_your_name_label">Your Name</string>
+    <string name="action_save_name">Save Name</string>
+    <string name="sync_offline_title">Offline - Will sync automatically when connected</string>
+    <string name="sync_syncing_title">Syncing to Cloud…</string>
+    <string name="sync_synced_title">Synced to Cloud</string>
+    <string name="sync_offline_queued_sub">%1$d change(s) queued locally • Auto-syncs when online</string>
+    <string name="sync_offline_active_sub">Offline mode active • Entries saved locally &amp; auto-sync when online</string>
+    <string name="sync_uploading_sub">Uploading %1$d pending change(s) to Firebase…</string>
+    <string name="sync_latest_sub">Syncing latest records with Firebase Cloud…</string>
+    <string name="sync_last_synced_sub">Offline cache active • Last synced %1$s</string>
+    <string name="sync_queued_badge">%1$d queued</string>
+    <string name="overview_total_net_worth">TOTAL NET WORTH</string>
+    <string name="overview_balance_account">BALANCE (ACCOUNT)</string>
+    <string name="overview_balance_cash">BALANCE (CASH)</string>
+    <string name="overview_money_in_account">MONEY IN (ACCOUNT)</string>
+    <string name="overview_money_in_cash">MONEY IN (CASH)</string>
+    <string name="overview_money_out_account">MONEY OUT (ACCOUNT)</string>
+    <string name="overview_money_out_cash">MONEY OUT (CASH)</string>
+    <string name="overview_net_saved_month">NET SAVED THIS MONTH</string>
+
+    <!-- Home & Dashboard Components -->
+    <string name="home_quick_templates_title">1-TAP QUICK EXPENSES</string>
+    <string name="home_quick_templates_manage">Manage</string>
+    <string name="home_quick_templates_add">Add</string>
+    <string name="home_quick_added_msg">Added %1$s (%2$s)</string>
+    <string name="home_quick_saved_offline_msg">Saved offline: %1$s (%2$s) • Queued for sync</string>
+    <string name="home_loans_active_sub">%1$d Active loan commitments</string>
+    <string name="dashboard_items_count">%1$d Items</string>
+    <string name="dashboard_top_expense">Top Expense</string>
+    <string name="dashboard_no_expenses_cycle">No expenses recorded this cycle</string>
+    <string name="dashboard_calendar_view">Calendar View</string>
+    <string name="dashboard_tap_any_date">Tap any date</string>
+    <string name="badge_family">👨‍👩‍👧 Family</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_delete">Delete</string>
+
+    <!-- Finance Screen Extended -->
+    <string name="finance_pdf_short">PDF</string>
+    <string name="finance_excel_short">Excel</string>
+    <string name="finance_horizon_month">Month</string>
+    <string name="finance_horizon_year">Year</string>
+    <string name="finance_horizon_fyear">FYear</string>
+    <string name="finance_horizon_lifetime">Lifetime</string>
+    <string name="finance_no_spending">No spending recorded.</string>
+    <string name="finance_pct_of_total">%1$s%% of total spends</string>
+
+    <!-- Accounts & Categories Screens -->
+    <string name="accounts_title">Accounts &amp; Wallets</string>
+    <string name="accounts_subtitle">Overall all-time balances</string>
+    <string name="account_cash_title">Cash in Hand</string>
+    <string name="account_cash_sub">Physical Wallet</string>
+    <string name="account_bank_title">Bank Account</string>
+    <string name="account_bank_sub">Savings &amp; Current Accounts</string>
+    <string name="account_credit_title">Credit Card</string>
+    <string name="account_credit_sub">Dues &amp; Credit Spends</string>
+    <string name="categories_title">Category Breakdown</string>
+    <string name="categories_subtitle">Expenses for selected cycle</string>
+    <string name="categories_empty_month">No expenses recorded for this month.</string>
+    <string name="categories_pct_of_monthly">%1$s%% of monthly spends</string>
+
+    <!-- Savings Goals / Gullak Screen -->
+    <string name="goals_title">Savings Goals (Gullak)</string>
+    <string name="goals_subtitle">Cloud-backed targets &amp; dream tracker</string>
+    <string name="goals_folder_btn">Folder</string>
+    <string name="goals_new_btn">New</string>
+    <string name="goals_total_savings">TOTAL GULLAK SAVINGS</string>
+    <string name="goals_of_total_target">of %1$s total dream target</string>
+    <string name="goals_quick_templates">QUICK START TEMPLATES</string>
+    <string name="goals_empty_title">Your Gullak is Empty!</string>
+    <string name="goals_empty_sub">Tap a template above or press New to create your first savings goal.</string>
+    <string name="goals_completed_badge">🎉 COMPLETED</string>
+    <string name="goals_target_label">Target: %1$s</string>
+    <string name="goals_personal_default">Personal Gullak Goal</string>
+    <string name="goals_saved_in_gullak">SAVED IN GULLAK</string>
+    <string name="goals_target_achieved">Target achieved 🎉</string>
+    <string name="goals_more_needed">%1$s more needed</string>
+    <string name="goals_add_money_btn">+ Add Money</string>
+    <string name="goals_create_dialog_title">Create New Gullak / Goal</string>
+    <string name="goals_name_label">Goal Name (e.g. New iPhone, Diwali Trip)</string>
+    <string name="goals_target_amount_label">Target Amount (₹)</string>
+    <string name="goals_already_saved_label">Already Saved Amount (₹)</string>
+    <string name="goals_target_month_label">Target Month/Year (e.g. Dec 2026)</string>
+    <string name="goals_create_btn">Create Gullak</string>
+    <string name="goals_deposit_dialog_title">%1$s Add Money to %2$s</string>
+    <string name="goals_current_saved">Current Saved: %1$s / %2$s</string>
+    <string name="goals_deposit_amount_label">Deposit Amount (₹)</string>
+    <string name="goals_deposit_btn">Deposit in Gullak</string>
+
+    <!-- More / Settings Screen Extended -->
+    <string name="settings_cloud_sync_active">Cloud Sync Active</string>
+    <string name="settings_tap_edit_name_sub">Tap to edit name • Sign in for Cloud Sync</string>
+    <string name="settings_sync_offline_title">Offline - Auto-Sync Ready</string>
+    <string name="settings_sync_offline_toast">Offline - Changes are saved locally and will sync automatically when connected</string>
+    <string name="settings_sync_syncing_toast">Syncing pending changes to Firebase Cloud…</string>
+    <string name="settings_sync_offline_queued_sub">%1$d change(s) queued • Syncs automatically when online</string>
+    <string name="settings_sync_offline_saved_sub">Entries saved locally • Will sync automatically when connected</string>
+    <string name="settings_sync_cache_active_sub">Firestore offline cache active • %1$s</string>
+    <string name="settings_badge_offline">Offline</string>
+    <string name="settings_badge_syncing">Syncing</string>
+    <string name="settings_badge_synced">Synced</string>
+    <string name="settings_restore_choose_mode">Choose how to restore and sync with Firebase Cloud:</string>
+    <string name="settings_upi_not_set">Not set • Tap to add (e.g. yourname@upi)</string>
+    <string name="settings_upi_dialog_title">Set Your UPI ID</string>
+    <string name="settings_upi_dialog_desc">This UPI ID will be used to generate live Scannable QR codes &amp; WhatsApp Payment reminders in Udhaar / Split Bill.</string>
+    <string name="settings_upi_label">UPI ID (e.g. rahul@okaxis)</string>
+    <string name="settings_upi_saved_toast">UPI ID saved: %1$s</string>
+    <string name="settings_upi_cleared_toast">UPI ID cleared</string>
+    <string name="settings_recurring_sub">%1$d active • Salary, Rent, SIP, Broadband, EMI</string>
+    <string name="settings_fuel_sub">%1$d logs • Track km/L, km/kg &amp; ₹/km cost</string>
+    <string name="settings_help_sub">WhatsApp or Call anytime for support</string>
+    <string name="settings_biometric_active_badge">ACTIVE</string>
+    <string name="settings_biometric_enabled_sub">Require Fingerprint, Face or PIN to open app</string>
+    <string name="settings_biometric_disabled_sub">Secure app with Fingerprint, Face or PIN</string>
+    <string name="settings_biometric_pin_note">Note: No fingerprint or face enrolled on device. System PIN / Pattern will be used.</string>
+    <string name="settings_update_checking">Checking GitHub Releases…</string>
+    <string name="settings_update_available_sub">v%1$s → v%2$s available • Tap to download &amp; install</string>
+    <string name="settings_update_current_sub">Current version: v%1$s (Build %2$d)</string>
+    <string name="settings_install_apk_sub">Download APK or send to your phone</string>
+    <string name="settings_pdf_passbook_sub">Generate bank-style PDF report &amp; share on WhatsApp</string>
+    <string name="settings_udhaar_sub">Track Lena Hai / Dena Hai &amp; Split Bills</string>
+    <string name="settings_goals_sub">Track personal savings goals &amp; dream targets</string>
+    <string name="settings_calculator_sub">Loan EMI, Mutual Fund SIP &amp; GST calculators</string>
+    <string name="settings_export_excel_sub">Open in MS Excel, Sheets or share report</string>
+    <string name="settings_clear_data_sub">Delete all demo data and start fresh from ₹0</string>
+    <string name="settings_reload_sample_sub">Restore default demo transactions for testing</string>
+    <string name="settings_clear_dialog_title">Clear All Data &amp; Start Fresh?</string>
+    <string name="settings_clear_dialog_desc">Are you sure you want to clear all data and start from ₹0 balance? All transactions and demo records will be deleted.</string>
+    <string name="settings_clear_confirm_btn">Clear to ₹0</string>
+    <string name="settings_clear_done_toast">All data cleared to ₹0! You can now add your real expenses.</string>
+    <string name="settings_reload_dialog_title">Reload Sample Data?</string>
+    <string name="settings_reload_dialog_desc">Do you want to reload sample demo transactions? This will restore demo data for testing.</string>
+    <string name="settings_reload_confirm_btn">Reload</string>
+    <string name="settings_reload_done_toast">Sample demo data restored.</string>
+    <string name="settings_app_footer_sub">Native Android • Biometric, Offline Cache &amp; Cloud Sync</string>
 </resources>

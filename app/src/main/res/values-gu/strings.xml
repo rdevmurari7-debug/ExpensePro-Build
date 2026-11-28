@@ -124,4 +124,146 @@
     <string name="udhaar_got">લીધા (દેવાના)</string>
     <string name="udhaar_pending">બાકી</string>
     <string name="udhaar_settled">ચૂકતે</string>
+
+    <!-- Greetings & Overview Cards -->
+    <string name="greeting_morning">સુપ્રભાત ☀️</string>
+    <string name="greeting_afternoon">નમસ્કાર 🌤️</string>
+    <string name="greeting_evening">શુભ સાંજ 🌆</string>
+    <string name="greeting_night">શુભ રાત્રિ 🌙</string>
+    <string name="dialog_update_name_title">તમારું નામ બદલો</string>
+    <string name="dialog_update_name_desc">તમારા ડેશબોર્ડ પર બતાવવા માટે નામ લખો:</string>
+    <string name="dialog_your_name_label">તમારું નામ</string>
+    <string name="action_save_name">નામ સેવ કરો</string>
+    <string name="sync_offline_title">ઓફલાઇન - કનેક્ટ થતાં જ ઓટો-સિંક થશે</string>
+    <string name="sync_syncing_title">ક્લાઉડમાં સિંક થઈ રહ્યું છે…</string>
+    <string name="sync_synced_title">ક્લાઉડ સાથે સિંક છે</string>
+    <string name="sync_offline_queued_sub">%1$d ફેરફાર લોકલમાં સેવ • ઓનલાઇન થતાં જ ઓટો-સિંક</string>
+    <string name="sync_offline_active_sub">ઓફલાઇન મોડ ચાલુ • એન્ટ્રી લોકલ સેવ થાય છે અને ઓટો-સિંક થશે</string>
+    <string name="sync_uploading_sub">Firebase પર %1$d બાકી ફેરફાર અપલોડ થઈ રહ્યા છે…</string>
+    <string name="sync_latest_sub">Firebase ક્લાઉડ સાથે નવા રેકોર્ડ સિંક થઈ રહ્યા છે…</string>
+    <string name="sync_last_synced_sub">ઓફલાઇન કેશ ચાલુ • છેલ્લું સિંક %1$s</string>
+    <string name="sync_queued_badge">%1$d બાકી</string>
+    <string name="overview_total_net_worth">કુલ નેટ વર્થ</string>
+    <string name="overview_balance_account">બેલેન્સ (બેંક ખાતું)</string>
+    <string name="overview_balance_cash">બેલેન્સ (રોકડ)</string>
+    <string name="overview_money_in_account">આવક (બેંક ખાતું)</string>
+    <string name="overview_money_in_cash">આવક (રોકડ)</string>
+    <string name="overview_money_out_account">ખર્ચ (બેંક ખાતું)</string>
+    <string name="overview_money_out_cash">ખર્ચ (રોકડ)</string>
+    <string name="overview_net_saved_month">આ મહિનાની ચોખ્ખી બચત</string>
+
+    <!-- Home & Dashboard Components -->
+    <string name="home_quick_templates_title">1-ટેપ રોજના ખર્ચા</string>
+    <string name="home_quick_templates_manage">મેનેજ કરો</string>
+    <string name="home_quick_templates_add">ઉમેરો</string>
+    <string name="home_quick_added_msg">%1$s (%2$s) ઉમેર્યું</string>
+    <string name="home_quick_saved_offline_msg">ઓફલાઇન સેવ: %1$s (%2$s) • સિંક માટે કતારમાં</string>
+    <string name="home_loans_active_sub">%1$d સક્રિય લોન / EMI</string>
+    <string name="dashboard_items_count">%1$d આઇટમ</string>
+    <string name="dashboard_top_expense">સૌથી મોટો ખર્ચ</string>
+    <string name="dashboard_no_expenses_cycle">આ મહિને કોઈ ખર્ચ નોંધાયો નથી</string>
+    <string name="dashboard_calendar_view">કેલેન્ડર વ્યૂ</string>
+    <string name="dashboard_tap_any_date">કોઈ પણ તારીખ દબાવો</string>
+    <string name="badge_family">👨‍👩‍👧 પરિવાર</string>
+    <string name="action_edit">સુધારો</string>
+    <string name="action_delete">કાઢી નાખો</string>
+
+    <!-- Finance Screen Extended -->
+    <string name="finance_pdf_short">PDF</string>
+    <string name="finance_excel_short">Excel</string>
+    <string name="finance_horizon_month">મહિનો</string>
+    <string name="finance_horizon_year">વર્ષ</string>
+    <string name="finance_horizon_fyear">નાણાકીય વર્ષ</string>
+    <string name="finance_horizon_lifetime">કુલ</string>
+    <string name="finance_no_spending">કોઈ ખર્ચ નોંધાયો નથી.</string>
+    <string name="finance_pct_of_total">કુલ ખર્ચના %1$s%%</string>
+
+    <!-- Accounts & Categories Screens -->
+    <string name="accounts_title">ખાતા અને વોલેટ</string>
+    <string name="accounts_subtitle">બધા ખાતાનું કુલ બેલેન્સ</string>
+    <string name="account_cash_title">રોકડ (કેશ)</string>
+    <string name="account_cash_sub">ભૌતિક વોલેટ</string>
+    <string name="account_bank_title">બેંક ખાતું</string>
+    <string name="account_bank_sub">બચત અને ચાલુ ખાતા</string>
+    <string name="account_credit_title">ક્રેડિટ કાર્ડ</string>
+    <string name="account_credit_sub">બાકી અને ક્રેડિટ ખર્ચ</string>
+    <string name="categories_title">કેટેગરી વિગત</string>
+    <string name="categories_subtitle">પસંદ કરેલ મહિનાના ખર્ચ</string>
+    <string name="categories_empty_month">આ મહિને કોઈ ખર્ચ નોંધાયો નથી.</string>
+    <string name="categories_pct_of_monthly">માસિક ખર્ચના %1$s%%</string>
+
+    <!-- Savings Goals / Gullak Screen -->
+    <string name="goals_title">બચત લક્ષ્યો (ગુલ્લક)</string>
+    <string name="goals_subtitle">ક્લાઉડ-બેકઅપ લક્ષ્યો અને સપનાનું ટ્રેકર</string>
+    <string name="goals_folder_btn">ફોલ્ડર</string>
+    <string name="goals_new_btn">નવું</string>
+    <string name="goals_total_savings">કુલ ગુલ્લક બચત</string>
+    <string name="goals_of_total_target">કુલ %1$s લક્ષ્યમાંથી</string>
+    <string name="goals_quick_templates">ઝડપી ટેમ્પલેટ્સ</string>
+    <string name="goals_empty_title">તમારું ગુલ્લક ખાલી છે!</string>
+    <string name="goals_empty_sub">તમારું પહેલું બચત લક્ષ્ય બનાવવા માટે ઉપર ટેમ્પલેટ પસંદ કરો અથવા નવું દબાવો.</string>
+    <string name="goals_completed_badge">🎉 પૂર્ણ</string>
+    <string name="goals_target_label">લક્ષ્ય: %1$s</string>
+    <string name="goals_personal_default">વ્યક્તિગત ગુલ્લક લક્ષ્ય</string>
+    <string name="goals_saved_in_gullak">ગુલ્લકમાં જમા</string>
+    <string name="goals_target_achieved">લક્ષ્ય પૂર્ણ થયું 🎉</string>
+    <string name="goals_more_needed">%1$s વધુ જરૂરી</string>
+    <string name="goals_add_money_btn">+ પૈસા ઉમેરો</string>
+    <string name="goals_create_dialog_title">નવું ગુલ્લક / લક્ષ્ય બનાવો</string>
+    <string name="goals_name_label">લક્ષ્યનું નામ (જેમ કે નવો ફોન, પ્રવાસ)</string>
+    <string name="goals_target_amount_label">લક્ષ્ય રકમ (₹)</string>
+    <string name="goals_already_saved_label">પહેલેથી જમા રકમ (₹)</string>
+    <string name="goals_target_month_label">લક્ષ્ય મહિનો/વર્ષ (જેમ કે Dec 2026)</string>
+    <string name="goals_create_btn">ગુલ્લક બનાવો</string>
+    <string name="goals_deposit_dialog_title">%1$s %2$s માં પૈસા ઉમેરો</string>
+    <string name="goals_current_saved">હાલની બચત: %1$s / %2$s</string>
+    <string name="goals_deposit_amount_label">જમા રકમ (₹)</string>
+    <string name="goals_deposit_btn">ગુલ્લકમાં જમા કરો</string>
+
+    <!-- More / Settings Screen Extended -->
+    <string name="settings_cloud_sync_active">ક્લાઉડ સિંક સક્રિય</string>
+    <string name="settings_tap_edit_name_sub">નામ બદલવા ટેપ કરો • ક્લાઉડ સિંક માટે સાઇન ઇન કરો</string>
+    <string name="settings_sync_offline_title">ઓફલાઇન - ઓટો-સિંક તૈયાર</string>
+    <string name="settings_sync_offline_toast">ઓફલાઇન - ફેરફાર લોકલમાં સેવ છે અને કનેક્ટ થતાં જ સિંક થશે</string>
+    <string name="settings_sync_syncing_toast">Firebase ક્લાઉડમાં બાકી ફેરફાર સિંક થઈ રહ્યા છે…</string>
+    <string name="settings_sync_offline_queued_sub">%1$d ફેરફાર કતારમાં • ઓનલાઇન થતાં જ સિંક થશે</string>
+    <string name="settings_sync_offline_saved_sub">એન્ટ્રી લોકલ સેવ • કનેક્ટ થતાં જ ઓટો-સિંક થશે</string>
+    <string name="settings_sync_cache_active_sub">Firestore ઓફલાઇન કેશ સક્રિય • %1$s</string>
+    <string name="settings_badge_offline">ઓફલાઇન</string>
+    <string name="settings_badge_syncing">સિંક ચાલુ</string>
+    <string name="settings_badge_synced">સિંક છે</string>
+    <string name="settings_restore_choose_mode">Firebase ક્લાઉડ સાથે રીસ્ટોર કરવાની રીત પસંદ કરો:</string>
+    <string name="settings_upi_not_set">સેટ નથી • ઉમેરવા ટેપ કરો (જેમ કે yourname@upi)</string>
+    <string name="settings_upi_dialog_title">તમારું UPI ID સેટ કરો</string>
+    <string name="settings_upi_dialog_desc">આ UPI ID ઉધાર / સ્પ્લિટ બિલમાં લાઇવ QR કોડ અને WhatsApp પેમેન્ટ રિમાઇન્ડર બનાવવા વપરાશે.</string>
+    <string name="settings_upi_label">UPI ID (જેમ કે rahul@okaxis)</string>
+    <string name="settings_upi_saved_toast">UPI ID સેવ થયું: %1$s</string>
+    <string name="settings_upi_cleared_toast">UPI ID સાફ કર્યું</string>
+    <string name="settings_recurring_sub">%1$d સક્રિય • પગાર, ભાડું, SIP, બ્રોડબેન્ડ, EMI</string>
+    <string name="settings_fuel_sub">%1$d લોગ • km/L, km/kg અને ₹/km ખર્ચ ટ્રેક કરો</string>
+    <string name="settings_help_sub">સપોર્ટ માટે ગમે ત્યારે WhatsApp અથવા કોલ કરો</string>
+    <string name="settings_biometric_active_badge">સક્રિય</string>
+    <string name="settings_biometric_enabled_sub">એપ ખોલવા માટે ફિંગરપ્રિન્ટ, ફેસ અથવા પિન જરૂરી</string>
+    <string name="settings_biometric_disabled_sub">ફિંગરપ્રિન્ટ, ફેસ અથવા પિનથી એપ સુરક્ષિત કરો</string>
+    <string name="settings_biometric_pin_note">નોંધ: ઉપકરણમાં ફિંગરપ્રિન્ટ કે ફેસ સેટ નથી. સિસ્ટમ પિન / પેટર્ન વપરાશે.</string>
+    <string name="settings_update_checking">GitHub રિલીઝ તપાસી રહ્યા છીએ…</string>
+    <string name="settings_update_available_sub">v%1$s → v%2$s ઉપલબ્ધ • ડાઉનલોડ અને ઇન્સ્ટોલ માટે ટેપ કરો</string>
+    <string name="settings_update_current_sub">હાલનું વર્ઝન: v%1$s (બિલ્ડ %2$d)</string>
+    <string name="settings_install_apk_sub">APK ડાઉનલોડ કરો અથવા તમારા ફોન પર મોકલો</string>
+    <string name="settings_pdf_passbook_sub">બેંક-સ્ટાઇલ PDF રિપોર્ટ બનાવો અને WhatsApp પર શેર કરો</string>
+    <string name="settings_udhaar_sub">લેવાના / દેવાના અને સ્પ્લિટ બિલ ટ્રેક કરો</string>
+    <string name="settings_goals_sub">વ્યક્તિગત બચત લક્ષ્યો અને સપના ટ્રેક કરો</string>
+    <string name="settings_calculator_sub">લોન EMI, મ્યુચ્યુઅલ ફંડ SIP અને GST કેલ્ક્યુલેટર</string>
+    <string name="settings_export_excel_sub">MS Excel કે Sheets માં ખોલો અથવા રિપોર્ટ શેર કરો</string>
+    <string name="settings_clear_data_sub">બધો ડેમો ડેટા કાઢી નાખો અને ₹0 થી શરૂ કરો</string>
+    <string name="settings_reload_sample_sub">ટેસ્ટિંગ માટે ડિફોલ્ટ ડેમો વ્યવહારો પાછા લાવો</string>
+    <string name="settings_clear_dialog_title">બધો ડેટા સાફ કરી ₹0 થી શરૂ કરવું?</string>
+    <string name="settings_clear_dialog_desc">શું તમે ખરેખર બધો ડેટા સાફ કરીને ₹0 બેલેન્સથી શરૂ કરવા માંગો છો? બધા વ્યવહારો અને ડેમો રેકોર્ડ કાઢી નાખવામાં આવશે.</string>
+    <string name="settings_clear_confirm_btn">₹0 પર સાફ કરો</string>
+    <string name="settings_clear_done_toast">બધો ડેટા ₹0 થઈ ગયો! હવે તમે તમારા સાચા ખર્ચા સેવ કરી શકો છો.</string>
+    <string name="settings_reload_dialog_title">સેમ્પલ ડેટા ફરી લોડ કરવો?</string>
+    <string name="settings_reload_dialog_desc">શું તમે સેમ્પલ ડેમો વ્યવહારો ફરીથી લોડ કરવા માંગો છો? આનાથી ડેમો ડેટા પાછો આવી જશે.</string>
+    <string name="settings_reload_confirm_btn">રીલોડ કરો</string>
+    <string name="settings_reload_done_toast">સેમ્પલ ડેમો ડેટા રીસ્ટોર થયો.</string>
+    <string name="settings_app_footer_sub">નેટિવ એન્ડ્રોઇડ • બાયોમેટ્રિક, ઓફલાઇન કેશ અને ક્લાઉડ સિંક</string>
 </resources>

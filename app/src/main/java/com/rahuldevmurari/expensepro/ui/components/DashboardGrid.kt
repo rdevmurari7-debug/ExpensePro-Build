@@ -16,10 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import java.util.Calendar
 
@@ -82,7 +84,7 @@ fun DashboardStatCard(
 
             Column {
                 Text(
-                    text = "$count Items",
+                    text = stringResource(R.string.dashboard_items_count, count),
                     color = MaterialTheme.colorScheme.onSurface,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
@@ -135,7 +137,7 @@ fun TopExpenseCard(
                 ) {
                     Icon(imageVector = Icons.Default.TrendingUp, contentDescription = null, tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
                     Text(
-                        "Top Expense",
+                        stringResource(R.string.dashboard_top_expense),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -167,7 +169,7 @@ fun TopExpenseCard(
                 }
             } else {
                 Text(
-                    text = "No expenses recorded this cycle",
+                    text = stringResource(R.string.dashboard_no_expenses_cycle),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     maxLines = 2,
@@ -234,7 +236,7 @@ fun CalendarGridCard(
                 ) {
                     Icon(imageVector = Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                     Text(
-                        "Calendar View",
+                        stringResource(R.string.dashboard_calendar_view),
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -242,7 +244,7 @@ fun CalendarGridCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text("Tap any date", color = Color(0xFF2563EB), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(stringResource(R.string.dashboard_tap_any_date), color = Color(0xFF2563EB), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -406,7 +408,7 @@ fun TransactionItemCard(
                                 shape = RoundedCornerShape(5.dp)
                             ) {
                                 Text(
-                                    text = "👨‍👩‍👧 Family",
+                                    text = stringResource(R.string.badge_family),
                                     color = Color(0xFF8B5CF6),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
@@ -454,10 +456,10 @@ fun TransactionItemCard(
                 )
 
                 IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.action_edit), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(15.dp))
                 }
                 IconButton(onClick = onDelete, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete), tint = Color(0xFFEF4444), modifier = Modifier.size(15.dp))
                 }
             }
         }

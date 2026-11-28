@@ -97,6 +97,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLanguageManager.ensureActivityLocale(this)
 
         try {
             enableEdgeToEdge()
@@ -270,7 +271,8 @@ fun ExpenseProMainApp(
     val latestReleaseInfo by viewModel.latestReleaseInfo.collectAsState()
     val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
 
-    val monthFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.getDefault()) }
+    val activeLang by AppLanguageManager.currentLanguage.collectAsState()
+    val monthFormat = remember(activeLang) { SimpleDateFormat("MMMM yyyy", Locale.getDefault()) }
     val monthYearLabel = monthFormat.format(filterCalendar.time)
 
     // Silent once-per-session GitHub Releases update check on app launch

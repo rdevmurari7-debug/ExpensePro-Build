@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,43 +48,11 @@ fun HomeScreen(
     val udhaarList by viewModel.udhaarList.collectAsState()
     val savingsGoals by viewModel.savingsGoals.collectAsState()
     val quickTemplates by viewModel.quickTemplates.collectAsState()
-    val allTransactions by viewModel.transactions.collectAsState()
-    val searchQuery by viewModel.searchQuery.collectAsState()
-    val txTypeFilter by viewModel.txTypeFilter.collectAsState()
-    val txAccountFilter by viewModel.txAccountFilter.collectAsState()
-    val financeStartDate by viewModel.financeStartDate.collectAsState()
-    val financeEndDate by viewModel.financeEndDate.collectAsState()
 
+    val context = LocalContext.current
     var showManageTemplates by remember { mutableStateOf(false) }
-    var showDateRangeDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
-
-    val hasActiveSearchFilter = searchQuery.isNotBlank() ||
-            txTypeFilter != "All" ||
-            txAccountFilter != "All" ||
-            (!financeStartDate.isNullOrBlank() && !financeEndDate.isNullOrBlank())
-
-    val homeFilteredTransactions = remember(
-        allTransactions,
-        searchQuery,
-        txTypeFilter,
-        txAccountFilter,
-        financeStartDate,
-        financeEndDate
-    ) {
-        if (!hasActiveSearchFilter) emptyList()
-        else allTransactions.filter { tx ->
-            matchesTransactionFilters(
-                tx = tx,
-                query = searchQuery,
-                typeFilter = txTypeFilter,
-                accountFilter = txAccountFilter,
-                startDate = financeStartDate,
-                endDate = financeEndDate
-            )
-        }
-    }
 
     val pendingUdhaarCount = udhaarList.count { !it.isSettled }
     val totalAlertsCount = upcoming.size + pendingSyncCount + subscriptions.size + pendingUdhaarCount
@@ -112,78 +81,6 @@ fun HomeScreen(
                 lastSyncTime = lastSyncTime,
                 onSyncNowClick = { viewModel.syncNow() }
             )
-        }
-
-        // Global Instant Search & Filter Bar
-        item(key = "home_global_search") {
-            TransactionSearchFilterBar(
-                searchQuery = searchQuery,
-                onSearchQueryChange = { viewModel.setSearchQuery(it) },
-                typeFilter = txTypeFilter,
-                onTypeFilterChange = { viewModel.setTxTypeFilter(it) },
-                accountFilter = txAccountFilter,
-                onAccountFilterChange = { viewModel.setTxAccountFilter(it) },
-                startDate = financeStartDate,
-                endDate = financeEndDate,
-                onDateRangeClick = { showDateRangeDialog = true },
-                onClearDateRange = { viewModel.clearFinanceDateRange() },
-                onClearAllFilters = { viewModel.clearAllTxFilters() },
-                resultCount = homeFilteredTransactions.size
-            )
-        }
-
-        if (hasActiveSearchFilter) {
-            item(key = "home_search_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "${stringResource(R.string.home_search_results)} (${homeFilteredTransactions.size})",
-                        color = Color(0xFF2563EB),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
-                    )
-                    Text(
-                        text = stringResource(R.string.action_view_all),
-                        color = Color(0xFF3B82F6),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { viewModel.navigateTo("finance") }
-                    )
-                }
-            }
-            if (homeFilteredTransactions.isEmpty()) {
-                item(key = "home_search_empty") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(20.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = stringResource(R.string.filter_no_matches),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            } else {
-                items(
-                    items = homeFilteredTransactions.take(12),
-                    key = { "search_${it.id}" }
-                ) { tx ->
-                    TransactionItemCard(
-                        transaction = tx,
-                        onEdit = { viewModel.openAddTransactionSheet(tx) },
-                        onDelete = { viewModel.deleteTransaction(tx.id) }
-                    )
-                }
-            }
         }
 
         item(key = "net_worth") {
@@ -218,13 +115,13 @@ fun HomeScreen(
                     coroutineScope.launch {
                         snackbarHostState.currentSnackbarData?.dismiss()
                         val msg = if (isNetworkAvailable) {
-                            "Added ${tpl.title} (${formatInr(tpl.amount)})"
+                            context.getString(R.string.home_quick_added_msg, tpl.title, formatInr(tpl.amount))
                         } else {
-                            "Saved offline: ${tpl.title} (${formatInr(tpl.amount)}) • Queued for sync"
+                            context.getString(R.string.home_quick_saved_offline_msg, tpl.title, formatInr(tpl.amount))
                         }
                         val result = snackbarHostState.showSnackbar(
                             message = msg,
-                            actionLabel = "Undo",
+                            actionLabel = context.getString(R.string.action_undo),
                             duration = SnackbarDuration.Short
                         )
                         if (result == SnackbarResult.ActionPerformed) {
@@ -400,7 +297,7 @@ fun HomeScreen(
                         )
                         Column {
                             Text(stringResource(R.string.home_loans_emis), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text("${loans.size} Active loan commitments", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            Text(stringResource(R.string.home_loans_active_sub, loans.size), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                         }
                     }
 
@@ -495,16 +392,6 @@ fun HomeScreen(
             },
             onDelete = { id -> viewModel.deleteQuickTemplate(id) },
             onDismiss = { showManageTemplates = false }
-        )
-    }
-
-    if (showDateRangeDialog) {
-        FinanceDateRangeDialog(
-            initialStartDate = financeStartDate,
-            initialEndDate = financeEndDate,
-            onDismiss = { showDateRangeDialog = false },
-            onApplyRange = { start, end -> viewModel.setFinanceDateRange(start, end) },
-            onClearRange = { viewModel.clearFinanceDateRange() }
         )
     }
 }

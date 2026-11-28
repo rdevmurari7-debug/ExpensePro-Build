@@ -110,7 +110,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                 // 1. Google Account Cloud Sync Profile Card
                 val user = AuthManager.currentUser
                 val context = LocalContext.current
-                val activity = context as? Activity
+                val activity = remember(context) { AppLanguageManager.findActivity(context) }
                 val scope = rememberCoroutineScope()
                 val credentialManager = remember {
                     try {
@@ -179,8 +179,8 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                     )
                                 }
                                 Text(
-                                    if (user != null) (user.email ?: "Cloud Sync Active")
-                                    else "Tap to edit name • Sign in for Cloud Sync",
+                                    if (user != null) (user.email ?: stringResource(R.string.settings_cloud_sync_active))
+                                    else stringResource(R.string.settings_tap_edit_name_sub),
                                     color = if (user != null) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp
                                 )
@@ -547,7 +547,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                     }
                                 }
                                 Text(
-                                    text = "Choose how to restore and sync with Firebase Cloud:",
+                                    text = stringResource(R.string.settings_restore_choose_mode),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
@@ -635,9 +635,9 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             Toast.makeText(
                                 context,
                                 when {
-                                    !isNetworkAvailable -> "Offline - Changes are saved locally and will sync automatically when connected"
-                                    isSyncingPending -> "Syncing pending changes to Firebase Cloud..."
-                                    else -> "Synced to Cloud"
+                                    !isNetworkAvailable -> context.getString(R.string.settings_sync_offline_toast)
+                                    isSyncingPending -> context.getString(R.string.settings_sync_syncing_toast)
+                                    else -> context.getString(R.string.sync_synced_title)
                                 },
                                 Toast.LENGTH_SHORT
                             ).show()
@@ -675,9 +675,9 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             Column {
                                 Text(
                                     text = when {
-                                        !isNetworkAvailable -> "Offline - Auto-Sync Ready"
-                                        isSyncingPending -> "Syncing to Cloud..."
-                                        else -> "Synced to Cloud"
+                                        !isNetworkAvailable -> stringResource(R.string.settings_sync_offline_title)
+                                        isSyncingPending -> stringResource(R.string.sync_syncing_title)
+                                        else -> stringResource(R.string.sync_synced_title)
                                     },
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 14.sp,
@@ -685,9 +685,9 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                 )
                                 Text(
                                     text = when {
-                                        !isNetworkAvailable -> if (pendingSyncCount > 0) "$pendingSyncCount change(s) queued • Syncs automatically when online" else "Entries saved locally • Will sync automatically when connected"
-                                        isSyncingPending -> "Uploading $pendingSyncCount pending change(s) to Firebase..."
-                                        else -> "Firestore offline cache active • $lastSyncTime"
+                                        !isNetworkAvailable -> if (pendingSyncCount > 0) stringResource(R.string.settings_sync_offline_queued_sub, pendingSyncCount) else stringResource(R.string.settings_sync_offline_saved_sub)
+                                        isSyncingPending -> stringResource(R.string.sync_uploading_sub, pendingSyncCount)
+                                        else -> stringResource(R.string.settings_sync_cache_active_sub, lastSyncTime)
                                     },
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp
@@ -696,9 +696,9 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                         }
                         Text(
                             text = when {
-                                !isNetworkAvailable -> "Offline"
-                                isSyncingPending -> "Syncing"
-                                else -> "Synced"
+                                !isNetworkAvailable -> stringResource(R.string.settings_badge_offline)
+                                isSyncingPending -> stringResource(R.string.settings_badge_syncing)
+                                else -> stringResource(R.string.settings_badge_synced)
                             },
                             color = cloudAccent,
                             fontSize = 12.sp,
@@ -743,7 +743,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             Column {
                                 Text(stringResource(R.string.settings_upi_id), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Text(
-                                    text = if (myUpiId.isNotBlank()) myUpiId else "Not set • Tap to add (e.g. yourname@upi)",
+                                    text = if (myUpiId.isNotBlank()) myUpiId else stringResource(R.string.settings_upi_not_set),
                                     color = if (myUpiId.isNotBlank()) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -826,7 +826,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                             Column {
                                 Text(stringResource(R.string.settings_recurring), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("${recurringEntries.count { it.isActive }} active • Salary, Rent, SIP, Broadband, EMI", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Text(stringResource(R.string.settings_recurring_sub, recurringEntries.count { it.isActive }), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -865,7 +865,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                             Column {
                                 Text(stringResource(R.string.settings_fuel_mileage), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("${fuelLogs.size} logs • Track km/L, km/kg & ₹/km cost", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Text(stringResource(R.string.settings_fuel_sub, fuelLogs.size), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -877,18 +877,18 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                         onDismissRequest = { showEditUpiDialog = false },
                         containerColor = MaterialTheme.colorScheme.surface,
                         titleContentColor = MaterialTheme.colorScheme.onSurface,
-                        title = { Text("My UPI ID (For Udhaar QR)", fontWeight = FontWeight.Bold) },
+                        title = { Text(stringResource(R.string.settings_upi_dialog_title), fontWeight = FontWeight.Bold) },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "Saved directly to Firebase. Used to generate pre-filled QR codes when collecting Udhaar.",
+                                    text = stringResource(R.string.settings_upi_dialog_desc),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
                                 OutlinedTextField(
                                     value = draftUpiId,
                                     onValueChange = { draftUpiId = it },
-                                    label = { Text("UPI ID (e.g. name@okaxis)") },
+                                    label = { Text(stringResource(R.string.settings_upi_label)) },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -897,18 +897,24 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                         confirmButton = {
                             Button(
                                 onClick = {
-                                    viewModel.updateMyUpiId(draftUpiId.trim())
+                                    val cleanUpi = draftUpiId.trim()
+                                    viewModel.updateMyUpiId(cleanUpi)
                                     showEditUpiDialog = false
-                                    Toast.makeText(context, "UPI ID saved to Firebase Cloud", Toast.LENGTH_SHORT).show()
+                                    val toastMsg = if (cleanUpi.isNotBlank()) {
+                                        context.getString(R.string.settings_upi_saved_toast, cleanUpi)
+                                    } else {
+                                        context.getString(R.string.settings_upi_cleared_toast)
+                                    }
+                                    Toast.makeText(context, toastMsg, Toast.LENGTH_SHORT).show()
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                             ) {
-                                Text("Save", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_save), color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         },
                         dismissButton = {
                             TextButton(onClick = { showEditUpiDialog = false }) {
-                                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     )
@@ -956,7 +962,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Koi bhi problem aaye toh WhatsApp ya Call karein",
+                                    text = stringResource(R.string.settings_help_sub),
                                     color = Color(0xFF10B981),
                                     fontSize = 11.sp
                                 )
@@ -971,12 +977,12 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                         onDismissRequest = { showEditNameDialog = false },
                         containerColor = MaterialTheme.colorScheme.surface,
                         titleContentColor = MaterialTheme.colorScheme.onSurface,
-                        title = { Text("Update Your Name", fontWeight = FontWeight.Bold) },
+                        title = { Text(stringResource(R.string.dialog_update_name_title), fontWeight = FontWeight.Bold) },
                         text = {
                             OutlinedTextField(
                                 value = draftName,
                                 onValueChange = { draftName = it },
-                                label = { Text("Your Name") },
+                                label = { Text(stringResource(R.string.dialog_your_name_label)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -991,12 +997,12 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                             ) {
-                                Text("Save", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.action_save), color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         },
                         dismissButton = {
                             TextButton(onClick = { showEditNameDialog = false }) {
-                                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     )
@@ -1050,7 +1056,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                 // Biometric App Lock Card (Fingerprint / Face ID)
                 var isBiometricEnabled by remember { mutableStateOf(BiometricAuthManager.isBiometricLockEnabled(context)) }
                 val biometricStatus = remember { BiometricAuthManager.getBiometricStatus(context) }
-                val fragmentActivity = context as? FragmentActivity
+                val fragmentActivity = remember(context) { AppLanguageManager.findActivity(context) as? FragmentActivity }
 
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -1083,7 +1089,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Fingerprint,
-                                        contentDescription = "Biometric Lock",
+                                        contentDescription = stringResource(R.string.settings_biometric_lock),
                                         tint = Color(0xFF6366F1)
                                     )
                                 }
@@ -1102,7 +1108,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                                 shape = RoundedCornerShape(4.dp)
                                             ) {
                                                 Text(
-                                                    text = "ACTIVE",
+                                                    text = stringResource(R.string.settings_biometric_active_badge),
                                                     color = Color(0xFF10B981),
                                                     fontSize = 9.sp,
                                                     fontWeight = FontWeight.ExtraBold,
@@ -1112,7 +1118,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                         }
                                     }
                                     Text(
-                                        text = if (isBiometricEnabled) "Require Fingerprint, Face or PIN to open app" else "Secure app with Fingerprint, Face or PIN",
+                                        text = if (isBiometricEnabled) stringResource(R.string.settings_biometric_enabled_sub) else stringResource(R.string.settings_biometric_disabled_sub),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.sp
                                     )
@@ -1169,7 +1175,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
 
                         if (biometricStatus == BiometricStatus.NOT_ENROLLED) {
                             Text(
-                                text = "Note: No fingerprint or face enrolled on device. System PIN / Pattern will be used.",
+                                text = stringResource(R.string.settings_biometric_pin_note),
                                 color = Color(0xFFD97706),
                                 fontSize = 10.sp
                             )
@@ -1243,11 +1249,11 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                     )
                                     Text(
                                         text = when {
-                                            isCheckingUpdate -> "Checking GitHub Releases..."
-                                            isUpdateAvailable -> "v${BuildConfig.VERSION_NAME} → v${latestReleaseInfo?.cleanVersion} available • Tap to download & install"
-                                            isCheckedUpToDate -> "Current version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                                            isCheckingUpdate -> stringResource(R.string.settings_update_checking)
+                                            isUpdateAvailable -> stringResource(R.string.settings_update_available_sub, BuildConfig.VERSION_NAME, latestReleaseInfo?.cleanVersion ?: "")
+                                            isCheckedUpToDate -> stringResource(R.string.settings_update_current_sub, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
                                             !updateStatusMessage.isNullOrBlank() -> updateStatusMessage!!
-                                            else -> "Current version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+                                            else -> stringResource(R.string.settings_update_current_sub, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
                                         },
                                         color = if (isUpdateAvailable) Color(0xFF2563EB) else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.sp
@@ -1354,8 +1360,8 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                 Icon(Icons.Default.PhoneAndroid, contentDescription = null, tint = apkCardSub)
                             }
                             Column {
-                                Text("Install APK on Mobile", color = apkCardText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Download APK or send to your phone", color = apkCardSub, fontSize = 11.sp)
+                                Text(stringResource(R.string.settings_install_apk), color = apkCardText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.settings_install_apk_sub), color = apkCardSub, fontSize = 11.sp)
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = apkCardSub)
@@ -1394,7 +1400,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                             Column {
                                 Text(stringResource(R.string.settings_pdf_passbook), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("1-Click PDF Passbook download & WhatsApp share", color = Color(0xFF2563EB), fontSize = 11.sp)
+                                Text(stringResource(R.string.settings_pdf_passbook_sub), color = Color(0xFF2563EB), fontSize = 11.sp)
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF2563EB))
@@ -1433,7 +1439,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                             Column {
                                 Text(stringResource(R.string.settings_udhaar_title), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Track You Gave / You Got & send WhatsApp reminder", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Text(stringResource(R.string.settings_udhaar_sub), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1472,7 +1478,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                             Column {
                                 Text(stringResource(R.string.settings_goals_title), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Target tracker for iPhone, Bike, Emergency Fund", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Text(stringResource(R.string.settings_goals_sub), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1511,7 +1517,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                             Column {
                                 Text(stringResource(R.string.settings_calculator_title), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Calculate Loan EMI, Mutual Fund SIP & GST Tax", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Text(stringResource(R.string.settings_calculator_sub), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1553,7 +1559,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                             Column {
                                 Text(stringResource(R.string.settings_export_excel), color = excelCardText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Open in MS Excel, Sheets or share report", color = excelCardSub, fontSize = 11.sp)
+                                Text(stringResource(R.string.settings_export_excel_sub), color = excelCardSub, fontSize = 11.sp)
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = excelCardSub)
@@ -1594,7 +1600,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                             Column {
                                 Text(stringResource(R.string.settings_clear_data), color = clearText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Sabhi demo data hatayein aur 0 se shuru karein", color = clearSub, fontSize = 11.sp)
+                                Text(stringResource(R.string.settings_clear_data_sub), color = clearSub, fontSize = 11.sp)
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFFEF4444))
@@ -1633,14 +1639,14 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                             Column {
                                 Text(stringResource(R.string.settings_reload_sample), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Restore default demo transactions for testing", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                                Text(stringResource(R.string.settings_reload_sample_sub), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
 
-                // Confirmation Dialog: Clear All Data (0 se shuru karein)
+                // Confirmation Dialog: Clear All Data
                 if (showClearConfirmDialog) {
                     AlertDialog(
                         onDismissRequest = { showClearConfirmDialog = false },
@@ -1648,26 +1654,26 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                         titleContentColor = MaterialTheme.colorScheme.onSurface,
                         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         title = {
-                            Text("Clear All Data & Start Fresh?", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.settings_clear_dialog_title), fontWeight = FontWeight.Bold)
                         },
                         text = {
-                            Text("Kya aap sach me saara data clear karke ₹0 balance se shuru karna chahte hain? Sabhi dummy demo transactions delete ho jayenge aur aapka app bilkul naye siray se shuru hoga.")
+                            Text(stringResource(R.string.settings_clear_dialog_desc))
                         },
                         confirmButton = {
                             Button(
                                 onClick = {
                                     viewModel.clearAllDataToZero()
                                     showClearConfirmDialog = false
-                                    Toast.makeText(context, "Saara data ₹0 ho gaya! Ab aap apne real kharche save kar sakte hain.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, context.getString(R.string.settings_clear_done_toast), Toast.LENGTH_LONG).show()
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626))
                             ) {
-                                Text("Clear to ₹0", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.settings_clear_confirm_btn), color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         },
                         dismissButton = {
                             TextButton(onClick = { showClearConfirmDialog = false }) {
-                                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     )
@@ -1681,32 +1687,32 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                         titleContentColor = MaterialTheme.colorScheme.onSurface,
                         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         title = {
-                            Text("Reload Sample Data?", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.settings_reload_dialog_title), fontWeight = FontWeight.Bold)
                         },
                         text = {
-                            Text("Kya aap sample demo transactions dobara load karna chahte hain? Isse demo data restore ho jayega.")
+                            Text(stringResource(R.string.settings_reload_dialog_desc))
                         },
                         confirmButton = {
                             Button(
                                 onClick = {
                                     viewModel.reloadSampleData()
                                     showReloadConfirmDialog = false
-                                    Toast.makeText(context, "Sample demo data restore ho gaya.", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, context.getString(R.string.settings_reload_done_toast), Toast.LENGTH_SHORT).show()
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                             ) {
-                                Text("Reload", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.settings_reload_confirm_btn), color = Color.White, fontWeight = FontWeight.Bold)
                             }
                         },
                         dismissButton = {
                             TextButton(onClick = { showReloadConfirmDialog = false }) {
-                                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     )
                 }
 
-                // App Info - Version 3.0
+                // App Info
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
@@ -1722,7 +1728,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                     ) {
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("ExpensePro", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.app_name), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Surface(
                                     color = Color(0xFF2563EB).copy(alpha = 0.15f),
@@ -1738,7 +1744,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                                 }
                             }
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text("Native Android • Biometric, Offline Cache & Cloud Sync", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            Text(stringResource(R.string.settings_app_footer_sub), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
                         }
                     }
                 }

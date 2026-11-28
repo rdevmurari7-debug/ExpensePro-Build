@@ -42,6 +42,8 @@ import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import com.rahuldevmurari.expensepro.util.NotificationHelper
 import com.rahuldevmurari.expensepro.util.NotificationSettings
+import androidx.compose.ui.res.stringResource
+import com.rahuldevmurari.expensepro.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,7 +70,7 @@ fun QuickTemplatesHomeRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "1-TAP QUICK KHARCHE",
+                text = stringResource(R.string.home_quick_templates_title),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -76,7 +78,7 @@ fun QuickTemplatesHomeRow(
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "Manage",
+                text = stringResource(R.string.home_quick_templates_manage),
                 color = Color(0xFF2563EB),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -141,7 +143,7 @@ fun QuickTemplatesHomeRow(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "Add Quick Template", tint = Color(0xFF2563EB), modifier = Modifier.size(16.dp))
                     Text(
-                        text = "Add",
+                        text = stringResource(R.string.home_quick_templates_add),
                         color = Color(0xFF2563EB),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,

@@ -30,12 +30,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.rahuldevmurari.expensepro.BuildConfig
+import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.auth.AuthManager
 import com.rahuldevmurari.expensepro.ui.components.CHART_COLORS
 import com.rahuldevmurari.expensepro.ui.components.formatInr
@@ -111,8 +113,8 @@ fun AccountsScreen(viewModel: ExpenseViewModel) {
     ) {
         item {
             SubScreenHeader(
-                title = "Accounts & Wallets",
-                subtitle = "Overall all-time balances",
+                title = stringResource(R.string.accounts_title),
+                subtitle = stringResource(R.string.accounts_subtitle),
                 onBack = { viewModel.navigateTo("home") }
             )
         }
@@ -125,22 +127,22 @@ fun AccountsScreen(viewModel: ExpenseViewModel) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 AccountBalanceCard(
-                    title = "Cash in Hand",
-                    subtitle = "Physical Wallet",
+                    title = stringResource(R.string.account_cash_title),
+                    subtitle = stringResource(R.string.account_cash_sub),
                     amount = metrics.balanceCash,
                     icon = Icons.Default.AccountBalanceWallet,
                     iconColor = Color(0xFF10B981)
                 )
                 AccountBalanceCard(
-                    title = "Bank Account",
-                    subtitle = "Savings & Current Accounts",
+                    title = stringResource(R.string.account_bank_title),
+                    subtitle = stringResource(R.string.account_bank_sub),
                     amount = metrics.balanceAccount,
                     icon = Icons.Default.AccountBalance,
                     iconColor = Color(0xFF2563EB)
                 )
                 AccountBalanceCard(
-                    title = "Credit Card",
-                    subtitle = "Dues & Credit Spends",
+                    title = stringResource(R.string.account_credit_title),
+                    subtitle = stringResource(R.string.account_credit_sub),
                     amount = metrics.balanceCreditCard,
                     icon = Icons.Default.CreditCard,
                     iconColor = Color(0xFFA855F7)
@@ -216,8 +218,8 @@ fun CategoriesScreen(viewModel: ExpenseViewModel) {
     ) {
         item {
             SubScreenHeader(
-                title = "Category Breakdown",
-                subtitle = "Expenses for selected cycle",
+                title = stringResource(R.string.categories_title),
+                subtitle = stringResource(R.string.categories_subtitle),
                 onBack = { viewModel.navigateTo("home") }
             )
         }
@@ -247,7 +249,7 @@ fun CategoriesScreen(viewModel: ExpenseViewModel) {
         if (metrics.categoryTotals.isEmpty()) {
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
-                    Text("No expenses recorded for this month.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text(stringResource(R.string.categories_empty_month), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }
             }
         } else {
@@ -284,7 +286,10 @@ fun CategoriesScreen(viewModel: ExpenseViewModel) {
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "${String.format(Locale.US, "%.1f", percent)}% of monthly spends",
+                            text = stringResource(
+                                R.string.categories_pct_of_monthly,
+                                String.format(Locale.US, "%.1f", percent)
+                            ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 10.sp,
                             modifier = Modifier.align(Alignment.End)

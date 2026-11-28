@@ -29,11 +29,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.BuildConfig
+import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.ui.theme.AppColors
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -53,13 +55,14 @@ fun formatInr(amount: Double): String {
     return formatter.format(amount).replace("INR", "₹").replace(".00", "")
 }
 
+@Composable
 fun getDynamicGreeting(): String {
-    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    val hour = remember { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) }
     return when (hour) {
-        in 5..11 -> "GOOD MORNING ☀️"
-        in 12..16 -> "GOOD AFTERNOON 🌤️"
-        in 17..20 -> "GOOD EVENING 🌆"
-        else -> "GOOD NIGHT 🌙"
+        in 5..11 -> stringResource(R.string.greeting_morning)
+        in 12..16 -> stringResource(R.string.greeting_afternoon)
+        in 17..20 -> stringResource(R.string.greeting_evening)
+        else -> stringResource(R.string.greeting_night)
     }
 }
 
@@ -135,7 +138,7 @@ fun ExpenseTopBar(
 ) {
     var showEditNameDialog by remember { mutableStateOf(false) }
     var draftName by remember(userName) { mutableStateOf(userName) }
-    val greeting = remember { getDynamicGreeting() }
+    val greeting = getDynamicGreeting()
 
     Row(
         modifier = Modifier
@@ -255,11 +258,11 @@ fun ExpenseTopBar(
             onDismissRequest = { showEditNameDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
-            title = { Text("Update Your Name", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            title = { Text(stringResource(R.string.dialog_update_name_title), fontWeight = FontWeight.Bold, fontSize = 16.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "Enter the name to display on your dashboard:",
+                        stringResource(R.string.dialog_update_name_desc),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp
                     )
@@ -267,7 +270,7 @@ fun ExpenseTopBar(
                         value = draftName,
                         onValueChange = { draftName = it },
                         singleLine = true,
-                        label = { Text("Your Name") },
+                        label = { Text(stringResource(R.string.dialog_your_name_label)) },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -282,12 +285,12 @@ fun ExpenseTopBar(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                 ) {
-                    Text("Save Name", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_save_name), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEditNameDialog = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
@@ -310,22 +313,22 @@ fun OfflineSyncStatusBanner(
     }
     val bgColor = accentColor.copy(alpha = 0.12f)
     val titleText = when {
-        !isNetworkAvailable -> "Offline - Will sync automatically when connected"
-        isSyncingPending -> "Syncing to Cloud..."
-        else -> "Synced to Cloud"
+        !isNetworkAvailable -> stringResource(R.string.sync_offline_title)
+        isSyncingPending -> stringResource(R.string.sync_syncing_title)
+        else -> stringResource(R.string.sync_synced_title)
     }
     val subtitleText = when {
         !isNetworkAvailable -> if (pendingSyncCount > 0) {
-            "$pendingSyncCount change(s) queued locally • Auto-syncs when online"
+            stringResource(R.string.sync_offline_queued_sub, pendingSyncCount)
         } else {
-            "Offline mode active • Entries saved locally & auto-sync when online"
+            stringResource(R.string.sync_offline_active_sub)
         }
         isSyncingPending -> if (pendingSyncCount > 0) {
-            "Uploading $pendingSyncCount pending change(s) to Firebase..."
+            stringResource(R.string.sync_uploading_sub, pendingSyncCount)
         } else {
-            "Syncing latest records with Firebase Cloud..."
+            stringResource(R.string.sync_latest_sub)
         }
-        else -> "Offline cache active • Last synced $lastSyncTime"
+        else -> stringResource(R.string.sync_last_synced_sub, lastSyncTime)
     }
     val icon = when {
         !isNetworkAvailable -> Icons.Default.CloudOff
@@ -377,7 +380,7 @@ fun OfflineSyncStatusBanner(
             if (isNetworkAvailable && !isSyncingPending) {
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Synced to Cloud",
+                    contentDescription = stringResource(R.string.sync_synced_title),
                     tint = accentColor,
                     modifier = Modifier.size(16.dp)
                 )
@@ -387,7 +390,7 @@ fun OfflineSyncStatusBanner(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "$pendingSyncCount queued",
+                        text = stringResource(R.string.sync_queued_badge, pendingSyncCount),
                         color = accentColor,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -420,7 +423,7 @@ fun NetWorthCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "TOTAL NET WORTH",
+                text = stringResource(R.string.overview_total_net_worth),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -457,7 +460,7 @@ fun NetWorthCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "BALANCE (ACCOUNT)",
+                    text = stringResource(R.string.overview_balance_account),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -472,7 +475,7 @@ fun NetWorthCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "BALANCE (CASH)",
+                    text = stringResource(R.string.overview_balance_cash),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -572,7 +575,7 @@ fun MonthlyFlowCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("MONEY IN (ACCOUNT)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.overview_money_in_account), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text("+ ${formatInr(moneyInAcc)}", color = Color(0xFF10B981), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(modifier = Modifier.height(4.dp))
@@ -580,7 +583,7 @@ fun MonthlyFlowCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("MONEY IN (CASH)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.overview_money_in_cash), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text("+ ${formatInr(moneyInCash)}", color = Color(0xFF10B981), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
 
@@ -592,7 +595,7 @@ fun MonthlyFlowCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("MONEY OUT (ACCOUNT)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.overview_money_out_account), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text("- ${formatInr(moneyOutAcc)}", color = Color(0xFFEF4444), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(modifier = Modifier.height(4.dp))
@@ -600,7 +603,7 @@ fun MonthlyFlowCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("MONEY OUT (CASH)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.overview_money_out_cash), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text("- ${formatInr(moneyOutCash)}", color = Color(0xFFEF4444), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
 
@@ -613,7 +616,7 @@ fun MonthlyFlowCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("NET SAVED THIS MONTH", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.overview_net_saved_month), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(
                         text = "= ${formatInr(netSaved)}",
                         color = if (netSaved >= 0) MaterialTheme.colorScheme.onSurface else Color(0xFFEF4444),

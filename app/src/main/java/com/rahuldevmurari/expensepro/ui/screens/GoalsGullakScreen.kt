@@ -29,12 +29,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.MonthComparisonPoint
 import com.rahuldevmurari.expensepro.data.model.SavingsGoal
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
@@ -80,8 +82,8 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
     ) {
         item {
             SubScreenHeader(
-                title = "Savings Goals (Gullak)",
-                subtitle = "Cloud-backed targets & dream tracker",
+                title = stringResource(R.string.goals_title),
+                subtitle = stringResource(R.string.goals_subtitle),
                 onBack = { viewModel.navigateTo("home") },
                 actionButton = {
                     Row(
@@ -100,13 +102,13 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                         ) {
                             Icon(
                                 imageVector = Icons.Default.FolderSpecial,
-                                contentDescription = "Smart Folder",
+                                contentDescription = stringResource(R.string.home_smart_folder),
                                 tint = Color(0xFF2563EB),
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "Folder",
+                                text = stringResource(R.string.goals_folder_btn),
                                 color = Color(0xFF2563EB),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -125,13 +127,13 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "New Goal",
+                                contentDescription = stringResource(R.string.goals_new_btn),
                                 tint = Color.White,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "New",
+                                text = stringResource(R.string.goals_new_btn),
                                 color = Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -168,10 +170,10 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column {
-                                Text("TOTAL GULLAK SAVINGS", color = Color(0xFF93C5FD), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
+                                Text(stringResource(R.string.goals_total_savings), color = Color(0xFF93C5FD), fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(formatInr(totalSaved), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("of ${formatInr(totalTarget)} total dream target", color = Color(0xFFCBD5E1), fontSize = 12.sp)
+                                Text(stringResource(R.string.goals_of_total_target, formatInr(totalTarget)), color = Color(0xFFCBD5E1), fontSize = 12.sp)
                             }
                             Surface(
                                 color = Color(0xFF10B981).copy(alpha = 0.2f),
@@ -205,7 +207,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
         item {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Text(
-                    text = "QUICK START TEMPLATES",
+                    text = stringResource(R.string.goals_quick_templates),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
@@ -275,10 +277,10 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                     ) {
                         Text("🏺", fontSize = 38.sp)
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("Aapka Gullak Khali Hai!", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.goals_empty_title), color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "Upar diye gaye templates par tap karein ya 'New Gullak' button dabakar apna pehla savings goal banayein.",
+                            stringResource(R.string.goals_empty_sub),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
@@ -338,7 +340,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                                                 shape = RoundedCornerShape(6.dp)
                                             ) {
                                                 Text(
-                                                    "🎉 COMPLETED",
+                                                    stringResource(R.string.goals_completed_badge),
                                                     color = Color(0xFF10B981),
                                                     fontSize = 9.sp,
                                                     fontWeight = FontWeight.ExtraBold,
@@ -349,7 +351,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                                         }
                                     }
                                     Text(
-                                        text = if (goal.deadline.isNotBlank()) "Target: ${goal.deadline}" else "Personal Gullak Goal",
+                                        text = if (goal.deadline.isNotBlank()) stringResource(R.string.goals_target_label, goal.deadline) else stringResource(R.string.goals_personal_default),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.sp,
                                         maxLines = 1,
@@ -362,7 +364,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                                 onClick = { viewModel.deleteSavingsGoal(goal.id) },
                                 modifier = Modifier.size(28.dp)
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete Goal", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete), tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
                             }
                         }
 
@@ -374,7 +376,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                             verticalAlignment = Alignment.Bottom
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text("SAVED IN GULLAK", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.goals_saved_in_gullak), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 Text(
                                     text = "${formatInr(goal.savedAmount)} / ${formatInr(goal.targetAmount)}",
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -412,7 +414,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (isCompleted) "Target pura ho gaya 🎉" else "${formatInr(remaining)} more needed",
+                                text = if (isCompleted) stringResource(R.string.goals_target_achieved) else stringResource(R.string.goals_more_needed, formatInr(remaining)),
                                 color = if (isCompleted) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -425,7 +427,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                                 OutlinedButton(
                                     onClick = {
                                         viewModel.addMoneyToGoal(goal.id, 1000.0)
-                                        Toast.makeText(context, "+₹1,000 added to ${goal.title}!", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "+₹1,000 → ${goal.title}", Toast.LENGTH_SHORT).show()
                                     },
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
@@ -441,7 +443,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                                 ) {
                                     Icon(Icons.Default.Savings, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("+ Add Paisa", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text(stringResource(R.string.goals_add_money_btn), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
                             }
                         }
@@ -461,7 +463,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
         AlertDialog(
             onDismissRequest = { showCreateGoalDialog = false },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("Create New Gullak / Goal", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.goals_create_dialog_title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -482,14 +484,14 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
-                        label = { Text("Goal Name (e.g. New iPhone, Diwali Trip)") },
+                        label = { Text(stringResource(R.string.goals_name_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = targetStr,
                         onValueChange = { targetStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text("Target Amount (₹)") },
+                        label = { Text(stringResource(R.string.goals_target_amount_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -497,7 +499,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                     OutlinedTextField(
                         value = savedStr,
                         onValueChange = { savedStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text("Already Saved Amount (₹)") },
+                        label = { Text(stringResource(R.string.goals_already_saved_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -505,7 +507,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                     OutlinedTextField(
                         value = deadline,
                         onValueChange = { deadline = it },
-                        label = { Text("Target Month/Year (e.g. Dec 2026)") },
+                        label = { Text(stringResource(R.string.goals_target_month_label)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -523,12 +525,12 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
                 ) {
-                    Text("Create Gullak", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.goals_create_btn), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateGoalDialog = false }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )
@@ -541,11 +543,11 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
         AlertDialog(
             onDismissRequest = { selectedGoalForDeposit = null },
             containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text("${goal.emoji} Add Paisa to ${goal.title}", fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.goals_deposit_dialog_title, goal.emoji, goal.title), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "Current Saved: ${formatInr(goal.savedAmount)} / ${formatInr(goal.targetAmount)}",
+                        stringResource(R.string.goals_current_saved, formatInr(goal.savedAmount), formatInr(goal.targetAmount)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp
                     )
@@ -568,7 +570,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                     OutlinedTextField(
                         value = amountInput,
                         onValueChange = { amountInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text("Deposit Amount (₹)") },
+                        label = { Text(stringResource(R.string.goals_deposit_amount_label)) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -581,18 +583,18 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                         val amt = amountInput.toDoubleOrNull() ?: 0.0
                         if (amt > 0) {
                             viewModel.addMoneyToGoal(goal.id, amt)
-                            Toast.makeText(context, "${formatInr(amt)} added to Gullak!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "+${formatInr(amt)} → ${goal.title}", Toast.LENGTH_SHORT).show()
                         }
                         selectedGoalForDeposit = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981))
                 ) {
-                    Text("Deposit in Gullak", color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.goals_deposit_btn), color = Color.White, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { selectedGoalForDeposit = null }) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

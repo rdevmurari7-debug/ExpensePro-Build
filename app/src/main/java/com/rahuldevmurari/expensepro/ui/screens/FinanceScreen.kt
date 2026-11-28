@@ -128,7 +128,7 @@ fun FinanceScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "PDF",
+                                text = stringResource(R.string.finance_pdf_short),
                                 color = Color(0xFF2563EB),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -153,12 +153,12 @@ fun FinanceScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.TableChart,
-                                contentDescription = "Export Excel",
+                                contentDescription = stringResource(R.string.settings_export_excel),
                                 tint = Color(0xFF10B981),
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "Excel",
+                                text = stringResource(R.string.finance_excel_short),
                                 color = Color(0xFF10B981),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
@@ -291,16 +291,21 @@ fun FinanceScreen(
                             .padding(vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        listOf("Month", "Year", "FYear", "Lifetime").forEach { t ->
-                            val isSel = timeFilter == t
+                        listOf(
+                            "Month" to stringResource(R.string.finance_horizon_month),
+                            "Year" to stringResource(R.string.finance_horizon_year),
+                            "FYear" to stringResource(R.string.finance_horizon_fyear),
+                            "Lifetime" to stringResource(R.string.finance_horizon_lifetime)
+                        ).forEach { (filterKey, label) ->
+                            val isSel = timeFilter == filterKey
                             Surface(
                                 color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                                 shape = RoundedCornerShape(20.dp),
                                 border = BorderStroke(1.dp, if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-                                modifier = Modifier.clickable { viewModel.setAnalyticsTimeFilter(t) }
+                                modifier = Modifier.clickable { viewModel.setAnalyticsTimeFilter(filterKey) }
                             ) {
                                 Text(
-                                    text = t,
+                                    text = label,
                                     color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
@@ -412,7 +417,7 @@ fun FinanceScreen(
 
                             val totalSpent = metrics.moneyOutAccount + metrics.moneyOutCash
                             if (metrics.categoryTotals.isEmpty()) {
-                                Text("No spending recorded.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                                Text(stringResource(R.string.finance_no_spending), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                             } else {
                                 metrics.categoryTotals.entries.sortedByDescending { it.value }.forEachIndexed { idx, (cat, amt) ->
                                     val percent = if (totalSpent > 0) (amt / totalSpent) * 100 else 0.0
@@ -439,7 +444,10 @@ fun FinanceScreen(
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = "${String.format(java.util.Locale.US, "%.1f", percent)}% of total spends",
+                                            text = stringResource(
+                                                R.string.finance_pct_of_total,
+                                                String.format(java.util.Locale.US, "%.1f", percent)
+                                            ),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 9.sp,
                                             modifier = Modifier.align(Alignment.End)

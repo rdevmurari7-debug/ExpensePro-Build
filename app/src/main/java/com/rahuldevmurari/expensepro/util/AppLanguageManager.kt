@@ -3,7 +3,10 @@ package com.rahuldevmurari.expensepro.util
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
+import android.os.Build
+import android.os.LocaleList
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,6 +52,21 @@ object AppLanguageManager {
         else -> LANG_EN
     }
 
+    private fun localeForCode(code: String): Locale = when (normalize(code)) {
+        LANG_HI -> Locale("hi")
+        LANG_GU -> Locale("gu")
+        else -> Locale("en")
+    }
+
+    fun findActivity(context: Context?): Activity? {
+        var ctx = context
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) return ctx
+            ctx = ctx.baseContext
+        }
+        return null
+    }
+
     fun getSavedLanguage(context: Context): String {
         cachedLanguage?.let { cached ->
             if (_currentLanguage.value != cached) {
@@ -88,12 +106,17 @@ object AppLanguageManager {
                 .putString(KEY_APP_LANGUAGE, normalized)
                 .commit()
 
-            val locale = Locale(normalized)
-            Locale.setDefault(locale)
+            val locale = localeForCode(normalized)
+            applyDefaultLocale(locale)
+            applyResourcesLocale(prefsCtx, locale)
 
-            if (activity != null && previous != normalized) {
-                applyResourcesLocale(activity, locale)
-                activity.recreate()
+            val hostActivity = activity ?: findActivity(context)
+            if (hostActivity != null) {
+                val activeConfigLang = getConfigLanguage(hostActivity)
+                applyResourcesLocale(hostActivity, locale)
+                if (previous != normalized || activeConfigLang != normalized) {
+                    hostActivity.recreate()
+                }
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to update local app language", t)
@@ -103,15 +126,57 @@ object AppLanguageManager {
     fun wrapContext(base: Context): Context {
         return try {
             val langCode = getSavedLanguage(base)
-            val locale = Locale(langCode)
-            Locale.setDefault(locale)
+            val locale = localeForCode(langCode)
+            applyDefaultLocale(locale)
             val config = Configuration(base.resources.configuration)
             config.setLocale(locale)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                config.setLocales(LocaleList(locale))
+            }
             config.setLayoutDirection(locale)
             base.createConfigurationContext(config)
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to wrap base context locale; using default context", t)
             base
+        }
+    }
+
+    fun ensureActivityLocale(activity: Activity) {
+        try {
+            val langCode = getSavedLanguage(activity)
+            val locale = localeForCode(langCode)
+            applyDefaultLocale(locale)
+            if (getConfigLanguage(activity) != langCode) {
+                applyResourcesLocale(activity, locale)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to ensure activity locale", t)
+        }
+    }
+
+    private fun applyDefaultLocale(locale: Locale) {
+        Locale.setDefault(locale)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                LocaleList.setDefault(LocaleList(locale))
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to set default LocaleList", t)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getConfigLanguage(context: Context): String {
+        return try {
+            val config = context.resources.configuration
+            val locale = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                if (!config.locales.isEmpty) config.locales[0] else config.locale
+            } else {
+                config.locale
+            }
+            normalize(locale?.language)
+        } catch (_: Throwable) {
+            LANG_EN
         }
     }
 
@@ -121,6 +186,9 @@ object AppLanguageManager {
             val res = context.resources
             val config = Configuration(res.configuration)
             config.setLocale(locale)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                config.setLocales(LocaleList(locale))
+            }
             config.setLayoutDirection(locale)
             res.updateConfiguration(config, res.displayMetrics)
         } catch (t: Throwable) {
