@@ -220,11 +220,11 @@ class ExpenseRepository(
         firestoreSyncManager.deleteFuelLogFromCloud(id)
     }
 
-    suspend fun clearAllDataToZero() {
+    fun clearAllDataToZero() {
         firestoreSyncManager.clearAllUserData()
     }
 
-    suspend fun restoreBackupBundle(
+    fun restoreBackupBundle(
         bundle: com.rahuldevmurari.expensepro.util.BackupDataBundle,
         replaceExisting: Boolean
     ) {
@@ -243,7 +243,7 @@ class ExpenseRepository(
         bundle.recurringEntries.forEach { firestoreSyncManager.uploadRecurringEntry(it) }
     }
 
-    suspend fun reloadSampleData() {
+    fun reloadSampleData() {
         firestoreSyncManager.clearAllUserData()
 
         val cal = Calendar.getInstance()

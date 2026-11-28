@@ -1,5 +1,6 @@
 package com.rahuldevmurari.expensepro.ui.viewmodel
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -21,6 +22,8 @@ import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UdhaarPaymentRecord
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
 import com.rahuldevmurari.expensepro.data.repository.ExpenseRepository
+import com.rahuldevmurari.expensepro.data.repository.FirestoreSyncManager
+import com.rahuldevmurari.expensepro.util.StartupSafety
 import com.rahuldevmurari.expensepro.util.ApkInstallerUtil
 import com.rahuldevmurari.expensepro.util.BackupDataBundle
 import com.rahuldevmurari.expensepro.util.GithubReleaseInfo
@@ -69,7 +72,24 @@ data class MonthlyMetrics(
 
 class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() {
 
-    // 100% Real-time Firebase Firestore Streams
+    init {
+        try {
+            repository.startCloudSync()
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseViewModel", "Failed to start centralized Firestore sync", t)
+        }
+    }
+
+    override fun onCleared() {
+        try {
+            repository.stopCloudSync()
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseViewModel", "Failed to stop centralized Firestore sync", t)
+        }
+        super.onCleared()
+    }
+
+    // 100% Real-time Offline-First Firebase Firestore Streams (served immediately from local cache)
     val transactions: StateFlow<List<TransactionEntity>> = repository.allTransactions
     val budgets: StateFlow<List<BudgetEntity>> = repository.allBudgets
     val subscriptions: StateFlow<List<SubscriptionEntity>> = repository.allSubscriptions
@@ -408,7 +428,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             categoryComparisons = catComparisons
         )
     }.flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MonthlyMetrics())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, MonthlyMetrics())
 
     // Actions
     fun navigateTo(screen: String) {
@@ -1228,11 +1248,22 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     }
 }
 
-class ExpenseViewModelFactory(private val repository: ExpenseRepository) : ViewModelProvider.Factory {
+class ExpenseViewModelFactory(
+    private val appContext: Context? = null,
+    private val repository: ExpenseRepository? = null
+) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(ExpenseViewModel::class.java)) {
+            val resolvedRepo = repository ?: run {
+                val nonNullAppContext = requireNotNull(appContext) {
+                    "ExpenseViewModelFactory requires either appContext or repository"
+                }
+                val ctx = nonNullAppContext.applicationContext ?: nonNullAppContext
+                val syncManager = FirestoreSyncManager(ctx)
+                ExpenseRepository(syncManager, ctx)
+            }
             @Suppress("UNCHECKED_CAST")
-            return ExpenseViewModel(repository) as T
+            return ExpenseViewModel(resolvedRepo) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }

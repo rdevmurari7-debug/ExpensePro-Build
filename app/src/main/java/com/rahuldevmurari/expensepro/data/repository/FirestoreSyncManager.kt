@@ -18,10 +18,8 @@ import com.google.firebase.firestore.DocumentChange
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
-import com.google.firebase.firestore.PersistentCacheSettings
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +28,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -54,52 +51,12 @@ class FirestoreSyncManager(
     internal val auth: FirebaseAuth? = AuthManager.getAuthOrNull(appContext)
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    @android.annotation.SuppressLint("DiscouragedApi")
     private fun initFirestoreSafely(): FirebaseFirestore? {
-        return try {
-            if (!StartupSafety.ensureFirebaseInitialized(appContext)) {
-                StartupSafety.logBreadcrumb(TAG, "Skipping Firestore init because FirebaseApp is not ready.")
-                return null
-            }
-            val dbIdRes = appContext.resources.getIdentifier(
-                "firestore_database_id",
-                "string",
-                appContext.packageName
-            )
-            val dbId = if (dbIdRes != 0) appContext.getString(dbIdRes).trim() else ""
-            val instance = if (dbId.isNotBlank()) {
-                try {
-                    FirebaseFirestore.getInstance(dbId)
-                } catch (namedError: Throwable) {
-                    StartupSafety.recordException(
-                        TAG,
-                        "Named Firestore DB '$dbId' init failed; falling back to default Firestore instance",
-                        namedError
-                    )
-                    FirebaseFirestore.getInstance()
-                }
-            } else {
-                FirebaseFirestore.getInstance()
-            }
-
-            try {
-                val settings = FirebaseFirestoreSettings.Builder()
-                    .setLocalCacheSettings(
-                        PersistentCacheSettings.newBuilder()
-                            .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
-                            .build()
-                    )
-                    .build()
-                instance.firestoreSettings = settings
-            } catch (_: Throwable) {
-                // Firestore settings already applied for this process
-            }
-            instance
-        } catch (t: Throwable) {
-            StartupSafety.recordException(TAG, "Failed to initialize FirebaseFirestore; continuing safely", t)
-            null
-        }
+        return StartupSafety.getConfiguredFirestore(appContext)
     }
+
+    @Volatile
+    private var activeSyncUid: String? = null
 
     private var userDocListener: ListenerRegistration? = null
     private var txListener: ListenerRegistration? = null
@@ -363,11 +320,20 @@ class FirestoreSyncManager(
             return
         }
 
+        // Centralized idempotent guard: never tear down or re-fetch listeners
+        // if they are already active for this user (e.g. tab switch or recreate).
+        if (activeSyncUid == uid && txListener != null) {
+            _isNetworkAvailable.value = checkCurrentNetwork()
+            _isCloudConnected.value = _isNetworkAvailable.value
+            return
+        }
+
         _isNetworkAvailable.value = checkCurrentNetwork()
         _isCloudConnected.value = _isNetworkAvailable.value
-        Log.i(TAG, "Starting 100% Firestore real-time listeners for user: $uid")
+        Log.i(TAG, "Starting offline-first Firestore real-time listeners for user: $uid")
 
         stopListenersOnly()
+        activeSyncUid = uid
 
         try {
             // 0. User Profile Document Listener (/users/{uid})
@@ -825,6 +791,7 @@ class FirestoreSyncManager(
     }
 
     private fun stopListenersOnly() {
+        activeSyncUid = null
         userDocListener?.remove()
         userDocListener = null
         txListener?.remove()

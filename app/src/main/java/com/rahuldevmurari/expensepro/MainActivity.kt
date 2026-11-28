@@ -38,8 +38,6 @@ import androidx.credentials.CredentialManager
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.rahuldevmurari.expensepro.auth.AuthManager
-import com.rahuldevmurari.expensepro.data.repository.ExpenseRepository
-import com.rahuldevmurari.expensepro.data.repository.FirestoreSyncManager
 import com.rahuldevmurari.expensepro.security.BiometricAuthManager
 import com.rahuldevmurari.expensepro.ui.components.*
 import com.rahuldevmurari.expensepro.ui.screens.*
@@ -214,29 +212,9 @@ class MainActivity : FragmentActivity() {
                 }
             } else {
                 key(signedInUser.uid) {
-                    val firestoreSyncManager = remember(signedInUser.uid) {
-                        FirestoreSyncManager(context)
-                    }
-                    DisposableEffect(signedInUser.uid) {
-                        try {
-                            firestoreSyncManager.startSyncing()
-                        } catch (t: Throwable) {
-                            StartupSafety.recordException("MainActivity", "Failed to start FirestoreSyncManager", t)
-                        }
-                        onDispose {
-                            try {
-                                firestoreSyncManager.stopSyncing()
-                            } catch (t: Throwable) {
-                                StartupSafety.recordException("MainActivity", "Failed to stop FirestoreSyncManager", t)
-                            }
-                        }
-                    }
-                    val repository = remember(signedInUser.uid) {
-                        ExpenseRepository(firestoreSyncManager, context)
-                    }
                     val viewModel: ExpenseViewModel = viewModel(
                         key = signedInUser.uid,
-                        factory = ExpenseViewModelFactory(repository)
+                        factory = ExpenseViewModelFactory(appContext = context.applicationContext ?: context)
                     )
                     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
 

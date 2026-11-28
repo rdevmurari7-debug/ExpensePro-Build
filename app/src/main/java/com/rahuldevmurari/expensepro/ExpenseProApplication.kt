@@ -18,9 +18,11 @@ class ExpenseProApplication : Application() {
         }
 
         try {
-            StartupSafety.ensureFirebaseInitialized(this)
+            if (StartupSafety.ensureFirebaseInitialized(this)) {
+                StartupSafety.getConfiguredFirestore(this)
+            }
         } catch (t: Throwable) {
-            Log.e(TAG, "Unexpected error during Application.onCreate Firebase init", t)
+            Log.e(TAG, "Unexpected error during Application.onCreate Firebase/Firestore init", t)
         }
 
         try {

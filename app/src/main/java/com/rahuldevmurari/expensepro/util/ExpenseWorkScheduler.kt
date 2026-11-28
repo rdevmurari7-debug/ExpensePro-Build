@@ -13,9 +13,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.rahuldevmurari.expensepro.auth.AuthManager
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreSettings
-import com.google.firebase.firestore.PersistentCacheSettings
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -38,34 +35,7 @@ class RecurringAndAlertsWorker(
         }
 
         val uid = AuthManager.getCurrentUserSafely(ctx)?.uid ?: return Result.success()
-        val db = try {
-            val dbIdRes = ctx.resources.getIdentifier("firestore_database_id", "string", ctx.packageName)
-            val dbId = if (dbIdRes != 0) ctx.getString(dbIdRes).trim() else ""
-            val instance = if (dbId.isNotBlank()) {
-                try {
-                    FirebaseFirestore.getInstance(dbId)
-                } catch (_: Throwable) {
-                    FirebaseFirestore.getInstance()
-                }
-            } else {
-                FirebaseFirestore.getInstance()
-            }
-            instance.apply {
-                try {
-                    firestoreSettings = FirebaseFirestoreSettings.Builder()
-                        .setLocalCacheSettings(
-                            PersistentCacheSettings.newBuilder()
-                                .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
-                                .build()
-                        )
-                        .build()
-                } catch (_: Throwable) {
-                }
-            }
-        } catch (t: Throwable) {
-            StartupSafety.recordException("RecurringAlertsWorker", "Firestore init skipped in worker", t)
-            return Result.retry()
-        }
+        val db = StartupSafety.getConfiguredFirestore(ctx) ?: return Result.retry()
 
         val cal = Calendar.getInstance()
         val currentYm = String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)

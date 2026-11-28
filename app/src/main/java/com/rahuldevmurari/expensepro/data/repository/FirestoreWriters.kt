@@ -2,6 +2,7 @@ package com.rahuldevmurari.expensepro.data.repository
 
 import android.util.Log
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.Source
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
@@ -14,7 +15,6 @@ import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
 import com.rahuldevmurari.expensepro.util.OperationType
 import com.rahuldevmurari.expensepro.util.handleFirestoreError
-import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -390,36 +390,58 @@ fun FirestoreSyncManager.deleteFuelLogFromCloud(id: String) {
         }
 }
 
-suspend fun FirestoreSyncManager.clearAllUserData() {
+/**
+ * Non-blocking offline-first clear: deletes all known documents from local Firestore cache
+ * immediately via WriteBatch (without awaiting server confirmation), and also sweeps local
+ * Source.CACHE snapshots so cached docs are removed instantly and synced in the background.
+ */
+fun FirestoreSyncManager.clearAllUserData() {
     val firestore = db ?: return
     val uid = auth?.currentUser?.uid ?: return
-    _isSyncingNow.value = true
     try {
-        val subCollections = listOf(
-            "transactions",
-            "budgets",
-            "subscriptions",
-            "loans",
-            "upcoming_payments",
-            "udhaar_entries",
-            "savings_goals",
-            "quick_templates",
-            "recurring_entries",
-            "fuel_logs"
-        )
         val userRef = firestore.collection("users").document(uid)
-        for (colName in subCollections) {
-            val snap = userRef.collection(colName).get().await()
-            if (!snap.isEmpty) {
-                val batch = firestore.batch()
-                snap.documents.forEach { batch.delete(it.reference) }
-                batch.commit().await()
-            }
+        val knownCollections: Map<String, List<String>> = mapOf(
+            "transactions" to transactions.value.map { it.id },
+            "budgets" to budgets.value.map { it.id },
+            "subscriptions" to subscriptions.value.map { it.id },
+            "loans" to loans.value.map { it.id },
+            "upcoming_payments" to upcoming.value.map { it.id },
+            "udhaar_entries" to udhaarList.value.map { it.id },
+            "savings_goals" to savingsGoals.value.map { it.id },
+            "quick_templates" to quickTemplates.value.map { it.id },
+            "recurring_entries" to recurringEntries.value.map { it.id },
+            "fuel_logs" to fuelLogs.value.map { it.id }
+        )
+
+        val knownRefs = knownCollections.flatMap { (colName, ids) ->
+            ids.distinct().map { id -> userRef.collection(colName).document(id) }
         }
-        markCloudSyncedNow()
+        knownRefs.chunked(450).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { batch.delete(it) }
+            batch.commit()
+                .addOnSuccessListener { markCloudSyncedNow() }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "Background batch delete warning: ${e.message}")
+                }
+        }
+
+        // Sweep any additional cached-only documents from local disk cache without touching server
+        knownCollections.keys.forEach { colName ->
+            val knownIdSet = knownCollections[colName].orEmpty().toHashSet()
+            userRef.collection(colName).get(Source.CACHE)
+                .addOnSuccessListener { snap ->
+                    val extraRefs = snap.documents
+                        .filter { it.id !in knownIdSet }
+                        .map { it.reference }
+                    extraRefs.chunked(450).forEach { chunk ->
+                        val batch = firestore.batch()
+                        chunk.forEach { batch.delete(it) }
+                        batch.commit()
+                    }
+                }
+        }
     } catch (e: Exception) {
-        Log.e(TAG, "Error clearing Firestore user data", e)
-    } finally {
-        _isSyncingNow.value = false
+        Log.e(TAG, "Error queueing offline-first Firestore clear", e)
     }
 }

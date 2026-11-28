@@ -11,6 +11,9 @@ import com.google.firebase.FirebaseException
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.crashlytics.FirebaseCrashlytics
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
 import com.rahuldevmurari.expensepro.BuildConfig
 
 /**
@@ -34,6 +37,9 @@ object StartupSafety {
     @Volatile
     var lastInitError: String? = null
         private set
+
+    @Volatile
+    private var configuredFirestore: FirebaseFirestore? = null
 
     @SuppressLint("DiscouragedApi")
     @Synchronized
@@ -68,6 +74,7 @@ object StartupSafety {
                 isFirebaseReady = true
                 startupWarning = null
                 lastInitError = null
+                getConfiguredFirestore(appContext)
                 enableCrashlyticsSafely()
                 true
             } else {
@@ -94,6 +101,61 @@ object StartupSafety {
             startupWarning = detail
             Log.e(TAG, detail, t)
             false
+        }
+    }
+
+    /**
+     * Initializes and caches the Firestore instance with PersistentCacheSettings
+     * (CACHE_SIZE_UNLIMITED) at startup so every screen loads cached data instantly
+     * without waiting for the network.
+     */
+    @SuppressLint("DiscouragedApi")
+    @Synchronized
+    fun getConfiguredFirestore(context: Context): FirebaseFirestore? {
+        configuredFirestore?.let { return it }
+        val appContext = context.applicationContext ?: context
+        if (!isFirebaseReady && !ensureFirebaseInitialized(appContext)) {
+            return null
+        }
+        return try {
+            val dbIdRes = appContext.resources.getIdentifier(
+                "firestore_database_id",
+                "string",
+                appContext.packageName
+            )
+            val dbId = if (dbIdRes != 0) appContext.getString(dbIdRes).trim() else ""
+            val instance = if (dbId.isNotBlank()) {
+                try {
+                    FirebaseFirestore.getInstance(dbId)
+                } catch (namedError: Throwable) {
+                    recordException(
+                        TAG,
+                        "Named Firestore DB '$dbId' init failed; falling back to default Firestore instance",
+                        namedError
+                    )
+                    FirebaseFirestore.getInstance()
+                }
+            } else {
+                FirebaseFirestore.getInstance()
+            }
+
+            try {
+                val settings = FirebaseFirestoreSettings.Builder()
+                    .setLocalCacheSettings(
+                        PersistentCacheSettings.newBuilder()
+                            .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
+                            .build()
+                    )
+                    .build()
+                instance.firestoreSettings = settings
+            } catch (_: Throwable) {
+                // Settings already applied for this Firestore instance in this process
+            }
+            configuredFirestore = instance
+            instance
+        } catch (t: Throwable) {
+            recordException(TAG, "Failed to configure offline-first FirebaseFirestore", t)
+            null
         }
     }
 

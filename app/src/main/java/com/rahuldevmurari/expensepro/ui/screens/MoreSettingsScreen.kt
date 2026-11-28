@@ -53,6 +53,8 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 
 
+private const val ADMIN_BACKUP_EMAIL = "rdevmurari7@gmail.com"
+
 // 9. More & Settings Screen
 // --------------------------------------------------------------------------
 @Composable
@@ -297,7 +299,12 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                     }
                 }
 
-                // Local Backup & Restore (JSON) Card
+                // Admin-Only Local Backup & Restore (JSON) Card
+                val isBackupAdmin = user?.email
+                    ?.trim()
+                    ?.equals(ADMIN_BACKUP_EMAIL, ignoreCase = true) == true
+
+                if (isBackupAdmin) {
                 var isExportingBackup by remember { mutableStateOf(false) }
                 var isRestoringBackup by remember { mutableStateOf(false) }
                 var lastBackupSavedPath by remember { mutableStateOf<String?>(null) }
@@ -606,6 +613,7 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                         }
                     )
+                }
                 }
 
                 // Firebase Cloud & Offline Persistence Status Card
