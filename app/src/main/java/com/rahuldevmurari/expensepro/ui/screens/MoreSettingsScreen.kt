@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,9 +45,13 @@ import com.rahuldevmurari.expensepro.security.BiometricStatus
 import com.rahuldevmurari.expensepro.ui.components.CHART_COLORS
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rahuldevmurari.expensepro.util.AppLanguageManager
 import com.rahuldevmurari.expensepro.util.BackupDataBundle
 import com.rahuldevmurari.expensepro.util.BackupRestoreManager
+import com.rahuldevmurari.expensepro.util.PendingUpiStore
 import com.rahuldevmurari.expensepro.util.StartupSafety
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -1710,6 +1715,131 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                         }
                     )
+                }
+
+                // Auto UPI Reminder Card (Notification Access — Reminder-Only, Never Auto-Saves)
+                val upiLifecycleOwner = LocalLifecycleOwner.current
+                var isUpiNotifAccessEnabled by remember {
+                    mutableStateOf(PendingUpiStore.isNotificationListenerEnabled(context))
+                }
+                DisposableEffect(upiLifecycleOwner) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) {
+                            isUpiNotifAccessEnabled = PendingUpiStore.isNotificationListenerEnabled(context)
+                        }
+                    }
+                    upiLifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { upiLifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isUpiNotifAccessEnabled) Color(0xFF10B981).copy(alpha = 0.5f)
+                        else Color(0xFFF59E0B).copy(alpha = 0.45f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auto_upi_reminder_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            (if (isUpiNotifAccessEnabled) Color(0xFF10B981) else Color(0xFFF59E0B))
+                                                .copy(alpha = 0.16f)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.NotificationsActive,
+                                        contentDescription = stringResource(R.string.settings_auto_upi_title),
+                                        tint = if (isUpiNotifAccessEnabled) Color(0xFF10B981) else Color(0xFFF59E0B)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.settings_auto_upi_title),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Surface(
+                                            color = (if (isUpiNotifAccessEnabled) Color(0xFF10B981) else Color(0xFFEF4444))
+                                                .copy(alpha = 0.15f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    if (isUpiNotifAccessEnabled) R.string.settings_auto_upi_status_enabled
+                                                    else R.string.settings_auto_upi_status_disabled
+                                                ),
+                                                color = if (isUpiNotifAccessEnabled) Color(0xFF10B981) else Color(0xFFEF4444),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = stringResource(R.string.settings_auto_upi_sub),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = { PendingUpiStore.openNotificationListenerSettings(context) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isUpiNotifAccessEnabled) Color(0xFF10B981) else Color(0xFF2563EB)
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp)
+                                .testTag("auto_upi_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.settings_auto_upi_open_settings),
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
 
                 // App Info

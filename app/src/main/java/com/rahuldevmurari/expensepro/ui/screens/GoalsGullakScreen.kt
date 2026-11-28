@@ -56,6 +56,10 @@ import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
+import android.app.DatePickerDialog
+import androidx.compose.ui.draw.alpha
+import com.rahuldevmurari.expensepro.util.GullakSavingPlanCalculator
+import com.rahuldevmurari.expensepro.util.SavingPlanInterval
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -70,6 +74,7 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
     val goals by viewModel.savingsGoals.collectAsState()
 
     var showCreateGoalDialog by remember { mutableStateOf(false) }
+    var editingGoal by remember { mutableStateOf<SavingsGoal?>(null) }
     var selectedGoalForDeposit by remember { mutableStateOf<SavingsGoal?>(null) }
 
     val totalTarget = remember(goals) { goals.sumOf { it.targetAmount } }
@@ -360,11 +365,70 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                                 }
                             }
 
-                            IconButton(
-                                onClick = { viewModel.deleteSavingsGoal(goal.id) },
-                                modifier = Modifier.size(28.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete), tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                IconButton(
+                                    onClick = { editingGoal = goal },
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("gullak_edit_btn_${goal.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = stringResource(R.string.goals_edit_action),
+                                        tint = Color(0xFF2563EB),
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.deleteSavingsGoal(goal.id) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = stringResource(R.string.action_delete),
+                                        tint = Color(0xFFEF4444),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        val savedPlanInterval = SavingPlanInterval.fromKey(goal.planFrequency)
+                        if (savedPlanInterval != null && goal.planInstallmentAmount > 0.0) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Surface(
+                                color = accent.copy(alpha = 0.12f),
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.3f)),
+                                modifier = Modifier.testTag("gullak_plan_badge_${goal.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = accent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            R.string.goals_plan_card_badge,
+                                            formatInr(goal.planInstallmentAmount),
+                                            savingPlanIntervalLabel(savedPlanInterval)
+                                        ),
+                                        color = accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
@@ -454,84 +518,43 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
     }
 
     if (showCreateGoalDialog) {
-        var title by remember { mutableStateOf("") }
-        var emoji by remember { mutableStateOf("🎯") }
-        var targetStr by remember { mutableStateOf("50000") }
-        var savedStr by remember { mutableStateOf("0") }
-        var deadline by remember { mutableStateOf("Dec 2026") }
+        GullakGoalEditorDialog(
+            existingGoal = null,
+            onDismiss = { showCreateGoalDialog = false },
+            onSave = { title, emoji, target, saved, deadline, planFreq, planInstallment ->
+                viewModel.addSavingsGoal(
+                    title = title,
+                    emoji = emoji,
+                    targetAmount = target,
+                    initialSaved = saved,
+                    deadline = deadline,
+                    colorHex = 0xFF2563EB,
+                    planFrequency = planFreq,
+                    planInstallmentAmount = planInstallment
+                )
+                showCreateGoalDialog = false
+            }
+        )
+    }
 
-        AlertDialog(
-            onDismissRequest = { showCreateGoalDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            title = { Text(stringResource(R.string.goals_create_dialog_title), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("📱", "🏍️", "🛡️", "✈️", "🏠", "💍").forEach { em ->
-                            Surface(
-                                color = if (emoji == em) Color(0xFF2563EB).copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clickable { emoji = em }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(em, fontSize = 18.sp)
-                                }
-                            }
-                        }
-                    }
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text(stringResource(R.string.goals_name_label)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+    if (editingGoal != null) {
+        val currentGoal = editingGoal!!
+        GullakGoalEditorDialog(
+            existingGoal = currentGoal,
+            onDismiss = { editingGoal = null },
+            onSave = { title, emoji, target, saved, deadline, planFreq, planInstallment ->
+                viewModel.updateSavingsGoal(
+                    currentGoal.copy(
+                        title = title,
+                        emoji = emoji,
+                        targetAmount = target,
+                        savedAmount = saved,
+                        deadline = deadline,
+                        planFrequency = planFreq,
+                        planInstallmentAmount = planInstallment
                     )
-                    OutlinedTextField(
-                        value = targetStr,
-                        onValueChange = { targetStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text(stringResource(R.string.goals_target_amount_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = savedStr,
-                        onValueChange = { savedStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text(stringResource(R.string.goals_already_saved_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = deadline,
-                        onValueChange = { deadline = it },
-                        label = { Text(stringResource(R.string.goals_target_month_label)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val target = targetStr.toDoubleOrNull() ?: 0.0
-                        val saved = savedStr.toDoubleOrNull() ?: 0.0
-                        if (title.isNotBlank() && target > 0) {
-                            viewModel.addSavingsGoal(title, emoji, target, saved, deadline, 0xFF2563EB)
-                            showCreateGoalDialog = false
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
-                ) {
-                    Text(stringResource(R.string.goals_create_btn), color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateGoalDialog = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+                )
+                editingGoal = null
             }
         )
     }
@@ -599,6 +622,413 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
             }
         )
     }
+}
+
+@Composable
+private fun savingPlanIntervalLabel(interval: SavingPlanInterval): String {
+    return when (interval) {
+        SavingPlanInterval.DAILY -> stringResource(R.string.goals_plan_daily)
+        SavingPlanInterval.WEEKLY -> stringResource(R.string.goals_plan_weekly)
+        SavingPlanInterval.HALF_MONTHLY -> stringResource(R.string.goals_plan_half_monthly)
+        SavingPlanInterval.MONTHLY -> stringResource(R.string.goals_plan_monthly)
+        SavingPlanInterval.QUARTERLY -> stringResource(R.string.goals_plan_quarterly)
+        SavingPlanInterval.HALF_YEARLY -> stringResource(R.string.goals_plan_half_yearly)
+        SavingPlanInterval.YEARLY -> stringResource(R.string.goals_plan_yearly)
+    }
+}
+
+@Composable
+private fun GullakGoalEditorDialog(
+    existingGoal: SavingsGoal?,
+    onDismiss: () -> Unit,
+    onSave: (
+        title: String,
+        emoji: String,
+        targetAmount: Double,
+        savedAmount: Double,
+        deadline: String,
+        planFrequency: String,
+        planInstallmentAmount: Double
+    ) -> Unit
+) {
+    val context = LocalContext.current
+    val defaultDeadline = remember { GullakSavingPlanCalculator.defaultTargetDateString(6) }
+
+    var title by remember(existingGoal?.id) { mutableStateOf(existingGoal?.title ?: "") }
+    var emoji by remember(existingGoal?.id) { mutableStateOf(existingGoal?.emoji ?: "🎯") }
+    var targetStr by remember(existingGoal?.id) {
+        mutableStateOf(
+            existingGoal?.targetAmount?.let {
+                if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
+            } ?: "50000"
+        )
+    }
+    var savedStr by remember(existingGoal?.id) {
+        mutableStateOf(
+            existingGoal?.savedAmount?.let {
+                if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
+            } ?: "0"
+        )
+    }
+    var deadline by remember(existingGoal?.id) {
+        mutableStateOf(existingGoal?.deadline?.ifBlank { defaultDeadline } ?: defaultDeadline)
+    }
+    var selectedInterval by remember(existingGoal?.id) {
+        mutableStateOf(SavingPlanInterval.fromKey(existingGoal?.planFrequency))
+    }
+
+    val targetAmount = targetStr.toDoubleOrNull() ?: 0.0
+    val savedAmount = savedStr.toDoubleOrNull() ?: 0.0
+    val planCalc = remember(targetAmount, savedAmount, deadline) {
+        GullakSavingPlanCalculator.calculate(
+            targetAmount = targetAmount,
+            savedAmount = savedAmount,
+            deadline = deadline
+        )
+    }
+
+    // Clear selection automatically if the shortened target date disables the chosen interval
+    LaunchedEffect(planCalc) {
+        val current = selectedInterval
+        if (current != null) {
+            val matching = planCalc.options.firstOrNull { it.interval == current }
+            if (matching == null || !matching.isEnabled) {
+                selectedInterval = null
+            }
+        }
+    }
+
+    val openDatePicker = {
+        val initialMillis = GullakSavingPlanCalculator.parseTargetDateMillis(deadline)
+            ?: Calendar.getInstance().apply { add(Calendar.MONTH, 6) }.timeInMillis
+        val cal = Calendar.getInstance().apply { timeInMillis = initialMillis }
+        val dlg = DatePickerDialog(
+            context,
+            { _, y, m, d ->
+                val picked = Calendar.getInstance().apply {
+                    set(Calendar.YEAR, y)
+                    set(Calendar.MONTH, m)
+                    set(Calendar.DAY_OF_MONTH, d)
+                }
+                deadline = GullakSavingPlanCalculator.formatTargetDate(picked.timeInMillis)
+            },
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH),
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+        dlg.datePicker.minDate = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(1)
+        dlg.show()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = {
+            Text(
+                text = stringResource(
+                    if (existingGoal == null) R.string.goals_create_dialog_title
+                    else R.string.goals_edit_dialog_title
+                ),
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("📱", "🏍️", "🛡️", "✈️", "🏠", "💍").forEach { em ->
+                        Surface(
+                            color = if (emoji == em) Color(0xFF2563EB).copy(alpha = 0.2f) else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clickable { emoji = em }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(em, fontSize = 18.sp)
+                            }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(stringResource(R.string.goals_name_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = targetStr,
+                    onValueChange = { targetStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text(stringResource(R.string.goals_target_amount_label)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = savedStr,
+                    onValueChange = { savedStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text(stringResource(R.string.goals_already_saved_label)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = deadline,
+                        onValueChange = { deadline = it },
+                        label = { Text(stringResource(R.string.goals_target_month_label)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalIconButton(
+                        onClick = openDatePicker,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("gullak_pick_date_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CalendarMonth,
+                            contentDescription = stringResource(R.string.goals_pick_date_btn),
+                            tint = Color(0xFF2563EB)
+                        )
+                    }
+                }
+
+                // Quick target horizon buttons (3M, 6M, 1Y, 2Y)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("3M" to 3, "6M" to 6, "1Y" to 12, "2Y" to 24).forEach { (label, months) ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    deadline = GullakSavingPlanCalculator.defaultTargetDateString(months)
+                                }
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "+$label",
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Smart Target Saving Plan Calculator (7 Intervals)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("gullak_saving_plan_calculator"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoGraph,
+                            contentDescription = null,
+                            tint = Color(0xFF2563EB),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.goals_plan_section_title),
+                            color = Color(0xFF2563EB),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp
+                        )
+                    }
+
+                    when {
+                        targetAmount > 0.0 && planCalc.remainingAmount <= 0.0 -> {
+                            Text(
+                                text = stringResource(R.string.goals_plan_already_met),
+                                color = Color(0xFF10B981),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        !planCalc.targetDateValid -> {
+                            Text(
+                                text = stringResource(R.string.goals_plan_enter_future_date),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                        }
+                        else -> {
+                            Text(
+                                text = stringResource(
+                                    R.string.goals_plan_summary,
+                                    formatInr(planCalc.remainingAmount),
+                                    planCalc.remainingDays
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = stringResource(R.string.goals_plan_tap_hint),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 10.sp
+                            )
+
+                            Spacer(modifier = Modifier.height(2.dp))
+
+                            val rows = planCalc.options.chunked(2)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                rows.forEach { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        rowItems.forEach { opt ->
+                                            val isSelected = selectedInterval == opt.interval && opt.isEnabled
+                                            val borderColor = when {
+                                                isSelected -> Color(0xFF2563EB)
+                                                opt.isEnabled -> MaterialTheme.colorScheme.outline
+                                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                            }
+                                            val bgColor = when {
+                                                isSelected -> Color(0xFF2563EB).copy(alpha = 0.14f)
+                                                opt.isEnabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                                            }
+                                            Surface(
+                                                color = bgColor,
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .alpha(if (opt.isEnabled) 1f else 0.45f)
+                                                    .then(
+                                                        if (opt.isEnabled) {
+                                                            Modifier.clickable {
+                                                                selectedInterval =
+                                                                    if (selectedInterval == opt.interval) null else opt.interval
+                                                            }
+                                                        } else {
+                                                            Modifier
+                                                        }
+                                                    )
+                                                    .testTag("gullak_plan_option_${opt.interval.key.lowercase(Locale.US)}")
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            text = savingPlanIntervalLabel(opt.interval),
+                                                            color = if (isSelected) Color(0xFF2563EB) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            modifier = Modifier.weight(1f)
+                                                        )
+                                                        if (isSelected) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.CheckCircle,
+                                                                contentDescription = null,
+                                                                tint = Color(0xFF2563EB),
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(
+                                                        text = if (opt.isEnabled) {
+                                                            formatInr(opt.amountPerCycle)
+                                                        } else {
+                                                            stringResource(R.string.goals_plan_unavailable)
+                                                        },
+                                                        color = if (opt.isEnabled) {
+                                                            if (isSelected) Color(0xFF2563EB) else MaterialTheme.colorScheme.onSurface
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                                        },
+                                                        fontSize = if (opt.isEnabled) 13.sp else 10.sp,
+                                                        fontWeight = if (opt.isEnabled) FontWeight.ExtraBold else FontWeight.Medium,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (rowItems.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val target = targetStr.toDoubleOrNull() ?: 0.0
+                    val saved = savedStr.toDoubleOrNull() ?: 0.0
+                    if (title.isNotBlank() && target > 0) {
+                        val chosenOption = selectedInterval?.let { sel ->
+                            planCalc.options.firstOrNull { it.interval == sel && it.isEnabled }
+                        }
+                        onSave(
+                            title,
+                            emoji,
+                            target,
+                            saved,
+                            deadline,
+                            chosenOption?.interval?.key ?: "",
+                            chosenOption?.amountPerCycle ?: 0.0
+                        )
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
+                modifier = Modifier.testTag("gullak_dialog_save_btn")
+            ) {
+                Text(
+                    text = stringResource(
+                        if (existingGoal == null) R.string.goals_create_btn
+                        else R.string.goals_save_changes_btn
+                    ),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        }
+    )
 }
 
 // ============================================================================

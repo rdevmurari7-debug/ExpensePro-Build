@@ -41,6 +41,7 @@ object NotificationHelper {
     const val CHANNEL_SUMMARY = "summary_milestones"
 
     const val EXTRA_OPEN_SCREEN = "extra_open_screen"
+    const val EXTRA_PENDING_UPI_ID = "extra_pending_upi_id"
     const val NOTIFICATION_ID_APP_UPDATE = 5501
     private const val PREFS_NAME = "expensepro_notif_prefs"
 
@@ -513,5 +514,81 @@ object NotificationHelper {
             .edit()
             .putString("sent_$key", markerValue)
             .apply()
+    }
+
+    fun upiReminderNotificationId(upiId: String): Int {
+        return 7200 + (upiId.hashCode() and 0x0FFF)
+    }
+
+    /**
+     * Posts a standard reminder-only Android notification for a pending UPI payment
+     * (at +3h, +6h, +12h, or +24h). Tapping opens MainActivity with EXTRA_PENDING_UPI_ID
+     * so AddTransactionBottomSheet opens pre-filled for manual review & save.
+     */
+    fun notifyPendingUpiEntry(
+        context: Context,
+        item: PendingUpiReminder,
+        hoursElapsed: Int
+    ): Boolean {
+        return try {
+            val appCtx = context.applicationContext ?: context
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(
+                        appCtx,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    return false
+                }
+            }
+            ensureChannels(appCtx)
+
+            val notificationId = upiReminderNotificationId(item.id)
+            val tapIntent = Intent(appCtx, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_SCREEN, "home")
+                putExtra(EXTRA_PENDING_UPI_ID, item.id)
+            }
+            val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val pendingIntent = PendingIntent.getActivity(appCtx, notificationId, tapIntent, pendingFlags)
+
+            val payeeLabel = item.payee.ifBlank { item.sourceApp.ifBlank { "UPI" } }
+            val title = appCtx.getString(R.string.upi_reminder_notif_title, fmtInr(item.amount))
+            val body = appCtx.getString(
+                R.string.upi_reminder_notif_body,
+                fmtInr(item.amount),
+                payeeLabel,
+                hoursElapsed
+            )
+
+            val builder = NotificationCompat.Builder(appCtx, CHANNEL_REMINDERS)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                builder.setPriority(NotificationCompat.PRIORITY_HIGH)
+                builder.setDefaults(NotificationCompat.DEFAULT_ALL)
+            } else {
+                builder.setPriority(NotificationCompat.PRIORITY_HIGH)
+            }
+
+            NotificationManagerCompat.from(appCtx).notify(notificationId, builder.build())
+            true
+        } catch (t: Throwable) {
+            StartupSafety.recordException("NotificationHelper", "Failed posting UPI reminder notification", t)
+            false
+        }
+    }
+
+    fun cancelUpiReminderNotification(context: Context, upiId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            NotificationManagerCompat.from(appCtx).cancel(upiReminderNotificationId(upiId))
+        } catch (_: Throwable) {
+        }
     }
 }

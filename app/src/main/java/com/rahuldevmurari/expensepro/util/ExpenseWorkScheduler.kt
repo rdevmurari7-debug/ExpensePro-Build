@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.rahuldevmurari.expensepro.auth.AuthManager
 import com.google.firebase.firestore.FieldValue
 import kotlinx.coroutines.tasks.await
@@ -270,6 +271,90 @@ object ExpenseWorkScheduler {
             )
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseWorkScheduler", "Could not enqueue immediate check", t)
+        }
+    }
+
+    private fun upiReminderTag(upiId: String): String = "upi_pending_reminder_$upiId"
+
+    /**
+     * Schedules 4 reminder-only Android notifications at +3h, +6h, +12h, and +24h
+     * for a detected UPI payment until the user manually saves or dismisses it.
+     */
+    fun scheduleUpiReminders(context: Context, upiId: String) {
+        if (upiId.isBlank()) return
+        try {
+            val appCtx = context.applicationContext ?: context
+            NotificationHelper.ensureChannels(appCtx)
+            val wm = WorkManager.getInstance(appCtx)
+            val tag = upiReminderTag(upiId)
+            val scheduleHours = listOf(3L, 6L, 12L, 24L)
+            scheduleHours.forEach { hours ->
+                val req = OneTimeWorkRequestBuilder<UpiPendingReminderWorker>()
+                    .setInitialDelay(hours, TimeUnit.HOURS)
+                    .setInputData(
+                        workDataOf(
+                            UpiPendingReminderWorker.KEY_UPI_ID to upiId,
+                            UpiPendingReminderWorker.KEY_HOURS_ELAPSED to hours.toInt()
+                        )
+                    )
+                    .addTag(tag)
+                    .build()
+                wm.enqueueUniqueWork(
+                    "upi_rem_${upiId}_${hours}h",
+                    ExistingWorkPolicy.REPLACE,
+                    req
+                )
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule UPI reminders", t)
+        }
+    }
+
+    /**
+     * Cancels all remaining +3h/+6h/+12h/+24h WorkManager reminders and any active
+     * notification immediately once the pending UPI entry is saved or dismissed.
+     */
+    fun cancelUpiReminders(context: Context, upiId: String) {
+        if (upiId.isBlank()) return
+        try {
+            val appCtx = context.applicationContext ?: context
+            WorkManager.getInstance(appCtx).cancelAllWorkByTag(upiReminderTag(upiId))
+            NotificationHelper.cancelUpiReminderNotification(appCtx, upiId)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel UPI reminders", t)
+        }
+    }
+}
+
+class UpiPendingReminderWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : CoroutineWorker(appContext, workerParams) {
+
+    companion object {
+        const val KEY_UPI_ID = "upi_id"
+        const val KEY_HOURS_ELAPSED = "hours_elapsed"
+    }
+
+    override suspend fun doWork(): Result {
+        return try {
+            val upiId = inputData.getString(KEY_UPI_ID).orEmpty()
+            val hours = inputData.getInt(KEY_HOURS_ELAPSED, 3)
+            if (upiId.isBlank()) return Result.success()
+
+            // Verify item is still pending (if user saved or dismissed it, do nothing)
+            val pendingItem = PendingUpiStore.findById(applicationContext, upiId)
+                ?: return Result.success()
+
+            NotificationHelper.notifyPendingUpiEntry(
+                context = applicationContext,
+                item = pendingItem,
+                hoursElapsed = hours
+            )
+            Result.success()
+        } catch (t: Throwable) {
+            StartupSafety.recordException("UpiPendingReminderWorker", "Failed running UPI reminder worker", t)
+            Result.success()
         }
     }
 }

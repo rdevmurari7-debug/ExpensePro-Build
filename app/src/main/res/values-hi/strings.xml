@@ -266,4 +266,39 @@
     <string name="settings_reload_confirm_btn">रीलोड करें</string>
     <string name="settings_reload_done_toast">सैंपल डेमो डेटा रीस्टोर हो गया।</string>
     <string name="settings_app_footer_sub">नेटिव एंड्रॉइड • बायोमेट्रिक, ऑफ़लाइन कैश व क्लाउड सिंक</string>
+
+    <!-- Auto UPI Payment Detection & Reminder-Only Alerts (v3.15) -->
+    <string name="upi_listener_service_label">ExpensePro ऑटो UPI रिमाइंडर</string>
+    <string name="settings_auto_upi_title">ऑटो UPI रिमाइंडर</string>
+    <string name="settings_auto_upi_sub">UPI पेमेंट पहचानकर 3h, 6h, 12h व 24h पर रिमाइंड करता है (ऑटो-सेव नहीं)</string>
+    <string name="settings_auto_upi_status_enabled">सक्रिय</string>
+    <string name="settings_auto_upi_status_disabled">बंद</string>
+    <string name="settings_auto_upi_open_settings">नोटिफिकेशन एक्सेस</string>
+    <string name="home_pending_upi_title">पेंडिंग UPI एंट्री</string>
+    <string name="home_pending_upi_more_count">+%1$d और</string>
+    <string name="home_pending_upi_meta">%1$s • %2$s</string>
+    <string name="home_pending_upi_save_btn">एंट्री सेव करें</string>
+    <string name="home_pending_upi_dismiss_btn">हटाएं</string>
+    <string name="upi_reminder_notif_title">पेंडिंग UPI एंट्री: %1$s</string>
+    <string name="upi_reminder_notif_body">आपने %2$s को %1$s पे किए (%3$d घंटे पहले)। अकाउंट/कैटेगरी चुनकर सेव करने के लिए टैप करें।</string>
+
+    <!-- Smart Target Saving Plan Calculator in Gullak (v3.15) -->
+    <string name="goals_edit_dialog_title">गुल्लक लक्ष्य एडिट करें</string>
+    <string name="goals_save_changes_btn">बदलाव सेव करें</string>
+    <string name="goals_edit_action">लक्ष्य एडिट करें</string>
+    <string name="goals_pick_date_btn">तारीख चुनें</string>
+    <string name="goals_plan_section_title">स्मार्ट बचत प्लान कैलकुलेटर</string>
+    <string name="goals_plan_summary">%1$s बाकी • %2$d दिन शेष</string>
+    <string name="goals_plan_enter_future_date">किस्तें निकालने के लिए भविष्य की तारीख डालें (जैसे 31 Dec 2026 या Dec 2026)।</string>
+    <string name="goals_plan_already_met">लक्ष्य राशि पहले ही पूरी हो चुकी है!</string>
+    <string name="goals_plan_tap_hint">इस गुल्लक लक्ष्य के साथ सेव करने के लिए कोई प्लान चुनें</string>
+    <string name="goals_plan_unavailable">अवधि कम है</string>
+    <string name="goals_plan_card_badge">प्लान: %1$s / %2$s</string>
+    <string name="goals_plan_daily">रोज़ाना</string>
+    <string name="goals_plan_weekly">साप्ताहिक (7 दिन)</string>
+    <string name="goals_plan_half_monthly">पखवाड़ा (15 दिन)</string>
+    <string name="goals_plan_monthly">मासिक</string>
+    <string name="goals_plan_quarterly">तिमाही (3 माह)</string>
+    <string name="goals_plan_half_yearly">छमाही (6 माह)</string>
+    <string name="goals_plan_yearly">वार्षिक (12 माह)</string>
 </resources>

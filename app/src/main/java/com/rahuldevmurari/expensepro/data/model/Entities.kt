@@ -94,7 +94,9 @@ data class SavingsGoal(
     val targetAmount: Double,
     val savedAmount: Double = 0.0,
     val deadline: String = "",
-    val colorHex: Long = 0xFF2563EB
+    val colorHex: Long = 0xFF2563EB,
+    val planFrequency: String = "",
+    val planInstallmentAmount: Double = 0.0
 )
 
 data class MonthComparisonPoint(

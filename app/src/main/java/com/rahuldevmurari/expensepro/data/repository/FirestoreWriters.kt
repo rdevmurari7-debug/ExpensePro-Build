@@ -264,6 +264,8 @@ fun FirestoreSyncManager.uploadSavingsGoal(goal: SavingsGoal) {
         "savedAmount" to goal.savedAmount.coerceAtLeast(0.0),
         "deadline" to goal.deadline.trim().take(30),
         "colorHex" to goal.colorHex,
+        "planFrequency" to goal.planFrequency.trim().take(24),
+        "planInstallmentAmount" to goal.planInstallmentAmount.coerceAtLeast(0.0),
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )

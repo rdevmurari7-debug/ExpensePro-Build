@@ -64,6 +64,8 @@ fun AddTransactionBottomSheet(
     editingTx: TransactionEntity?,
     prefilledDate: String? = null,
     prefilledScope: String = "personal",
+    prefilledAmount: Double? = null,
+    prefilledNote: String? = null,
     onDismiss: () -> Unit,
     onSave: (
         id: String?,
@@ -107,16 +109,16 @@ fun AddTransactionBottomSheet(
     }
 
     var selectedType by remember(editingTx) { mutableStateOf(editingTx?.type ?: "Expense") }
-    var amountText by remember(editingTx) {
+    var amountText by remember(editingTx, prefilledAmount) {
         mutableStateOf(
-            editingTx?.amount?.let {
+            (editingTx?.amount ?: prefilledAmount)?.let {
                 if (it > 0) {
                     if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
                 } else ""
             } ?: ""
         )
     }
-    var noteText by remember(editingTx) { mutableStateOf(editingTx?.note ?: "") }
+    var noteText by remember(editingTx, prefilledNote) { mutableStateOf(editingTx?.note ?: prefilledNote ?: "") }
     var selectedAccount by remember(editingTx) { mutableStateOf(initialFromAcc) }
     var selectedToAccount by remember(editingTx) { mutableStateOf(initialToAcc) }
     var dateText by remember(editingTx, prefilledDate) { mutableStateOf(editingTx?.date ?: prefilledDate ?: todayStr) }

@@ -602,7 +602,9 @@ class FirestoreSyncManager(
                             targetAmount = (doc.get("targetAmount") as? Number)?.toDouble() ?: 50000.0,
                             savedAmount = (doc.get("savedAmount") as? Number)?.toDouble() ?: 0.0,
                             deadline = doc.getString("deadline") ?: "",
-                            colorHex = (doc.get("colorHex") as? Number)?.toLong() ?: 0xFF2563EB
+                            colorHex = (doc.get("colorHex") as? Number)?.toLong() ?: 0xFF2563EB,
+                            planFrequency = doc.getString("planFrequency") ?: "",
+                            planInstallmentAmount = (doc.get("planInstallmentAmount") as? Number)?.toDouble() ?: 0.0
                         )
                     } catch (_: Exception) {
                         null

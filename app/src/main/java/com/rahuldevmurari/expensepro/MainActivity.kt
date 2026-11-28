@@ -57,6 +57,7 @@ import java.util.Locale
 class MainActivity : FragmentActivity() {
     private val openAddTxTrigger = mutableStateOf(false)
     private val pendingRouteFromIntent = mutableStateOf<String?>(null)
+    private val pendingUpiIdFromIntent = mutableStateOf<String?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         val wrapped = try {
@@ -79,6 +80,11 @@ class MainActivity : FragmentActivity() {
             if (!targetRoute.isNullOrBlank()) {
                 pendingRouteFromIntent.value = targetRoute
                 intent.removeExtra(NotificationHelper.EXTRA_OPEN_SCREEN)
+            }
+            val pendingUpiId = intent.getStringExtra(NotificationHelper.EXTRA_PENDING_UPI_ID)
+            if (!pendingUpiId.isNullOrBlank()) {
+                pendingUpiIdFromIntent.value = pendingUpiId
+                intent.removeExtra(NotificationHelper.EXTRA_PENDING_UPI_ID)
             }
         } catch (t: Throwable) {
             StartupSafety.recordException("MainActivity", "Failed to process launch intent extras", t)
@@ -225,7 +231,9 @@ class MainActivity : FragmentActivity() {
                             openAddTxTrigger = openAddTxTrigger.value,
                             onConsumedAddTxTrigger = { openAddTxTrigger.value = false },
                             pendingIntentRoute = pendingRouteFromIntent.value,
-                            onConsumedIntentRoute = { pendingRouteFromIntent.value = null }
+                            onConsumedIntentRoute = { pendingRouteFromIntent.value = null },
+                            pendingUpiId = pendingUpiIdFromIntent.value,
+                            onConsumedPendingUpiId = { pendingUpiIdFromIntent.value = null }
                         )
                     }
                 }
@@ -247,7 +255,9 @@ fun ExpenseProMainApp(
     openAddTxTrigger: Boolean = false,
     onConsumedAddTxTrigger: () -> Unit = {},
     pendingIntentRoute: String? = null,
-    onConsumedIntentRoute: () -> Unit = {}
+    onConsumedIntentRoute: () -> Unit = {},
+    pendingUpiId: String? = null,
+    onConsumedPendingUpiId: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
@@ -316,6 +326,13 @@ fun ExpenseProMainApp(
         if (!pendingIntentRoute.isNullOrBlank()) {
             viewModel.navigateTo(pendingIntentRoute)
             onConsumedIntentRoute()
+        }
+    }
+
+    LaunchedEffect(pendingUpiId) {
+        if (!pendingUpiId.isNullOrBlank()) {
+            viewModel.openAddTransactionFromPendingUpi(pendingUpiId)
+            onConsumedPendingUpiId()
         }
     }
 
@@ -440,10 +457,14 @@ fun ExpenseProMainApp(
             if (isTxSheetOpen) {
                 val prefilledDate by viewModel.prefilledDateForTx.collectAsState()
                 val prefilledScope by viewModel.prefilledScopeForTx.collectAsState()
+                val prefilledAmount by viewModel.prefilledAmountForTx.collectAsState()
+                val prefilledNote by viewModel.prefilledNoteForTx.collectAsState()
                 AddTransactionBottomSheet(
                     editingTx = editingTx,
                     prefilledDate = prefilledDate,
                     prefilledScope = prefilledScope,
+                    prefilledAmount = prefilledAmount,
+                    prefilledNote = prefilledNote,
                     onDismiss = { viewModel.closeTransactionSheet() },
                     onSave = { id, amt, type, cat, note, acc, date, scope, tags, loc, rem, fuelVeh, fuelOdo, fuelQty, fuelUnit ->
                         viewModel.saveTransaction(

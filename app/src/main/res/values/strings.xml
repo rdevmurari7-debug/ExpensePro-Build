@@ -266,4 +266,39 @@
     <string name="settings_reload_confirm_btn">Reload</string>
     <string name="settings_reload_done_toast">Sample demo data restored.</string>
     <string name="settings_app_footer_sub">Native Android • Biometric, Offline Cache &amp; Cloud Sync</string>
+
+    <!-- Auto UPI Payment Detection & Reminder-Only Alerts (v3.15) -->
+    <string name="upi_listener_service_label">ExpensePro Auto UPI Reminder</string>
+    <string name="settings_auto_upi_title">Auto UPI Reminder</string>
+    <string name="settings_auto_upi_sub">Detects UPI debit alerts &amp; reminds at 3h, 6h, 12h &amp; 24h (never auto-saves)</string>
+    <string name="settings_auto_upi_status_enabled">Enabled</string>
+    <string name="settings_auto_upi_status_disabled">Disabled</string>
+    <string name="settings_auto_upi_open_settings">Notification Access</string>
+    <string name="home_pending_upi_title">Pending UPI Entry</string>
+    <string name="home_pending_upi_more_count">+%1$d more</string>
+    <string name="home_pending_upi_meta">%1$s • %2$s</string>
+    <string name="home_pending_upi_save_btn">Save Entry</string>
+    <string name="home_pending_upi_dismiss_btn">Dismiss</string>
+    <string name="upi_reminder_notif_title">Pending UPI Entry: %1$s</string>
+    <string name="upi_reminder_notif_body">You paid %1$s to %2$s (%3$dh ago). Tap to review Account/Category and save entry.</string>
+
+    <!-- Smart Target Saving Plan Calculator in Gullak (v3.15) -->
+    <string name="goals_edit_dialog_title">Edit Gullak Goal</string>
+    <string name="goals_save_changes_btn">Save Changes</string>
+    <string name="goals_edit_action">Edit Goal</string>
+    <string name="goals_pick_date_btn">Pick Date</string>
+    <string name="goals_plan_section_title">SMART SAVING PLAN CALCULATOR</string>
+    <string name="goals_plan_summary">%1$s left • %2$d days remaining</string>
+    <string name="goals_plan_enter_future_date">Enter a future target date (e.g. 31 Dec 2026 or Dec 2026) to calculate installments.</string>
+    <string name="goals_plan_already_met">Goal amount is already met!</string>
+    <string name="goals_plan_tap_hint">Tap a plan to save it with this Gullak goal</string>
+    <string name="goals_plan_unavailable">Target too soon</string>
+    <string name="goals_plan_card_badge">Plan: %1$s / %2$s</string>
+    <string name="goals_plan_daily">Daily</string>
+    <string name="goals_plan_weekly">Weekly (7d)</string>
+    <string name="goals_plan_half_monthly">Half-Month (15d)</string>
+    <string name="goals_plan_monthly">Monthly</string>
+    <string name="goals_plan_quarterly">Quarterly (3m)</string>
+    <string name="goals_plan_half_yearly">Half-Yearly (6m)</string>
+    <string name="goals_plan_yearly">Yearly (12m)</string>
 </resources>

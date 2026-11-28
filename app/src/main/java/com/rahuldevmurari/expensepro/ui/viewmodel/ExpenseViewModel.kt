@@ -26,8 +26,11 @@ import com.rahuldevmurari.expensepro.data.repository.FirestoreSyncManager
 import com.rahuldevmurari.expensepro.util.StartupSafety
 import com.rahuldevmurari.expensepro.util.ApkInstallerUtil
 import com.rahuldevmurari.expensepro.util.BackupDataBundle
+import com.rahuldevmurari.expensepro.util.ExpenseWorkScheduler
 import com.rahuldevmurari.expensepro.util.GithubReleaseInfo
 import com.rahuldevmurari.expensepro.util.NotificationHelper
+import com.rahuldevmurari.expensepro.util.PendingUpiReminder
+import com.rahuldevmurari.expensepro.util.PendingUpiStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -165,6 +168,15 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
     private val _prefilledScopeForTx = MutableStateFlow("personal")
     val prefilledScopeForTx: StateFlow<String> = _prefilledScopeForTx.asStateFlow()
+
+    private val _prefilledAmountForTx = MutableStateFlow<Double?>(null)
+    val prefilledAmountForTx: StateFlow<Double?> = _prefilledAmountForTx.asStateFlow()
+
+    private val _prefilledNoteForTx = MutableStateFlow<String?>(null)
+    val prefilledNoteForTx: StateFlow<String?> = _prefilledNoteForTx.asStateFlow()
+
+    private val _pendingUpiIdForTx = MutableStateFlow<String?>(null)
+    val pendingUpiReminders: StateFlow<List<PendingUpiReminder>> = PendingUpiStore.pendingItems
 
     private val _isBudgetDialogOpen = MutableStateFlow(false)
     val isBudgetDialogOpen: StateFlow<Boolean> = _isBudgetDialogOpen.asStateFlow()
@@ -543,12 +555,18 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     fun openAddTransactionSheet(
         tx: TransactionEntity? = null,
         prefilledDate: String? = null,
-        prefilledScope: String = "personal"
+        prefilledScope: String = "personal",
+        prefilledAmount: Double? = null,
+        prefilledNote: String? = null,
+        pendingUpiId: String? = null
     ) {
         _editingTransaction.value = tx
         _prefilledDateForTx.value = prefilledDate
         val normalizedScope = if (prefilledScope.equals("shared", ignoreCase = true)) "family" else prefilledScope
         _prefilledScopeForTx.value = tx?.scope ?: normalizedScope
+        _prefilledAmountForTx.value = if (tx == null) prefilledAmount else null
+        _prefilledNoteForTx.value = if (tx == null) prefilledNote else null
+        _pendingUpiIdForTx.value = if (tx == null) pendingUpiId else null
         _isTxSheetOpen.value = true
     }
 
@@ -557,6 +575,34 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         _editingTransaction.value = null
         _prefilledDateForTx.value = null
         _prefilledScopeForTx.value = "personal"
+        _prefilledAmountForTx.value = null
+        _prefilledNoteForTx.value = null
+        _pendingUpiIdForTx.value = null
+    }
+
+    fun refreshPendingUpiReminders() {
+        val ctx = repository.appContext ?: return
+        PendingUpiStore.refresh(ctx)
+    }
+
+    fun openAddTransactionFromPendingUpi(upiId: String) {
+        val ctx = repository.appContext ?: return
+        val item = PendingUpiStore.findById(ctx, upiId) ?: return
+        navigateTo("home")
+        openAddTransactionSheet(
+            tx = null,
+            prefilledDate = item.toDateString(),
+            prefilledScope = "personal",
+            prefilledAmount = item.amount,
+            prefilledNote = item.toPrefilledNote(),
+            pendingUpiId = item.id
+        )
+    }
+
+    fun dismissPendingUpiReminder(upiId: String) {
+        val ctx = repository.appContext ?: return
+        PendingUpiStore.remove(ctx, upiId)
+        ExpenseWorkScheduler.cancelUpiReminders(ctx, upiId)
     }
 
     fun openBudgetDialog(isOpen: Boolean) {
@@ -712,6 +758,10 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
                 transactionId = finalId,
                 suppressOfflineToast = true
             )
+        }
+        val resolvedUpiId = _pendingUpiIdForTx.value
+        if (!resolvedUpiId.isNullOrBlank()) {
+            dismissPendingUpiReminder(resolvedUpiId)
         }
         notifyIfSavedOffline(if (hasFuel) "Transaction & Fuel Log" else "Transaction")
         closeTransactionSheet()
@@ -1161,7 +1211,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         targetAmount: Double,
         initialSaved: Double,
         deadline: String,
-        colorHex: Long
+        colorHex: Long,
+        planFrequency: String = "",
+        planInstallmentAmount: Double = 0.0
     ) {
         if (title.isBlank() || targetAmount <= 0) return
         val goal = SavingsGoal(
@@ -1171,9 +1223,25 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             targetAmount = targetAmount,
             savedAmount = initialSaved.coerceAtLeast(0.0),
             deadline = deadline.trim(),
-            colorHex = colorHex
+            colorHex = colorHex,
+            planFrequency = planFrequency.trim(),
+            planInstallmentAmount = planInstallmentAmount.coerceAtLeast(0.0)
         )
         repository.saveSavingsGoal(goal)
+    }
+
+    fun updateSavingsGoal(goal: SavingsGoal) {
+        if (goal.title.isBlank() || goal.targetAmount <= 0) return
+        repository.saveSavingsGoal(
+            goal.copy(
+                title = goal.title.trim(),
+                emoji = goal.emoji.ifBlank { "🎯" },
+                savedAmount = goal.savedAmount.coerceAtLeast(0.0),
+                deadline = goal.deadline.trim(),
+                planFrequency = goal.planFrequency.trim(),
+                planInstallmentAmount = goal.planInstallmentAmount.coerceAtLeast(0.0)
+            )
+        )
     }
 
     fun addMoneyToGoal(goalId: String, amountDelta: Double) {
