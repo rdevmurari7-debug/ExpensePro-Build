@@ -41,8 +41,18 @@ jobs:
         run: keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey
 
       - name: Verify app/google-services.json exists and matches package
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          test -f app/google-services.json
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON secret..."
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          fi
+          if [ ! -f app/google-services.json ]; then
+            echo "ERROR: app/google-services.json is missing from the GitHub repository."
+            echo "Upload google-services.json into the app/ folder on GitHub or add its contents as a repository secret named GOOGLE_SERVICES_JSON."
+            exit 1
+          fi
           grep -q '"package_name": "com.rahuldevmurari.expensepro"' app/google-services.json
 
       - name: Build Debug APK
