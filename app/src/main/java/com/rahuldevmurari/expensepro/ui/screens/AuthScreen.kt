@@ -2,6 +2,8 @@ package com.rahuldevmurari.expensepro.ui.screens
 
 import android.app.Activity
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -51,12 +53,44 @@ fun AuthScreen(
     val credentialInitError = credentialInitPair.second
 
     var isLoading by remember { mutableStateOf(false) }
+    var pendingPriorCredentialErrors by rememberSaveable { mutableStateOf<String?>(null) }
     var errorMessage by rememberSaveable {
         mutableStateOf<String?>(
             AuthManager.lastSignInError
                 ?: StartupSafety.lastInitError
                 ?: StartupSafety.startupWarning
                 ?: credentialInitError
+        )
+    }
+
+    val legacyGoogleSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { activityResult ->
+        AuthManager.handleLegacyGoogleSignInResult(
+            context = context,
+            resultCode = activityResult.resultCode,
+            data = activityResult.data,
+            priorCredentialErrors = pendingPriorCredentialErrors,
+            onAuthSuccess = {
+                val signedInUser = AuthManager.getCurrentUserSafely(context)
+                isLoading = false
+                pendingPriorCredentialErrors = null
+                if (signedInUser != null) {
+                    onAuthSuccess()
+                } else {
+                    val msg = "GoogleSignInClient fallback succeeded, but FirebaseAuth.currentUser is null.\n" +
+                        "[pkg=${context.packageName}, webClientId=${AuthManager.getClientId(context)}]"
+                    Log.e("AuthScreen", msg)
+                    errorMessage = msg
+                }
+            },
+            onAuthError = { err ->
+                Log.e("AuthScreen", "GoogleSignInClient fallback failed: $err")
+                isLoading = false
+                pendingPriorCredentialErrors = null
+                errorMessage = err
+            },
+            scope = scope
         )
     }
 
@@ -159,13 +193,9 @@ fun AuthScreen(
                         errorMessage = msg
                         return@Button
                     }
-                    if (credentialManager == null && credentialInitError != null) {
-                        Log.e("AuthScreen", credentialInitError)
-                        errorMessage = credentialInitError
-                        return@Button
-                    }
                     isLoading = true
                     errorMessage = null
+                    pendingPriorCredentialErrors = null
                     AuthManager.onGoogleSignInClicked(
                         activity = activity,
                         credentialManager = credentialManager,
@@ -191,6 +221,19 @@ fun AuthScreen(
                             Log.w("AuthScreen", "Sign-In returned without signing in: $cancelDetail")
                             isLoading = false
                             errorMessage = cancelDetail
+                        },
+                        onLaunchLegacySignInIntent = { signInIntent, priorErrors ->
+                            pendingPriorCredentialErrors = priorErrors
+                            try {
+                                legacyGoogleSignInLauncher.launch(signInIntent)
+                            } catch (t: Throwable) {
+                                val launchErr = "Failed to launch GoogleSignInClient fallback:\n" +
+                                    "${StartupSafety.formatThrowableDetails(t)}\n$priorErrors"
+                                Log.e("AuthScreen", launchErr, t)
+                                isLoading = false
+                                pendingPriorCredentialErrors = null
+                                errorMessage = launchErr
+                            }
                         }
                     )
                 },
