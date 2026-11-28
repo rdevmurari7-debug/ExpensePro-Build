@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,8 +51,13 @@ fun AuthScreen(
     val credentialInitError = credentialInitPair.second
 
     var isLoading by remember { mutableStateOf(false) }
-    var errorMessage by remember {
-        mutableStateOf<String?>(StartupSafety.lastInitError ?: StartupSafety.startupWarning ?: credentialInitError)
+    var errorMessage by rememberSaveable {
+        mutableStateOf<String?>(
+            AuthManager.lastSignInError
+                ?: StartupSafety.lastInitError
+                ?: StartupSafety.startupWarning
+                ?: credentialInitError
+        )
     }
 
     Surface(
@@ -164,8 +170,16 @@ fun AuthScreen(
                         activity = activity,
                         credentialManager = credentialManager,
                         onAuthSuccess = {
+                            val signedInUser = AuthManager.getCurrentUserSafely(context)
                             isLoading = false
-                            onAuthSuccess()
+                            if (signedInUser != null) {
+                                onAuthSuccess()
+                            } else {
+                                val msg = "Google Sign-In returned success, but FirebaseAuth.currentUser is null.\n" +
+                                    "[pkg=${context.packageName}, webClientId=${AuthManager.getClientId(context)}]"
+                                Log.e("AuthScreen", msg)
+                                errorMessage = msg
+                            }
                         },
                         onAuthError = { err ->
                             Log.e("AuthScreen", "Sign-In failed: $err")
@@ -173,8 +187,10 @@ fun AuthScreen(
                             errorMessage = err
                         },
                         scope = scope,
-                        onAuthCancelled = {
+                        onAuthCancelled = { cancelDetail ->
+                            Log.w("AuthScreen", "Sign-In returned without signing in: $cancelDetail")
                             isLoading = false
+                            errorMessage = cancelDetail
                         }
                     )
                 },

@@ -10,14 +10,17 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.rahuldevmurari.expensepro.util.StartupSafety
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -30,6 +33,10 @@ object AuthManager {
 
     @Volatile
     var lastAuthInitError: String? = null
+        private set
+
+    @Volatile
+    var lastSignInError: String? = null
         private set
 
     fun getAuthOrNull(context: Context? = null): FirebaseAuth? {
@@ -143,13 +150,24 @@ object AuthManager {
                 val credential = result.credential
                 if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                    if (googleIdToken.isBlank()) {
+                        onUnauthenticated()
+                        return@launch
+                    }
                     val authCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
-                    firebaseAuth.signInWithCredential(authCredential).await()
-                    StartupSafety.setUserIdentifierSafely(firebaseAuth.currentUser?.uid)
-                    onAuthSuccess()
+                    val authResult = firebaseAuth.signInWithCredential(authCredential).await()
+                    val signedInUser = authResult.user ?: firebaseAuth.currentUser
+                    if (signedInUser != null) {
+                        StartupSafety.setUserIdentifierSafely(signedInUser.uid)
+                        onAuthSuccess()
+                    } else {
+                        onUnauthenticated()
+                    }
                 } else {
                     onUnauthenticated()
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (t: Throwable) {
                 Log.w(TAG, "Silent auto-sign-in skipped/failed: ${StartupSafety.formatThrowableDetails(t)}", t)
                 onUnauthenticated()
@@ -167,20 +185,25 @@ object AuthManager {
         onAuthSuccess: () -> Unit,
         onAuthError: (String) -> Unit,
         scope: CoroutineScope,
-        onAuthCancelled: () -> Unit = {}
+        onAuthCancelled: (String) -> Unit = {}
     ) {
+        lastSignInError = null
+
         val firebaseAuth = getAuthOrNull(activity)
         if (firebaseAuth == null) {
             val detail = lastAuthInitError
                 ?: StartupSafety.lastInitError
                 ?: "FirebaseAuth.getInstance() returned null"
-            Log.e(TAG, "Google Sign-In aborted: $detail")
-            onAuthError("Firebase Auth init error:\n$detail")
+            val fullDetail = "Firebase Auth init error:\n$detail"
+            lastSignInError = fullDetail
+            Log.e(TAG, "Google Sign-In aborted: $fullDetail")
+            onAuthError(fullDetail)
             return
         }
 
         if (credentialManager == null) {
             val detail = "CredentialManager.create() returned null on this device."
+            lastSignInError = detail
             Log.e(TAG, "Google Sign-In aborted: $detail")
             onAuthError(detail)
             return
@@ -189,10 +212,14 @@ object AuthManager {
         val clientId = getClientId(activity)
         if (clientId.isBlank()) {
             val detail = "Missing string resource 'default_web_client_id' for package '${activity.packageName}'. Verify app/google-services.json."
+            lastSignInError = detail
             Log.e(TAG, "Google Sign-In aborted: $detail")
             onAuthError(detail)
             return
         }
+
+        val diagFooter = "\n[pkg=${activity.packageName}, webClientId=$clientId]"
+        Log.i(TAG, "Starting Google Sign-In for pkg=${activity.packageName}, default_web_client_id=$clientId")
 
         val request = try {
             val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -200,9 +227,10 @@ object AuthManager {
                 .addCredentialOption(signInOption)
                 .build()
         } catch (t: Throwable) {
-            val detail = StartupSafety.formatThrowableDetails(t)
+            val detail = "Credential request build error:\n${StartupSafety.formatThrowableDetails(t)}$diagFooter"
+            lastSignInError = detail
             StartupSafety.recordException(TAG, "Failed to build Google Sign-In request", t)
-            onAuthError("Credential request build error:\n$detail")
+            onAuthError(detail)
             return
         }
 
@@ -211,26 +239,62 @@ object AuthManager {
                 val result = credentialManager.getCredential(activity, request)
                 val credential = result.credential
                 if (credential is CustomCredential && credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val googleIdToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                    val googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.data)
+                    val googleIdToken = googleIdTokenCredential.idToken
+                    if (googleIdToken.isBlank()) {
+                        val detail = "GoogleIdTokenCredential returned an empty ID token.$diagFooter"
+                        lastSignInError = detail
+                        Log.e(TAG, detail)
+                        onAuthError(detail)
+                        return@launch
+                    }
                     val authCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
-                    firebaseAuth.signInWithCredential(authCredential).await()
-                    StartupSafety.setUserIdentifierSafely(firebaseAuth.currentUser?.uid)
-                    Log.i(TAG, "Google Sign-In successful for user ${firebaseAuth.currentUser?.email}")
+                    val authResult = firebaseAuth.signInWithCredential(authCredential).await()
+                    val signedInUser = authResult.user ?: firebaseAuth.currentUser
+                    if (signedInUser == null) {
+                        val detail = "FirebaseAuth.signInWithCredential completed without a signed-in user.$diagFooter"
+                        lastSignInError = detail
+                        Log.e(TAG, detail)
+                        onAuthError(detail)
+                        return@launch
+                    }
+                    lastSignInError = null
+                    StartupSafety.setUserIdentifierSafely(signedInUser.uid)
+                    Log.i(TAG, "Google Sign-In successful for user ${signedInUser.email} (uid=${signedInUser.uid})")
                     onAuthSuccess()
                 } else {
-                    val detail = "Unexpected credential type: ${credential.javaClass.simpleName} (${credential.type})"
+                    val detail = "Unexpected credential type: ${credential.javaClass.simpleName} (${credential.type})$diagFooter"
+                    lastSignInError = detail
                     Log.e(TAG, detail)
                     onAuthError(detail)
                 }
             } catch (e: GetCredentialCancellationException) {
-                Log.w(TAG, "Google Sign-In cancelled [${e.type}]: ${e.errorMessage ?: e.message}", e)
-                onAuthCancelled()
+                val detail = "Sign-In cancelled / aborted by Google Play Services:\n${StartupSafety.formatThrowableDetails(e)}$diagFooter"
+                lastSignInError = detail
+                StartupSafety.logBreadcrumb(TAG, detail)
+                Log.w(TAG, detail, e)
+                onAuthCancelled(detail)
+            } catch (e: NoCredentialException) {
+                val detail = "No matching Google credential available:\n${StartupSafety.formatThrowableDetails(e)}$diagFooter"
+                lastSignInError = detail
+                StartupSafety.recordException(TAG, "Google Sign-In NoCredentialException", e)
+                onAuthError(detail)
             } catch (e: GetCredentialException) {
-                val detail = StartupSafety.formatThrowableDetails(e)
+                val detail = "${StartupSafety.formatThrowableDetails(e)}$diagFooter"
+                lastSignInError = detail
                 StartupSafety.recordException(TAG, "Google Sign-In GetCredentialException", e)
                 onAuthError(detail)
+            } catch (e: GoogleIdTokenParsingException) {
+                val detail = "Failed to parse Google ID token:\n${StartupSafety.formatThrowableDetails(e)}$diagFooter"
+                lastSignInError = detail
+                StartupSafety.recordException(TAG, "Google ID token parsing failed", e)
+                onAuthError(detail)
+            } catch (ce: CancellationException) {
+                Log.w(TAG, "Google Sign-In coroutine cancelled: ${ce.message}", ce)
+                throw ce
             } catch (t: Throwable) {
-                val detail = StartupSafety.formatThrowableDetails(t)
+                val detail = "${StartupSafety.formatThrowableDetails(t)}$diagFooter"
+                lastSignInError = detail
                 StartupSafety.recordException(TAG, "Google Sign-In / Firebase Auth failed", t)
                 onAuthError(detail)
             }
