@@ -1,0 +1,627 @@
+package com.rahuldevmurari.expensepro.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.rahuldevmurari.expensepro.BuildConfig
+import com.rahuldevmurari.expensepro.ui.theme.AppColors
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
+
+private val inrFormatterCache = object : ThreadLocal<NumberFormat>() {
+    override fun initialValue(): NumberFormat {
+        return NumberFormat.getCurrencyInstance(Locale("en", "IN")).apply {
+            maximumFractionDigits = 0
+        }
+    }
+}
+
+fun formatInr(amount: Double): String {
+    val formatter = inrFormatterCache.get() ?: NumberFormat.getCurrencyInstance(Locale("en", "IN"))
+    return formatter.format(amount).replace("INR", "₹").replace(".00", "")
+}
+
+fun getDynamicGreeting(): String {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 5..11 -> "GOOD MORNING ☀️"
+        in 12..16 -> "GOOD AFTERNOON 🌤️"
+        in 17..20 -> "GOOD EVENING 🌆"
+        else -> "GOOD NIGHT 🌙"
+    }
+}
+
+@Composable
+fun ExpenseProBrandLogo(size: Dp = 44.dp) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.3f))
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Color(0xFF0F172A), Color(0xFF1E1B4B), Color(0xFF064E3B))
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = this.size.width
+            val h = this.size.height
+            val cx = w / 2f
+            val cy = h / 2f
+            val r = w * 0.42f
+
+            // Outer Hexagonal Wealth Shield
+            val hexPath = Path().apply {
+                moveTo(cx, cy - r)
+                lineTo(cx + r * 0.866f, cy - r * 0.5f)
+                lineTo(cx + r * 0.866f, cy + r * 0.5f)
+                lineTo(cx, cy + r)
+                lineTo(cx - r * 0.866f, cy + r * 0.5f)
+                lineTo(cx - r * 0.866f, cy - r * 0.5f)
+                close()
+            }
+            drawPath(
+                path = hexPath,
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF10B981), Color(0xFF2563EB)),
+                    start = Offset(0f, 0f),
+                    end = Offset(w, h)
+                )
+            )
+
+            // Inner Dark Core
+            val innerR = r * 0.82f
+            val innerHex = Path().apply {
+                moveTo(cx, cy - innerR)
+                lineTo(cx + innerR * 0.866f, cy - innerR * 0.5f)
+                lineTo(cx + innerR * 0.866f, cy + innerR * 0.5f)
+                lineTo(cx, cy + innerR)
+                lineTo(cx - innerR * 0.866f, cy + innerR * 0.5f)
+                lineTo(cx - innerR * 0.866f, cy - innerR * 0.5f)
+                close()
+            }
+            drawPath(path = innerHex, color = Color(0xFF0F172A))
+        }
+        Text(
+            text = "₹",
+            color = Color(0xFFFBBF24),
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = (size.value * 0.44f).sp
+        )
+    }
+}
+
+@Composable
+fun ExpenseTopBar(
+    userName: String = "User",
+    notificationCount: Int = 0,
+    onEditUserName: ((String) -> Unit)? = null,
+    onInstallClick: (() -> Unit)? = null,
+    onHelpClick: (() -> Unit)? = null,
+    onNotificationClick: () -> Unit
+) {
+    var showEditNameDialog by remember { mutableStateOf(false) }
+    var draftName by remember(userName) { mutableStateOf(userName) }
+    val greeting = remember { getDynamicGreeting() }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .weight(1f)
+                .clickable(enabled = onEditUserName != null) {
+                    draftName = userName
+                    showEditNameDialog = true
+                }
+        ) {
+            ExpenseProBrandLogo(size = 42.dp)
+
+            Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = greeting,
+                        color = Color(0xFF10B981),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp
+                    )
+                    Surface(
+                        color = Color(0xFF2563EB).copy(alpha = 0.18f),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            color = Color(0xFF3B82F6),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = userName,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        maxLines = 1
+                    )
+                    if (onEditUserName != null) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Edit Name",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onHelpClick != null) {
+                IconButton(onClick = onHelpClick) {
+                    Icon(
+                        imageVector = Icons.Default.HelpOutline,
+                        contentDescription = "Help & Support",
+                        tint = Color(0xFF10B981)
+                    )
+                }
+            }
+            if (onInstallClick != null) {
+                IconButton(onClick = onInstallClick) {
+                    Icon(
+                        imageVector = Icons.Default.PhoneAndroid,
+                        contentDescription = "Install on Mobile",
+                        tint = Color(0xFF2563EB)
+                    )
+                }
+            }
+            IconButton(onClick = onNotificationClick) {
+                BadgedBox(
+                    badge = {
+                        if (notificationCount > 0) {
+                            Badge(
+                                containerColor = Color(0xFFEF4444),
+                                contentColor = Color.White
+                            ) {
+                                Text(
+                                    text = if (notificationCount > 9) "9+" else notificationCount.toString(),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = "Notifications",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    }
+
+    if (showEditNameDialog && onEditUserName != null) {
+        AlertDialog(
+            onDismissRequest = { showEditNameDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            title = { Text("Update Your Name", fontWeight = FontWeight.Bold, fontSize = 16.sp) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter the name to display on your dashboard:",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = draftName,
+                        onValueChange = { draftName = it },
+                        singleLine = true,
+                        label = { Text("Your Name") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (draftName.isNotBlank()) {
+                            onEditUserName(draftName.trim())
+                        }
+                        showEditNameDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB))
+                ) {
+                    Text("Save Name", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditNameDialog = false }) {
+                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun OfflineSyncStatusBanner(
+    isNetworkAvailable: Boolean,
+    pendingSyncCount: Int,
+    isSyncingNow: Boolean,
+    lastSyncTime: String,
+    onSyncNowClick: () -> Unit
+) {
+    val isSyncingPending = isNetworkAvailable && (isSyncingNow || pendingSyncCount > 0)
+    val accentColor = when {
+        !isNetworkAvailable -> Color(0xFFF59E0B)
+        isSyncingPending -> Color(0xFF2563EB)
+        else -> Color(0xFF10B981)
+    }
+    val bgColor = accentColor.copy(alpha = 0.12f)
+    val titleText = when {
+        !isNetworkAvailable -> "Offline - Will sync automatically when connected"
+        isSyncingPending -> "Syncing to Cloud..."
+        else -> "Synced to Cloud"
+    }
+    val subtitleText = when {
+        !isNetworkAvailable -> if (pendingSyncCount > 0) {
+            "$pendingSyncCount change(s) queued locally • Auto-syncs when online"
+        } else {
+            "Offline mode active • Entries saved locally & auto-sync when online"
+        }
+        isSyncingPending -> if (pendingSyncCount > 0) {
+            "Uploading $pendingSyncCount pending change(s) to Firebase..."
+        } else {
+            "Syncing latest records with Firebase Cloud..."
+        }
+        else -> "Offline cache active • Last synced $lastSyncTime"
+    }
+    val icon = when {
+        !isNetworkAvailable -> Icons.Default.CloudOff
+        isSyncingPending -> Icons.Default.Sync
+        else -> Icons.Default.CloudDone
+    }
+
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clickable { onSyncNowClick() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = titleText,
+                    tint = accentColor,
+                    modifier = Modifier.size(16.dp)
+                )
+                Column {
+                    Text(
+                        text = titleText,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = subtitleText,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp
+                    )
+                }
+            }
+            if (isNetworkAvailable && !isSyncingPending) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = "Synced to Cloud",
+                    tint = accentColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            } else if (pendingSyncCount > 0) {
+                Surface(
+                    color = accentColor.copy(alpha = 0.18f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = "$pendingSyncCount queued",
+                        color = accentColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NetWorthCard(
+    netWorth: Double,
+    balanceAccount: Double,
+    balanceCash: Double,
+    isBalanceHidden: Boolean,
+    onToggleVisibility: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "TOTAL NET WORTH",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+            IconButton(
+                onClick = onToggleVisibility,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = if (isBalanceHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                    contentDescription = "Toggle Balance",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+
+        Text(
+            text = if (isBalanceHidden) "••••••••" else formatInr(netWorth),
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 36.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(vertical = 4.dp)
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), thickness = 1.dp)
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "BALANCE (ACCOUNT)",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+                Text(
+                    text = if (isBalanceHidden) "••••••" else formatInr(balanceAccount),
+                    color = Color(0xFF2563EB),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "BALANCE (CASH)",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp
+                )
+                Text(
+                    text = if (isBalanceHidden) "••••••" else formatInr(balanceCash),
+                    color = Color(0xFF10B981),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun MonthlyFlowCard(
+    calendar: Calendar,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    moneyInAcc: Double,
+    moneyInCash: Double,
+    moneyOutAcc: Double,
+    moneyOutCash: Double,
+    netSaved: Double
+) {
+    val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    val monthText = monthFormat.format(calendar.time)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+    ) {
+        // Month Cycler bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onPrevMonth,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ChevronLeft,
+                    contentDescription = "Previous Month",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            ) {
+                Text(
+                    text = monthText.uppercase(),
+                    color = MaterialTheme.colorScheme.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onNextMonth,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = "Next Month",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        // Summary Card
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("MONEY IN (ACCOUNT)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("+ ${formatInr(moneyInAcc)}", color = Color(0xFF10B981), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("MONEY IN (CASH)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("+ ${formatInr(moneyInCash)}", color = Color(0xFF10B981), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), thickness = 1.dp)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("MONEY OUT (ACCOUNT)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("- ${formatInr(moneyOutAcc)}", color = Color(0xFFEF4444), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("MONEY OUT (CASH)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("- ${formatInr(moneyOutCash)}", color = Color(0xFFEF4444), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), thickness = 1.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("NET SAVED THIS MONTH", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "= ${formatInr(netSaved)}",
+                        color = if (netSaved >= 0) MaterialTheme.colorScheme.onSurface else Color(0xFFEF4444),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
+    }
+}

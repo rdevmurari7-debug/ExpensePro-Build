@@ -1,0 +1,499 @@
+package com.rahuldevmurari.expensepro.util
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.rahuldevmurari.expensepro.MainActivity
+import com.rahuldevmurari.expensepro.R
+import com.rahuldevmurari.expensepro.data.model.TransactionEntity
+import java.text.NumberFormat
+import java.util.Locale
+
+data class NotificationSettings(
+    val masterEnabled: Boolean = true,
+    val udhaarOverdue: Boolean = true,
+    val recurringAlerts: Boolean = true,
+    val budgetAlerts: Boolean = true,
+    val upcomingBills: Boolean = true,
+    val lowBalance: Boolean = true,
+    val highExpense: Boolean = true,
+    val gullakMilestones: Boolean = true,
+    val dailyReminders: Boolean = true,
+    val weeklyMonthlySummary: Boolean = true,
+    val smsFamilyAlerts: Boolean = true,
+    val mileageAlerts: Boolean = true,
+    val highExpenseLimit: Double = 5000.0,
+    val lowCashLimit: Double = 500.0,
+    val lowBankLimit: Double = 2000.0
+)
+
+object NotificationHelper {
+    const val CHANNEL_INSTANT = "instant_alerts"
+    const val CHANNEL_REMINDERS = "reminders_channel"
+    const val CHANNEL_SUMMARY = "summary_milestones"
+
+    const val EXTRA_OPEN_SCREEN = "extra_open_screen"
+    const val NOTIFICATION_ID_APP_UPDATE = 5501
+    private const val PREFS_NAME = "expensepro_notif_prefs"
+
+    private fun fmtInr(amount: Double): String {
+        val nf = NumberFormat.getNumberInstance(Locale("en", "IN"))
+        nf.maximumFractionDigits = if (amount % 1.0 == 0.0) 0 else 1
+        return "₹${nf.format(amount)}"
+    }
+
+    fun loadSettings(context: Context): NotificationSettings {
+        val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return NotificationSettings(
+            masterEnabled = p.getBoolean("master_enabled", true),
+            udhaarOverdue = p.getBoolean("udhaar_overdue", true),
+            recurringAlerts = p.getBoolean("recurring_alerts", true),
+            budgetAlerts = p.getBoolean("budget_alerts", true),
+            upcomingBills = p.getBoolean("upcoming_bills", true),
+            lowBalance = p.getBoolean("low_balance", true),
+            highExpense = p.getBoolean("high_expense", true),
+            gullakMilestones = p.getBoolean("gullak_milestones", true),
+            dailyReminders = p.getBoolean("daily_reminders", true),
+            weeklyMonthlySummary = p.getBoolean("weekly_monthly_summary", true),
+            smsFamilyAlerts = p.getBoolean("sms_family_alerts", true),
+            mileageAlerts = p.getBoolean("mileage_alerts", true),
+            highExpenseLimit = p.getFloat("high_expense_limit", 5000f).toDouble(),
+            lowCashLimit = p.getFloat("low_cash_limit", 500f).toDouble(),
+            lowBankLimit = p.getFloat("low_bank_limit", 2000f).toDouble()
+        )
+    }
+
+    fun saveSettings(context: Context, settings: NotificationSettings) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("master_enabled", settings.masterEnabled)
+            .putBoolean("udhaar_overdue", settings.udhaarOverdue)
+            .putBoolean("recurring_alerts", settings.recurringAlerts)
+            .putBoolean("budget_alerts", settings.budgetAlerts)
+            .putBoolean("upcoming_bills", settings.upcomingBills)
+            .putBoolean("low_balance", settings.lowBalance)
+            .putBoolean("high_expense", settings.highExpense)
+            .putBoolean("gullak_milestones", settings.gullakMilestones)
+            .putBoolean("daily_reminders", settings.dailyReminders)
+            .putBoolean("weekly_monthly_summary", settings.weeklyMonthlySummary)
+            .putBoolean("sms_family_alerts", settings.smsFamilyAlerts)
+            .putBoolean("mileage_alerts", settings.mileageAlerts)
+            .putFloat("high_expense_limit", settings.highExpenseLimit.coerceAtLeast(100.0).toFloat())
+            .putFloat("low_cash_limit", settings.lowCashLimit.coerceAtLeast(0.0).toFloat())
+            .putFloat("low_bank_limit", settings.lowBankLimit.coerceAtLeast(0.0).toFloat())
+            .apply()
+    }
+
+    fun hasNotificationPermission(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+    }
+
+    /**
+     * Creates 3 NotificationChannels strictly on Android 8.0+ (API 26+).
+     * Safely skipped on Android 6.0 / 7.0 (API 23-25).
+     */
+    fun ensureChannels(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return
+
+            val instantChannel = NotificationChannel(
+                CHANNEL_INSTANT,
+                "Instant Alerts",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Budget alerts, high expense, low balance, auto-recurring & family alerts"
+                enableVibration(true)
+            }
+
+            val remindersChannel = NotificationChannel(
+                CHANNEL_REMINDERS,
+                "Reminders & Udhaar",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Daily Hisab reminder, safe-to-spend, Udhaar overdue & upcoming bills/EMI"
+                enableVibration(true)
+            }
+
+            val summaryChannel = NotificationChannel(
+                CHANNEL_SUMMARY,
+                "Summaries & Milestones",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Gullak milestones, mileage updates, weekly & monthly PDF summaries"
+            }
+
+            nm.createNotificationChannel(instantChannel)
+            nm.createNotificationChannel(remindersChannel)
+            nm.createNotificationChannel(summaryChannel)
+        }
+    }
+
+    fun showNotification(
+        context: Context,
+        channelId: String,
+        notificationId: Int,
+        title: String,
+        body: String,
+        openScreen: String = "home",
+        bypassMasterCheck: Boolean = false
+    ): Boolean {
+        val appCtx = context.applicationContext
+        val settings = loadSettings(appCtx)
+        if (!bypassMasterCheck && !settings.masterEnabled) return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    appCtx,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return false
+            }
+        }
+
+        ensureChannels(appCtx)
+
+        val tapIntent = Intent(appCtx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_SCREEN, openScreen)
+        }
+
+        val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pendingIntent = PendingIntent.getActivity(appCtx, notificationId, tapIntent, pendingFlags)
+
+        val builder = NotificationCompat.Builder(appCtx, channelId)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+
+        // Android 6.0 - 7.1 (API 23-25) compatibility: explicitly set priority & sound/vibration defaults
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            builder.setPriority(NotificationCompat.PRIORITY_HIGH)
+            builder.setDefaults(NotificationCompat.DEFAULT_ALL)
+        } else {
+            builder.setPriority(
+                if (channelId == CHANNEL_SUMMARY) NotificationCompat.PRIORITY_DEFAULT
+                else NotificationCompat.PRIORITY_HIGH
+            )
+        }
+
+        return try {
+            NotificationManagerCompat.from(appCtx).notify(notificationId, builder.build())
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // --- Instant Alerts (New + Old) ---
+
+    fun notifyRecurringPosted(context: Context, title: String, amount: Double, type: String) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.recurringAlerts) return
+        val label = if (type == "Income") "Credit" else "Debit"
+        showNotification(
+            context = context,
+            channelId = CHANNEL_INSTANT,
+            notificationId = ("rec_$title").hashCode(),
+            title = "Auto-Entry Added ($label)",
+            body = "Auto-Entry Added: ${fmtInr(amount)} for $title",
+            openScreen = "recurring"
+        )
+    }
+
+    fun notifyUdhaarPartialPayment(
+        context: Context,
+        personName: String,
+        paidNow: Double,
+        remaining: Double,
+        isSettled: Boolean
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.udhaarOverdue) return
+        val msg = if (isSettled) {
+            "Hisab with $personName is now fully settled (${fmtInr(paidNow)} recorded)!"
+        } else {
+            "Part payment of ${fmtInr(paidNow)} recorded for $personName. Remaining: ${fmtInr(remaining)}."
+        }
+        showNotification(
+            context = context,
+            channelId = CHANNEL_INSTANT,
+            notificationId = ("ud_part_$personName").hashCode(),
+            title = if (isSettled) "Udhaar Settled ✅" else "Udhaar Part Payment",
+            body = msg,
+            openScreen = "udhaar"
+        )
+    }
+
+    fun notifyGroupSplitAdded(context: Context, totalAmount: Double, personCount: Int, note: String) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.udhaarOverdue) return
+        showNotification(
+            context = context,
+            channelId = CHANNEL_INSTANT,
+            notificationId = ("split_${System.currentTimeMillis() / 1000}").hashCode(),
+            title = "Group Bill Split Added",
+            body = "${fmtInr(totalAmount)} split across $personCount people (${note.ifBlank { "Group Split" }}) added to Udhaar.",
+            openScreen = "udhaar"
+        )
+    }
+
+    fun notifyMileageUpdate(
+        context: Context,
+        vehicleName: String,
+        mileageKmPerUnit: Double?,
+        unit: String,
+        monthlyFuelTotal: Double
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.mileageAlerts) return
+        val mileagePart = if (mileageKmPerUnit != null && mileageKmPerUnit > 0.0) {
+            "Avg Mileage: ${String.format(Locale.US, "%.1f", mileageKmPerUnit)} km/$unit"
+        } else {
+            "Fuel log saved for $vehicleName"
+        }
+        showNotification(
+            context = context,
+            channelId = CHANNEL_SUMMARY,
+            notificationId = ("fuel_$vehicleName").hashCode(),
+            title = "$vehicleName Mileage Update ⛽",
+            body = "$mileagePart | Monthly Fuel: ${fmtInr(monthlyFuelTotal)}",
+            openScreen = "fuel_mileage"
+        )
+    }
+
+    fun notifyBudgetAlert(context: Context, category: String, spent: Double, limit: Double, percent: Int) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.budgetAlerts) return
+        val title = if (percent >= 100) "Budget Exceeded: $category ⚠️" else "Budget $percent% Used: $category"
+        showNotification(
+            context = context,
+            channelId = CHANNEL_INSTANT,
+            notificationId = ("budget_$category").hashCode(),
+            title = title,
+            body = "Spent ${fmtInr(spent)} of ${fmtInr(limit)} monthly limit.",
+            openScreen = "budgets"
+        )
+    }
+
+    fun notifyHighExpense(context: Context, amount: Double, category: String, note: String) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.highExpense) return
+        if (amount < s.highExpenseLimit) return
+        showNotification(
+            context = context,
+            channelId = CHANNEL_INSTANT,
+            notificationId = 4101,
+            title = "High Expense Alert (${fmtInr(amount)})",
+            body = "${note.ifBlank { category }} crossed your ${fmtInr(s.highExpenseLimit)} threshold.",
+            openScreen = "finance"
+        )
+    }
+
+    fun notifyLowBalance(context: Context, accountName: String, balance: Double) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.lowBalance) return
+        val threshold = if (accountName.equals("Cash", ignoreCase = true)) s.lowCashLimit else s.lowBankLimit
+        if (balance >= threshold) return
+        showNotification(
+            context = context,
+            channelId = CHANNEL_INSTANT,
+            notificationId = if (accountName.equals("Cash", ignoreCase = true)) 4201 else 4202,
+            title = "Low $accountName Balance Alert",
+            body = "Your $accountName balance is ${fmtInr(balance)} (below ${fmtInr(threshold)}).",
+            openScreen = "accounts"
+        )
+    }
+
+    fun notifyGullakMilestone(context: Context, goalTitle: String, percent: Int, saved: Double, target: Double) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.gullakMilestones) return
+        val emoji = when {
+            percent >= 100 -> "🎉"
+            percent >= 75 -> "🔥"
+            else -> "🎯"
+        }
+        showNotification(
+            context = context,
+            channelId = CHANNEL_SUMMARY,
+            notificationId = ("gullak_${goalTitle}_$percent").hashCode(),
+            title = "Gullak $percent% Reached! $emoji",
+            body = "$goalTitle: ${fmtInr(saved)} saved out of ${fmtInr(target)}. Keep going!",
+            openScreen = "goals"
+        )
+    }
+
+    fun notifyUdhaarOverdue(context: Context, overdue7Count: Int, overdue15Count: Int, totalPending: Double) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.udhaarOverdue) return
+        val summary = buildString {
+            if (overdue15Count > 0) append("$overdue15Count overdue 15d+")
+            if (overdue15Count > 0 && overdue7Count > 0) append(" & ")
+            if (overdue7Count > 0) append("$overdue7Count pending 7d+")
+        }
+        if (summary.isBlank()) return
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = 5101,
+            title = "Udhaar Overdue Reminder",
+            body = "$summary (Total ${fmtInr(totalPending)}). Tap to send WhatsApp / UPI QR reminder.",
+            openScreen = "udhaar"
+        )
+    }
+
+    fun notifyUpcomingDue(context: Context, title: String, amount: Double, daysLeft: Int) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.upcomingBills) return
+        val whenLabel = when (daysLeft) {
+            0 -> "due TODAY"
+            1 -> "due TOMORROW"
+            else -> "due in $daysLeft days"
+        }
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = ("up_${title}_$daysLeft").hashCode(),
+            title = "Upcoming Bill Reminder",
+            body = "$title (${fmtInr(amount)}) is $whenLabel.",
+            openScreen = "upcoming"
+        )
+    }
+
+    fun notifyDailyHisabReminder(context: Context) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.dailyReminders) return
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = 5201,
+            title = "Daily Hisab Reminder 📝",
+            body = "Don't forget to log today's cash & UPI expenses in ExpensePro!",
+            openScreen = "home"
+        )
+    }
+
+    fun notifyDailySafeToSpend(context: Context, safeDaily: Double, remainingDays: Int) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.dailyReminders) return
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = 5202,
+            title = "Today's Safe-to-Spend: ${fmtInr(safeDaily)}",
+            body = "Stay within ${fmtInr(safeDaily)}/day for the next $remainingDays days to hit your monthly budget.",
+            openScreen = "home"
+        )
+    }
+
+    fun notifyWeeklySummary(context: Context, weeklySpent: Double, weeklyIncome: Double) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.weeklyMonthlySummary) return
+        showNotification(
+            context = context,
+            channelId = CHANNEL_SUMMARY,
+            notificationId = 5301,
+            title = "Weekly Expense Summary 📊",
+            body = "This week: Spent ${fmtInr(weeklySpent)} | Income ${fmtInr(weeklyIncome)}. Tap to view analytics.",
+            openScreen = "finance"
+        )
+    }
+
+    fun notifyMonthlyPassbookAndGullak(context: Context, lastMonthName: String) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.weeklyMonthlySummary) return
+        showNotification(
+            context = context,
+            channelId = CHANNEL_SUMMARY,
+            notificationId = 5302,
+            title = "$lastMonthName Passbook & Gullak Check",
+            body = "Export your $lastMonthName PDF Passbook & add this month's savings to your Gullak!",
+            openScreen = "finance"
+        )
+    }
+
+    /**
+     * Cancels any active "Update Available" notification from the status bar
+     * when the app launches or once the latest version is already installed.
+     */
+    fun clearUpdateNotifications(context: Context) {
+        try {
+            val appCtx = context.applicationContext
+            NotificationManagerCompat.from(appCtx).cancel(NOTIFICATION_ID_APP_UPDATE)
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                nm.activeNotifications?.forEach { sbn ->
+                    val title = sbn.notification?.extras?.getCharSequence("android.title")?.toString().orEmpty()
+                    val text = sbn.notification?.extras?.getCharSequence("android.text")?.toString().orEmpty()
+                    val combined = "$title $text".lowercase(Locale.US)
+                    if (sbn.id == NOTIFICATION_ID_APP_UPDATE ||
+                        combined.contains("update available") ||
+                        combined.contains("app update")
+                    ) {
+                        nm.cancel(sbn.tag, sbn.id)
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun notifyFamilyTransaction(context: Context, addedBy: String, amount: Double, category: String, note: String) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.smsFamilyAlerts) return
+        showNotification(
+            context = context,
+            channelId = CHANNEL_INSTANT,
+            notificationId = ("fam_${addedBy}_${amount}_${System.currentTimeMillis() / 10000}").hashCode(),
+            title = "Family Room Update 👨‍👩‍👧‍👦",
+            body = "$addedBy added ${fmtInr(amount)} for ${note.ifBlank { category }}.",
+            openScreen = "partner"
+        )
+    }
+
+    fun sendTestNotification(context: Context): Boolean {
+        return showNotification(
+            context = context,
+            channelId = CHANNEL_INSTANT,
+            notificationId = 9999,
+            title = "ExpensePro Alerts Active ✅",
+            body = "Your Android notifications are configured properly for Udhaar, Budgets, Recurring & Daily Reminders!",
+            openScreen = "notif_settings",
+            bypassMasterCheck = true
+        )
+    }
+
+    // Deduplication helpers for WorkManager daily/weekly/monthly alerts
+    fun hasSentMarker(context: Context, key: String, markerValue: String): Boolean {
+        val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return p.getString("sent_$key", "") == markerValue
+    }
+
+    fun markSent(context: Context, key: String, markerValue: String) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString("sent_$key", markerValue)
+            .apply()
+    }
+}

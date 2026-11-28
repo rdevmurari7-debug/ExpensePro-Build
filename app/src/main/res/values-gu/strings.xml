@@ -1,0 +1,127 @@
+<resources>
+    <string name="app_name">ExpensePro</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_home">હોમ</string>
+    <string name="nav_finance">ફાઇનાન્સ</string>
+    <string name="nav_accounts">ખાતા</string>
+    <string name="nav_gullak">ગુલ્લક</string>
+    <string name="nav_more">વધુ</string>
+
+    <!-- Common Actions -->
+    <string name="action_add_transaction">વ્યવહાર ઉમેરો</string>
+    <string name="action_save">સેવ કરો</string>
+    <string name="action_cancel">રદ કરો</string>
+    <string name="action_close">બંધ કરો</string>
+    <string name="action_clear">સાફ કરો</string>
+    <string name="action_view_all">બધું જુઓ</string>
+    <string name="action_undo">પાછું લાવો</string>
+    <string name="action_check_now">હમણાં તપાસો</string>
+    <string name="action_check_again">ફરી તપાસો</string>
+    <string name="action_download_install">ડાઉનલોડ અને ઇન્સ્ટોલ</string>
+
+    <!-- Home Screen -->
+    <string name="home_savings_gullak">બચત ગુલ્લક</string>
+    <string name="home_savings_gullak_sub">લક્ષ્ય ટ્રેકર અને સપના</string>
+    <string name="home_smart_folder">સ્માર્ટ ફોલ્ડર</string>
+    <string name="home_smart_folder_sub">રિકરિંગ, ફ્યુઅલ, સ્પ્લિટ અને હિસાબ</string>
+    <string name="home_categories">કેટેગરી</string>
+    <string name="home_categories_tracked">આ મહિને ટ્રેક કરેલ</string>
+    <string name="home_categories_empty">કોઈ કેટેગરી નથી</string>
+    <string name="home_budgets">બજેટ</string>
+    <string name="home_budgets_sub">માસિક મર્યાદા ગોઠવો</string>
+    <string name="home_merchants">વેપારીઓ</string>
+    <string name="home_merchants_sub">ટ્રેક કરેલ વેપારીઓ</string>
+    <string name="home_subscriptions">સબ્સ્ક્રિપ્શન</string>
+    <string name="home_subscriptions_sub">સક્રિય પ્લાન</string>
+    <string name="home_accounts">ખાતા</string>
+    <string name="home_accounts_sub">રોકડ, બેંક, કાર્ડ</string>
+    <string name="home_upcoming">આગામી બિલ</string>
+    <string name="home_upcoming_sub">બિલ અને EMI ગોઠવો</string>
+    <string name="home_partner_family">પરિવાર / પાર્ટનર</string>
+    <string name="home_partner_family_sub">શેર્ડ ફેમિલી હબ</string>
+    <string name="home_loans_emis">લોન અને EMI</string>
+    <string name="home_recent_activity">તાજેતરના વ્યવહારો</string>
+    <string name="home_no_transactions">હજુ કોઈ વ્યવહાર નથી. ઉમેરવા માટે \'+\' દબાવો.</string>
+    <string name="home_search_results">શોધ પરિણામો</string>
+
+    <!-- Global Search & Filter -->
+    <string name="search_placeholder_tx">નામ, નોંધ, કેટેગરી કે રકમ શોધો…</string>
+    <string name="search_placeholder_udhaar">વ્યક્તિ, ફોન, નોંધ કે રકમ શોધો…</string>
+    <string name="filter_all">બધા</string>
+    <string name="filter_debit">ખર્ચ (ડેબિટ)</string>
+    <string name="filter_credit">આવક (ક્રેડિટ)</string>
+    <string name="filter_transfer">ટ્રાન્સફર</string>
+    <string name="filter_bank">બેંક</string>
+    <string name="filter_cash">રોકડ</string>
+    <string name="filter_card">કાર્ડ</string>
+    <string name="filter_date_range">તારીખ પસંદ કરો</string>
+    <string name="filter_clear_all">ફિલ્ટર સાફ કરો</string>
+    <string name="filter_no_matches">કોઈ મેળ ખાતો રેકોર્ડ મળ્યો નથી.</string>
+
+    <!-- Finance Screen -->
+    <string name="finance_title">ફાઇનાન્સ</string>
+    <string name="finance_subtitle">તમારા પૈસાનો સંપૂર્ણ હિસાબ રાખો</string>
+    <string name="finance_tab_transactions">વ્યવહારો</string>
+    <string name="finance_tab_analytics">વિશ્લેષણ</string>
+    <string name="finance_ledger_list">ખાતાવહી યાદી</string>
+    <string name="finance_money_in">કુલ આવક</string>
+    <string name="finance_money_out">કુલ ખર્ચ</string>
+    <string name="finance_net_flow">ચોખ્ખી બચત</string>
+    <string name="finance_spending_trend">ખર્ચનો ટ્રેન્ડ</string>
+    <string name="finance_breakdown">કેટેગરી વિશ્લેષણ</string>
+
+    <!-- More / Settings Screen -->
+    <string name="settings_title">સેટિંગ્સ અને વધુ</string>
+    <string name="settings_subtitle">ભાષા, બેકઅપ, અપડેટ્સ અને સપોર્ટ</string>
+    <string name="settings_sign_out">સાઇન આઉટ</string>
+    <string name="settings_app_language">એપની ભાષા</string>
+    <string name="settings_app_language_sub">અંગ્રેજી, હિન્દી અથવા ગુજરાતી પસંદ કરો</string>
+    <string name="settings_backup_restore">બેકઅપ અને રીસ્ટોર (JSON)</string>
+    <string name="settings_backup_restore_sub">Download/ExpensePro માં સંપૂર્ણ બેકઅપ સેવ કરો અથવા રીસ્ટોર કરો</string>
+    <string name="settings_export_backup">બેકઅપ સેવ કરો</string>
+    <string name="settings_restore_backup">બેકઅપ રીસ્ટોર કરો</string>
+    <string name="settings_restore_dialog_title">બેકઅપ રીસ્ટોર કરો</string>
+    <string name="settings_restore_merge">મર્જ કરો (જૂનો ડેટા રાખો)</string>
+    <string name="settings_restore_replace">બધો ડેટા બદલો (રિપ્લેસ)</string>
+    <string name="settings_upi_id">મારું UPI ID (ઉધાર QR માટે)</string>
+    <string name="settings_notifications">નોટિફિકેશન અને એલર્ટ્સ</string>
+    <string name="settings_notifications_sub">રોજ 9 AM/9 PM, ઉધાર, બજેટ અને લિમિટ એલર્ટ</string>
+    <string name="settings_recurring">ઓટો-રિકરિંગ એન્ટ્રી</string>
+    <string name="settings_fuel_mileage">ફ્યુઅલ અને માઇલેજ ટ્રેકર</string>
+    <string name="settings_help_support">મદદ અને સપોર્ટ (9722556755)</string>
+    <string name="settings_dark_theme">ડાર્ક થીમ</string>
+    <string name="settings_light_theme">લાઇટ થીમ</string>
+    <string name="settings_theme_sub">એપનો દેખાવ બદલો</string>
+    <string name="settings_biometric_lock">બાયોમેટ્રિક એપ લોક</string>
+    <string name="settings_check_update">એપ અપડેટ તપાસો</string>
+    <string name="settings_update_available">નવું અપડેટ ઉપલબ્ધ છે!</string>
+    <string name="settings_already_updated">તમારી એપ પહેલેથી અપડેટેડ છે</string>
+    <string name="settings_install_apk">APK સેવ અને શેર કરો</string>
+    <string name="settings_pdf_passbook">PDF માસિક પાસબુક</string>
+    <string name="settings_udhaar_title">ઉધાર / હિસાબ-કિતાબ અને સ્પ્લિટ બિલ</string>
+    <string name="settings_goals_title">બચત લક્ષ્યો / ગુલ્લક</string>
+    <string name="settings_calculator_title">EMI, SIP અને GST કેલ્ક્યુલેટર</string>
+    <string name="settings_export_excel">Excel (.CSV) એક્સપોર્ટ કરો</string>
+    <string name="settings_clear_data">બધો ડેટા સાફ કરો (₹0 થી શરૂ કરો)</string>
+    <string name="settings_reload_sample">સેમ્પલ ડેટા લોડ કરો</string>
+
+    <!-- Add Transaction Sheet -->
+    <string name="tx_add_title">વ્યવહાર ઉમેરો</string>
+    <string name="tx_edit_title">વ્યવહાર સુધારો</string>
+    <string name="tx_expense">ખર્ચ</string>
+    <string name="tx_income">આવક</string>
+    <string name="tx_transfer">ટ્રાન્સફર</string>
+    <string name="tx_account">ખાતું</string>
+    <string name="tx_category">કેટેગરી</string>
+    <string name="tx_save_button">વ્યવહાર સેવ કરો</string>
+    <string name="tx_update_button">વ્યવહાર અપડેટ કરો</string>
+
+    <!-- Udhaar Screen -->
+    <string name="udhaar_title">ઉધાર / હિસાબ-કિતાબ</string>
+    <string name="udhaar_subtitle">લેવાના / દેવાના અને રિમાઇન્ડર</string>
+    <string name="udhaar_gave">આપ્યા (લેવાના)</string>
+    <string name="udhaar_got">લીધા (દેવાના)</string>
+    <string name="udhaar_pending">બાકી</string>
+    <string name="udhaar_settled">ચૂકતે</string>
+</resources>

@@ -1,0 +1,385 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Entity Validation Helpers
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.amount is number && data.amount >= 0 &&
+             data.type is string && (data.type == 'Expense' || data.type == 'Income' || data.type == 'Transfer') &&
+             data.category is string && data.category.size() <= 100 &&
+             data.account is string && data.account.size() <= 50 &&
+             data.date is string && data.date.size() <= 20 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 500)) &&
+             (!('scope' in data) || (data.scope is string && (data.scope == 'personal' || data.scope == 'shared' || data.scope == 'family'))) &&
+             (!('tags' in data) || (data.tags is string && data.tags.size() <= 200)) &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 200)) &&
+             (!('remarks' in data) || (data.remarks is string && data.remarks.size() <= 500)) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             (!('addedByName' in data) || (data.addedByName is string && data.addedByName.size() <= 100)) &&
+             (!('addedBy' in data) || (data.addedBy is string && data.addedBy.size() <= 100)) &&
+             (!('familyCode' in data) || (data.familyCode is string && data.familyCode.size() <= 40)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBudget(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.category is string && data.category.size() <= 100 &&
+             data.monthlyLimit is number && data.monthlyLimit >= 0 &&
+             data.month is string && data.month.size() <= 20 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSubscription(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() <= 100 &&
+             data.amount is number && data.amount >= 0 &&
+             data.billingCycleMonths is int && data.billingCycleMonths > 0 &&
+             data.startDate is string && data.startDate.size() <= 20 &&
+             (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 20)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLoan(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() <= 100 &&
+             data.type is string && data.type.size() <= 50 &&
+             data.totalAmount is number && data.totalAmount >= 0 &&
+             data.monthlyEmi is number && data.monthlyEmi >= 0 &&
+             data.tenureMonths is int && data.tenureMonths > 0 &&
+             data.startDate is string && data.startDate.size() <= 20 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUpcomingPayment(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.description is string && data.description.size() <= 200 &&
+             data.amount is number && data.amount >= 0 &&
+             data.dueDate is string && data.dueDate.size() <= 20 &&
+             data.status is string && (data.status == 'Pending' || data.status == 'Paid' || data.status == 'Expected' || data.status == 'In Progress') &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUdhaarEntry(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 100 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             data.amount is number && data.amount >= 0 &&
+             (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0)) &&
+             (!('remainingAmount' in data) || (data.remainingAmount is number && data.remainingAmount >= 0)) &&
+             (!('paymentHistory' in data) || data.paymentHistory is list) &&
+             data.type is string && (data.type == 'GAVE' || data.type == 'GOT') &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 500)) &&
+             data.date is string && data.date.size() <= 20 &&
+             data.isSettled is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavingsGoal(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.emoji is string && data.emoji.size() <= 20 &&
+             data.targetAmount is number && data.targetAmount > 0 &&
+             data.savedAmount is number && data.savedAmount >= 0 &&
+             (!('deadline' in data) || (data.deadline is string && data.deadline.size() <= 30)) &&
+             data.colorHex is int &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidQuickTemplate(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+             data.amount is number && data.amount > 0 &&
+             data.category is string && data.category.size() <= 100 &&
+             data.accountType is string && data.accountType.size() <= 50 &&
+             (!('icon' in data) || (data.icon is string && data.icon.size() <= 20)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRecurringEntry(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.amount is number && data.amount > 0 &&
+             data.type is string && (data.type == 'Expense' || data.type == 'Income' || data.type == 'Debit' || data.type == 'Credit') &&
+             data.category is string && data.category.size() <= 100 &&
+             data.account is string && data.account.size() <= 50 &&
+             data.dayOfMonth is int && data.dayOfMonth >= 1 && data.dayOfMonth <= 28 &&
+             (!('lastPostedMonth' in data) || (data.lastPostedMonth is string && data.lastPostedMonth.size() <= 10)) &&
+             (!('isActive' in data) || data.isActive is bool) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFuelLog(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.vehicleName is string && data.vehicleName.size() >= 1 && data.vehicleName.size() <= 80 &&
+             data.odometerKm is number && data.odometerKm >= 0 &&
+             data.fuelQuantity is number && data.fuelQuantity > 0 &&
+             (!('unit' in data) || (data.unit is string && data.unit.size() <= 10)) &&
+             data.amount is number && data.amount >= 0 &&
+             data.date is string && data.date.size() <= 20 &&
+             (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() <= 128)) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFamilyMember(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
+             (!('userId' in data) || (data.userId is string && data.userId.size() <= 128)) &&
+             (!('familyCode' in data) || (data.familyCode is string && data.familyCode.size() <= 40)) &&
+             (!('relation' in data) || (data.relation is string && data.relation.size() <= 60)) &&
+             (!('role' in data) || (data.role is string && data.role.size() <= 60)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('entry' in data) || (data.entry is string && data.entry.size() <= 200)) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp) &&
+             (!('joinedAt' in data) || data.joinedAt is timestamp);
+    }
+
+    // Collection Rules: Users and nested subcollections
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidId(userId);
+      allow delete: if isOwner(userId);
+
+      // Transactions Subcollection
+      match /transactions/{transactionId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(transactionId) &&
+                         incoming().userId == userId &&
+                         isValidTransaction(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(transactionId) &&
+                         incoming().userId == existing().userId &&
+                         isValidTransaction(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(transactionId);
+      }
+
+      // Budgets Subcollection
+      match /budgets/{budgetId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(budgetId) &&
+                         incoming().userId == userId &&
+                         isValidBudget(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(budgetId) &&
+                         incoming().userId == existing().userId &&
+                         isValidBudget(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(budgetId);
+      }
+
+      // Subscriptions Subcollection
+      match /subscriptions/{subscriptionId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(subscriptionId) &&
+                         incoming().userId == userId &&
+                         isValidSubscription(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(subscriptionId) &&
+                         incoming().userId == existing().userId &&
+                         isValidSubscription(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(subscriptionId);
+      }
+
+      // Loans Subcollection
+      match /loans/{loanId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(loanId) &&
+                         incoming().userId == userId &&
+                         isValidLoan(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(loanId) &&
+                         incoming().userId == existing().userId &&
+                         isValidLoan(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(loanId);
+      }
+
+      // Upcoming Payments Subcollection
+      match /upcoming_payments/{paymentId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(paymentId) &&
+                         incoming().userId == userId &&
+                         isValidUpcomingPayment(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(paymentId) &&
+                         incoming().userId == existing().userId &&
+                         isValidUpcomingPayment(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(paymentId);
+      }
+
+      // Udhaar (Hisab-Kitab) Subcollection
+      match /udhaar_entries/{udhaarId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(udhaarId) &&
+                         incoming().userId == userId &&
+                         isValidUdhaarEntry(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(udhaarId) &&
+                         incoming().userId == existing().userId &&
+                         isValidUdhaarEntry(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(udhaarId);
+      }
+
+      // Savings Goals (Gullak) Subcollection
+      match /savings_goals/{goalId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(goalId) &&
+                         incoming().userId == userId &&
+                         isValidSavingsGoal(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(goalId) &&
+                         incoming().userId == existing().userId &&
+                         isValidSavingsGoal(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(goalId);
+      }
+
+      // 1-Tap Quick Templates Subcollection
+      match /quick_templates/{templateId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(templateId) &&
+                         incoming().userId == userId &&
+                         isValidQuickTemplate(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(templateId) &&
+                         incoming().userId == existing().userId &&
+                         isValidQuickTemplate(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(templateId);
+      }
+
+      // Auto-Recurring Entries Subcollection
+      match /recurring_entries/{recurringId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(recurringId) &&
+                         incoming().userId == userId &&
+                         isValidRecurringEntry(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(recurringId) &&
+                         incoming().userId == existing().userId &&
+                         isValidRecurringEntry(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(recurringId);
+      }
+
+      // Vehicle Fuel & Mileage Logs Subcollection
+      match /fuel_logs/{logId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == userId &&
+                         isValidFuelLog(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == existing().userId &&
+                         isValidFuelLog(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+    }
+
+    // Shared Family Groups Collection (for Partner / Family multi-device sync via Invite Code)
+    match /family_groups/{familyCode} {
+      allow get, list: if isSignedIn() && isValidId(familyCode);
+      allow create, update: if isSignedIn() && isValidId(familyCode);
+
+      match /shared_transactions/{transactionId} {
+        allow get, list: if isSignedIn() && isValidId(familyCode);
+        allow create, update: if isSignedIn() &&
+                                 isValidId(familyCode) &&
+                                 isValidId(transactionId) &&
+                                 isValidTransaction(incoming());
+        allow delete: if isSignedIn() && isValidId(familyCode) && isValidId(transactionId);
+      }
+
+      match /transactions/{transactionId} {
+        allow get, list: if isSignedIn() && isValidId(familyCode);
+        allow create, update: if isSignedIn() &&
+                                 isValidId(familyCode) &&
+                                 isValidId(transactionId) &&
+                                 isValidTransaction(incoming());
+        allow delete: if isSignedIn() && isValidId(familyCode) && isValidId(transactionId);
+      }
+
+      match /members/{memberId} {
+        allow get, list: if isSignedIn() && isValidId(familyCode);
+        allow create, update: if isSignedIn() &&
+                                 isValidId(familyCode) &&
+                                 isValidId(memberId) &&
+                                 isValidFamilyMember(incoming());
+        allow delete: if isSignedIn() && isValidId(familyCode) && isValidId(memberId);
+      }
+    }
+  }
+}

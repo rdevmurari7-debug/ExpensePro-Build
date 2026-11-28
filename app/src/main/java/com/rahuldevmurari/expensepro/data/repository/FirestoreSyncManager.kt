@@ -1,0 +1,868 @@
+package com.rahuldevmurari.expensepro.data.repository
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.util.Log
+import com.rahuldevmurari.expensepro.R
+import com.rahuldevmurari.expensepro.data.model.*
+import com.rahuldevmurari.expensepro.util.NotificationHelper
+import com.rahuldevmurari.expensepro.util.OperationType
+import com.rahuldevmurari.expensepro.util.handleFirestoreError
+import com.rahuldevmurari.expensepro.widget.ExpenseWidgetProvider
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentChange
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Firebase Firestore real-time data source with local disk persistence (PersistentCacheSettings).
+ * Writes made offline are queued in Firestore's local disk cache and automatically synced once online.
+ */
+class FirestoreSyncManager(
+    context: Context
+) {
+    internal val TAG = "FirestoreSyncManager"
+    internal val appContext = context.applicationContext
+
+    // Named Firestore database initialized strictly from firebase_applet_config.xml
+    // Configured with PersistentCacheSettings so offline reads & queued writes work seamlessly
+    internal val db: FirebaseFirestore = FirebaseFirestore.getInstance(
+        appContext.getString(R.string.firestore_database_id)
+    ).apply {
+        try {
+            val settings = FirebaseFirestoreSettings.Builder()
+                .setLocalCacheSettings(
+                    PersistentCacheSettings.newBuilder()
+                        .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
+                        .build()
+                )
+                .build()
+            firestoreSettings = settings
+        } catch (_: Exception) {
+            // Firestore settings already applied for this process
+        }
+    }
+
+    internal val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private var userDocListener: ListenerRegistration? = null
+    private var txListener: ListenerRegistration? = null
+    internal var familyTxListener: ListenerRegistration? = null
+    internal var familyMembersListener: ListenerRegistration? = null
+    private var budgetListener: ListenerRegistration? = null
+    private var subListener: ListenerRegistration? = null
+    private var loanListener: ListenerRegistration? = null
+    private var upcomingListener: ListenerRegistration? = null
+    private var udhaarListener: ListenerRegistration? = null
+    private var goalsListener: ListenerRegistration? = null
+    private var quickTemplatesListener: ListenerRegistration? = null
+    private var recurringListener: ListenerRegistration? = null
+    private var fuelLogsListener: ListenerRegistration? = null
+
+    internal var activeFamilyListenerCode: String = ""
+    internal var familyTxInitialLoaded: Boolean = false
+    private val autoPostedRecurringKeys = mutableSetOf<String>()
+    private var networkCallbackRegistered = false
+
+    // Backing lists for personal vs. shared family transactions
+    private var personalTransactionsCache: List<TransactionEntity> = emptyList()
+    internal var familyTransactionsCache: List<TransactionEntity> = emptyList()
+
+    private val _transactions = MutableStateFlow<List<TransactionEntity>>(emptyList())
+    val transactions: StateFlow<List<TransactionEntity>> = _transactions.asStateFlow()
+
+    private val _budgets = MutableStateFlow<List<BudgetEntity>>(emptyList())
+    val budgets: StateFlow<List<BudgetEntity>> = _budgets.asStateFlow()
+
+    private val _subscriptions = MutableStateFlow<List<SubscriptionEntity>>(emptyList())
+    val subscriptions: StateFlow<List<SubscriptionEntity>> = _subscriptions.asStateFlow()
+
+    private val _loans = MutableStateFlow<List<LoanEntity>>(emptyList())
+    val loans: StateFlow<List<LoanEntity>> = _loans.asStateFlow()
+
+    private val _upcoming = MutableStateFlow<List<UpcomingEntity>>(emptyList())
+    val upcoming: StateFlow<List<UpcomingEntity>> = _upcoming.asStateFlow()
+
+    private val _udhaarList = MutableStateFlow<List<UdhaarEntry>>(emptyList())
+    val udhaarList: StateFlow<List<UdhaarEntry>> = _udhaarList.asStateFlow()
+
+    private val _savingsGoals = MutableStateFlow<List<SavingsGoal>>(emptyList())
+    val savingsGoals: StateFlow<List<SavingsGoal>> = _savingsGoals.asStateFlow()
+
+    private val _quickTemplates = MutableStateFlow<List<QuickTemplate>>(emptyList())
+    val quickTemplates: StateFlow<List<QuickTemplate>> = _quickTemplates.asStateFlow()
+
+    private val _recurringEntries = MutableStateFlow<List<RecurringEntry>>(emptyList())
+    val recurringEntries: StateFlow<List<RecurringEntry>> = _recurringEntries.asStateFlow()
+
+    private val _fuelLogs = MutableStateFlow<List<FuelLog>>(emptyList())
+    val fuelLogs: StateFlow<List<FuelLog>> = _fuelLogs.asStateFlow()
+
+    internal val _familyMembers = MutableStateFlow<List<String>>(emptyList())
+    val familyMembers: StateFlow<List<String>> = _familyMembers.asStateFlow()
+
+    internal val _userDisplayName = MutableStateFlow(defaultDisplayName())
+    val userDisplayName: StateFlow<String> = _userDisplayName.asStateFlow()
+
+    private val _myUpiId = MutableStateFlow("")
+    val myUpiId: StateFlow<String> = _myUpiId.asStateFlow()
+
+    internal val _familyCode = MutableStateFlow("")
+    val familyCode: StateFlow<String> = _familyCode.asStateFlow()
+
+    private val _monthlySpendLimit = MutableStateFlow(30000.0)
+    val monthlySpendLimit: StateFlow<Double> = _monthlySpendLimit.asStateFlow()
+
+    private val _isNetworkAvailable = MutableStateFlow(checkCurrentNetwork())
+    val isNetworkAvailable: StateFlow<Boolean> = _isNetworkAvailable.asStateFlow()
+
+    private val _isCloudConnected = MutableStateFlow(checkCurrentNetwork() && auth.currentUser != null)
+    val isCloudConnected: StateFlow<Boolean> = _isCloudConnected.asStateFlow()
+
+    private val _pendingSyncCount = MutableStateFlow(0)
+    val pendingSyncCount: StateFlow<Int> = _pendingSyncCount.asStateFlow()
+
+    private val _lastSyncTime = MutableStateFlow("Live")
+    val lastSyncTime: StateFlow<String> = _lastSyncTime.asStateFlow()
+
+    internal val _isSyncingNow = MutableStateFlow(false)
+    val isSyncingNow: StateFlow<Boolean> = _isSyncingNow.asStateFlow()
+
+    // Tracks pending local offline writes per Firestore collection via snapshot metadata
+    private val pendingByCollection = ConcurrentHashMap<String, Int>()
+
+    internal fun updatePendingWrites(collectionKey: String, pendingCount: Int, isFromCache: Boolean) {
+        pendingByCollection[collectionKey] = pendingCount.coerceAtLeast(0)
+        val totalPending = pendingByCollection.values.sum()
+        _pendingSyncCount.value = totalPending
+        if (totalPending == 0 && !isFromCache && _isNetworkAvailable.value) {
+            _isSyncingNow.value = false
+            markCloudSyncedNow()
+        } else if (totalPending > 0 && _isNetworkAvailable.value) {
+            _isSyncingNow.value = true
+        }
+    }
+
+    private fun countPendingWrites(snapshot: com.google.firebase.firestore.QuerySnapshot): Int {
+        val docPending = snapshot.documents.count { it.metadata.hasPendingWrites() }
+        return if (docPending > 0) docPending else if (snapshot.metadata.hasPendingWrites()) 1 else 0
+    }
+
+    private fun flushPendingWritesToCloud() {
+        if (!checkCurrentNetwork() || auth.currentUser == null) return
+        if (_pendingSyncCount.value > 0) {
+            _isSyncingNow.value = true
+        }
+        db.enableNetwork()
+        db.waitForPendingWrites()
+            .addOnCompleteListener { task ->
+                _isSyncingNow.value = false
+                if (task.isSuccessful && checkCurrentNetwork()) {
+                    pendingByCollection.clear()
+                    _pendingSyncCount.value = 0
+                    markCloudSyncedNow()
+                }
+            }
+    }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            _isNetworkAvailable.value = true
+            _isCloudConnected.value = auth.currentUser != null
+            flushPendingWritesToCloud()
+        }
+
+        override fun onLost(network: Network) {
+            val online = checkCurrentNetwork()
+            _isNetworkAvailable.value = online
+            _isCloudConnected.value = online && auth.currentUser != null
+            if (!online) {
+                _isSyncingNow.value = false
+            }
+        }
+    }
+
+    private fun defaultDisplayName(): String {
+        val fromAuth = auth.currentUser?.displayName?.trim()
+        if (!fromAuth.isNullOrBlank()) return fromAuth
+        val emailName = auth.currentUser?.email?.substringBefore("@")?.replaceFirstChar { it.uppercase() }
+        if (!emailName.isNullOrBlank()) return emailName
+        return "ExpensePro User"
+    }
+
+    private fun checkCurrentNetwork(): Boolean {
+        return try {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun registerNetworkMonitor() {
+        if (networkCallbackRegistered) return
+        try {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val req = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            cm.registerNetworkCallback(req, networkCallback)
+            networkCallbackRegistered = true
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not register network callback: ${e.message}")
+        }
+    }
+
+    private fun unregisterNetworkMonitor() {
+        if (!networkCallbackRegistered) return
+        try {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            cm.unregisterNetworkCallback(networkCallback)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not unregister network callback: ${e.message}")
+        } finally {
+            networkCallbackRegistered = false
+        }
+    }
+
+    internal fun markCloudSyncedNow() {
+        val nowStr = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date())
+        _lastSyncTime.value = nowStr
+    }
+
+    internal fun mergeAndPublishTransactions() {
+        val sorted: List<TransactionEntity>
+        synchronized(this) {
+            val merged = LinkedHashMap<String, TransactionEntity>()
+            personalTransactionsCache.forEach { merged[it.id] = it }
+            if (activeFamilyListenerCode.isNotBlank()) {
+                familyTransactionsCache.forEach { merged[it.id] = it }
+            }
+            sorted = merged.values.sortedByDescending { it.timestamp }
+            _transactions.value = sorted
+        }
+        updateHomeWidgetFromTransactions(sorted)
+    }
+
+    private fun updateHomeWidgetFromTransactions(txList: List<TransactionEntity>) {
+        var totalCash = 0.0
+        var totalBank = 0.0
+        var totalCC = 0.0
+        txList.forEach { tx ->
+            val amt = tx.amount
+            when (tx.type) {
+                "Income" -> when (tx.account) {
+                    "Cash" -> totalCash += amt
+                    "Credit Card" -> totalCC += amt
+                    else -> totalBank += amt
+                }
+                "Expense" -> when (tx.account) {
+                    "Cash" -> totalCash -= amt
+                    "Credit Card" -> totalCC -= amt
+                    else -> totalBank -= amt
+                }
+                "Transfer" -> {
+                    val parts = tx.account.split("->", "→").map { it.trim() }
+                    val fromAcc = parts.getOrNull(0)?.ifBlank { "Bank" } ?: "Bank"
+                    val toAcc = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: if (fromAcc == "Bank") "Cash" else "Bank"
+                    when (fromAcc) {
+                        "Cash" -> totalCash -= amt
+                        "Credit Card" -> totalCC -= amt
+                        else -> totalBank -= amt
+                    }
+                    when (toAcc) {
+                        "Cash" -> totalCash += amt
+                        "Credit Card" -> totalCC += amt
+                        else -> totalBank += amt
+                    }
+                }
+            }
+        }
+        ExpenseWidgetProvider.updateWidgetBalances(appContext, totalBank + totalCC, totalCash)
+    }
+
+    fun startSyncing() {
+        registerNetworkMonitor()
+        val uid = auth.currentUser?.uid
+        if (uid == null) {
+            _isCloudConnected.value = false
+            return
+        }
+
+        _isNetworkAvailable.value = checkCurrentNetwork()
+        _isCloudConnected.value = _isNetworkAvailable.value
+        Log.i(TAG, "Starting 100% Firestore real-time listeners for user: $uid")
+
+        stopListenersOnly()
+
+        // 0. User Profile Document Listener (/users/{uid})
+        val userDoc = db.collection("users").document(uid)
+        userDocListener = userDoc.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.GET, userDoc.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null && snapshot.exists()) {
+                val cloudName = snapshot.getString("displayName")?.trim()
+                _userDisplayName.value = if (!cloudName.isNullOrBlank()) cloudName else defaultDisplayName()
+
+                val cloudLimit = (snapshot.get("monthlySpendLimit") as? Number)?.toDouble()
+                if (cloudLimit != null && cloudLimit > 0.0) {
+                    _monthlySpendLimit.value = cloudLimit
+                }
+
+                _myUpiId.value = snapshot.getString("my_upi_id")?.trim() ?: ""
+
+                val cloudFamilyCode = snapshot.getString("familyCode")
+                    ?.trim()
+                    ?.uppercase(Locale.getDefault())
+                    ?.replace(Regex("[^A-Z0-9-]"), "")
+                    ?: ""
+                _familyCode.value = cloudFamilyCode
+                if (cloudFamilyCode.isNotBlank()) {
+                    if (activeFamilyListenerCode != cloudFamilyCode) {
+                        startFamilyGroupListener(cloudFamilyCode)
+                    }
+                } else {
+                    stopFamilyGroupListeners()
+                }
+                updatePendingWrites("user_profile", if (snapshot.metadata.hasPendingWrites()) 1 else 0, snapshot.metadata.isFromCache)
+            } else if (snapshot != null && !snapshot.metadata.isFromCache) {
+                // Initialize user document with Google profile details only when confirmed absent on server
+                val initialName = defaultDisplayName()
+                _userDisplayName.value = initialName
+                saveUserProfile(displayName = initialName)
+                updatePendingWrites("user_profile", 0, false)
+            }
+        }
+
+        // 1. Personal Transactions Real-time Listener
+        val txCollection = db.collection("users").document(uid).collection("transactions")
+        txListener = txCollection.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, txCollection.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                val list = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        val docId = doc.getString("id") ?: doc.id
+                        val cloudTs = (doc.get("timestamp") as? Number)?.toLong()
+                            ?: doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
+                            ?: System.currentTimeMillis()
+                        val rawScope = doc.getString("scope") ?: "personal"
+                        val normalizedScope = if (
+                            rawScope.equals("family", ignoreCase = true) ||
+                            rawScope.equals("shared", ignoreCase = true)
+                        ) "family" else "personal"
+                        val remarksVal = doc.getString("remarks")?.takeIf { it.isNotBlank() }
+                            ?: doc.getString("addedBy")?.takeIf { it.isNotBlank() }
+                            ?: ""
+
+                        TransactionEntity(
+                            id = docId,
+                            amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0,
+                            type = doc.getString("type") ?: "Expense",
+                            category = doc.getString("category") ?: "Misc",
+                            note = doc.getString("note") ?: "",
+                            account = doc.getString("account") ?: "Cash",
+                            date = doc.getString("date") ?: "",
+                            scope = normalizedScope,
+                            tags = doc.getString("tags") ?: "",
+                            location = doc.getString("location") ?: "",
+                            remarks = remarksVal,
+                            timestamp = cloudTs
+                        )
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error mapping transaction from Firestore", e)
+                        null
+                    }
+                }
+                synchronized(this@FirestoreSyncManager) {
+                    personalTransactionsCache = list
+                }
+                mergeAndPublishTransactions()
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("transactions", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 2. Budgets Real-time Listener
+        val budgetCol = db.collection("users").document(uid).collection("budgets")
+        budgetListener = budgetCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, budgetCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _budgets.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        BudgetEntity(
+                            id = doc.getString("id") ?: doc.id,
+                            category = doc.getString("category") ?: "",
+                            limit = (doc.get("monthlyLimit") as? Number)?.toDouble() ?: 0.0,
+                            budgetMonth = doc.getString("month") ?: ""
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("budgets", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 3. Subscriptions Real-time Listener
+        val subCol = db.collection("users").document(uid).collection("subscriptions")
+        subListener = subCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, subCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                val labels = mapOf(1 to "Monthly", 3 to "3 Months", 6 to "6 Months", 9 to "9 Months", 12 to "1 Year")
+                _subscriptions.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        val cyc = (doc.get("billingCycleMonths") as? Number)?.toInt() ?: 1
+                        SubscriptionEntity(
+                            id = doc.getString("id") ?: doc.id,
+                            name = doc.getString("name") ?: "",
+                            amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0,
+                            cycleMonths = cyc,
+                            cycleLabel = labels[cyc] ?: "Monthly",
+                            startDate = doc.getString("startDate") ?: "",
+                            endDate = doc.getString("endDate") ?: ""
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("subscriptions", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 4. Loans Real-time Listener
+        val loanCol = db.collection("users").document(uid).collection("loans")
+        loanListener = loanCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, loanCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _loans.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        LoanEntity(
+                            id = doc.getString("id") ?: doc.id,
+                            name = doc.getString("name") ?: "",
+                            type = doc.getString("type") ?: "",
+                            amount = (doc.get("totalAmount") as? Number)?.toDouble() ?: 0.0,
+                            emi = (doc.get("monthlyEmi") as? Number)?.toDouble() ?: 0.0,
+                            tenureMonths = (doc.get("tenureMonths") as? Number)?.toInt() ?: 12,
+                            startDate = doc.getString("startDate") ?: ""
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("loans", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 5. Upcoming Payments Real-time Listener
+        val upcomingCol = db.collection("users").document(uid).collection("upcoming_payments")
+        upcomingListener = upcomingCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, upcomingCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _upcoming.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        UpcomingEntity(
+                            id = doc.getString("id") ?: doc.id,
+                            desc = doc.getString("description") ?: "",
+                            amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0,
+                            dueDate = doc.getString("dueDate") ?: "",
+                            status = doc.getString("status") ?: "Pending"
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("upcoming_payments", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 6. Udhaar (Hisab-Kitab) Real-time Listener
+        val udhaarCol = db.collection("users").document(uid).collection("udhaar_entries")
+        udhaarListener = udhaarCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, udhaarCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _udhaarList.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        val totalAmt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                        val isSettled = doc.getBoolean("isSettled") ?: false
+                        val paidAmt = (doc.get("paidAmount") as? Number)?.toDouble()
+                            ?: if (isSettled) totalAmt else 0.0
+                        val remAmt = (doc.get("remainingAmount") as? Number)?.toDouble()
+                            ?: if (isSettled) 0.0 else (totalAmt - paidAmt).coerceAtLeast(0.0)
+                        @Suppress("UNCHECKED_CAST")
+                        val rawHistory = doc.get("paymentHistory") as? List<Map<String, Any?>> ?: emptyList()
+                        val history = rawHistory.mapNotNull { item ->
+                            val pAmt = (item["amount"] as? Number)?.toDouble() ?: return@mapNotNull null
+                            UdhaarPaymentRecord(
+                                amount = pAmt,
+                                date = item["date"] as? String ?: "",
+                                note = item["note"] as? String ?: ""
+                            )
+                        }
+                        UdhaarEntry(
+                            id = doc.getString("id") ?: doc.id,
+                            personName = doc.getString("personName") ?: "",
+                            phone = doc.getString("phone") ?: "",
+                            amount = totalAmt,
+                            type = doc.getString("type") ?: "GAVE",
+                            note = doc.getString("note") ?: "",
+                            date = doc.getString("date") ?: "",
+                            isSettled = isSettled,
+                            paidAmount = paidAmt,
+                            remainingAmount = remAmt,
+                            paymentHistory = history
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }.sortedByDescending { it.date }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("udhaar_entries", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 7. Savings Goals (Gullak) Real-time Listener
+        val goalsCol = db.collection("users").document(uid).collection("savings_goals")
+        goalsListener = goalsCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, goalsCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _savingsGoals.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        SavingsGoal(
+                            id = doc.getString("id") ?: doc.id,
+                            title = doc.getString("title") ?: "Goal",
+                            emoji = doc.getString("emoji") ?: "🎯",
+                            targetAmount = (doc.get("targetAmount") as? Number)?.toDouble() ?: 50000.0,
+                            savedAmount = (doc.get("savedAmount") as? Number)?.toDouble() ?: 0.0,
+                            deadline = doc.getString("deadline") ?: "",
+                            colorHex = (doc.get("colorHex") as? Number)?.toLong() ?: 0xFF2563EB
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("savings_goals", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 8. Quick Templates Real-time Listener
+        val qtCol = db.collection("users").document(uid).collection("quick_templates")
+        quickTemplatesListener = qtCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, qtCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _quickTemplates.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        QuickTemplate(
+                            id = doc.getString("id") ?: doc.id,
+                            title = doc.getString("title") ?: "Quick Expense",
+                            amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0,
+                            category = doc.getString("category") ?: "📌 Misc / Other",
+                            accountType = doc.getString("accountType") ?: "Cash",
+                            icon = doc.getString("icon") ?: "☕"
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("quick_templates", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 9. Auto-Recurring Entries Real-time Listener
+        val recCol = db.collection("users").document(uid).collection("recurring_entries")
+        recurringListener = recCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, recCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                val list = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        RecurringEntry(
+                            id = doc.getString("id") ?: doc.id,
+                            title = doc.getString("title") ?: "Recurring",
+                            amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0,
+                            type = doc.getString("type") ?: "Expense",
+                            category = doc.getString("category") ?: "🏡 Rent & Maint.",
+                            account = doc.getString("account") ?: "Bank",
+                            dayOfMonth = ((doc.get("dayOfMonth") as? Number)?.toInt() ?: 1).coerceIn(1, 28),
+                            lastPostedMonth = doc.getString("lastPostedMonth") ?: "",
+                            isActive = doc.getBoolean("isActive") ?: true
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }.sortedBy { it.dayOfMonth }
+                _recurringEntries.value = list
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("recurring_entries", pending, snapshot.metadata.isFromCache)
+                checkAndAutoPostDueRecurring(list)
+            }
+        }
+
+        // 10. Vehicle Fuel & Mileage Logs Real-time Listener
+        val fuelCol = db.collection("users").document(uid).collection("fuel_logs")
+        fuelLogsListener = fuelCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, fuelCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _fuelLogs.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        FuelLog(
+                            id = doc.getString("id") ?: doc.id,
+                            vehicleName = doc.getString("vehicleName") ?: "My Vehicle",
+                            odometerKm = (doc.get("odometerKm") as? Number)?.toDouble() ?: 0.0,
+                            fuelQuantity = (doc.get("fuelQuantity") as? Number)?.toDouble() ?: 0.0,
+                            unit = doc.getString("unit") ?: "L",
+                            amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0,
+                            date = doc.getString("date") ?: "",
+                            transactionId = doc.getString("transactionId") ?: "",
+                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis()
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }.sortedByDescending { it.timestamp }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("fuel_logs", pending, snapshot.metadata.isFromCache)
+            }
+        }
+    }
+
+    private fun checkAndAutoPostDueRecurring(entries: List<RecurringEntry>) {
+        val uid = auth.currentUser?.uid ?: return
+        val cal = Calendar.getInstance()
+        val currentYm = String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+        val todayDay = cal.get(Calendar.DAY_OF_MONTH)
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+
+        val dueEntries = entries.filter {
+            it.isActive && it.amount > 0.0 && it.dayOfMonth <= todayDay && it.lastPostedMonth != currentYm
+        }
+        if (dueEntries.isEmpty()) return
+
+        syncScope.launch {
+            for (entry in dueEntries) {
+                val guardKey = "${uid}_${entry.id}_$currentYm"
+                synchronized(autoPostedRecurringKeys) {
+                    if (autoPostedRecurringKeys.contains(guardKey)) return@launch
+                    autoPostedRecurringKeys.add(guardKey)
+                }
+                val tx = TransactionEntity(
+                    id = "rec_${entry.id}_$currentYm",
+                    amount = entry.amount,
+                    type = entry.type,
+                    category = entry.category,
+                    note = "${entry.title} (Auto-Recurring)",
+                    account = entry.account,
+                    date = todayStr,
+                    scope = "personal",
+                    tags = "auto-recurring",
+                    location = "",
+                    remarks = "Auto-posted on day ${entry.dayOfMonth}",
+                    timestamp = System.currentTimeMillis()
+                )
+                uploadTransaction(tx)
+                uploadRecurringEntry(entry.copy(lastPostedMonth = currentYm))
+                NotificationHelper.notifyRecurringPosted(appContext, entry.title, entry.amount, entry.type)
+            }
+        }
+    }
+
+    fun processDueRecurringEntriesNow(): Int {
+        val cal = Calendar.getInstance()
+        val currentYm = String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+        val todayDay = cal.get(Calendar.DAY_OF_MONTH)
+        val due = _recurringEntries.value.filter {
+            it.isActive && it.amount > 0.0 && it.dayOfMonth <= todayDay && it.lastPostedMonth != currentYm
+        }
+        if (due.isNotEmpty()) {
+            checkAndAutoPostDueRecurring(due)
+        }
+        return due.size
+    }
+
+    fun refreshCloudConnection() {
+        val online = checkCurrentNetwork()
+        _isNetworkAvailable.value = online
+        _isCloudConnected.value = online && auth.currentUser != null
+        if (_isCloudConnected.value) {
+            if (txListener == null) {
+                startSyncing()
+            }
+            _isSyncingNow.value = true
+            db.enableNetwork()
+            db.waitForPendingWrites()
+                .addOnCompleteListener { task ->
+                    _isSyncingNow.value = false
+                    if (task.isSuccessful && checkCurrentNetwork()) {
+                        pendingByCollection.clear()
+                        _pendingSyncCount.value = 0
+                        markCloudSyncedNow()
+                    }
+                }
+        } else {
+            _isSyncingNow.value = false
+        }
+    }
+
+    private fun stopListenersOnly() {
+        userDocListener?.remove()
+        userDocListener = null
+        txListener?.remove()
+        txListener = null
+        stopFamilyGroupListeners()
+        budgetListener?.remove()
+        budgetListener = null
+        subListener?.remove()
+        subListener = null
+        loanListener?.remove()
+        loanListener = null
+        upcomingListener?.remove()
+        upcomingListener = null
+        udhaarListener?.remove()
+        udhaarListener = null
+        goalsListener?.remove()
+        goalsListener = null
+        quickTemplatesListener?.remove()
+        quickTemplatesListener = null
+        recurringListener?.remove()
+        recurringListener = null
+        fuelLogsListener?.remove()
+        fuelLogsListener = null
+    }
+
+    fun stopSyncing() {
+        stopListenersOnly()
+        unregisterNetworkMonitor()
+        pendingByCollection.clear()
+        _pendingSyncCount.value = 0
+        _isSyncingNow.value = false
+        synchronized(this) {
+            personalTransactionsCache = emptyList()
+            familyTransactionsCache = emptyList()
+        }
+        _transactions.value = emptyList()
+        _budgets.value = emptyList()
+        _subscriptions.value = emptyList()
+        _loans.value = emptyList()
+        _upcoming.value = emptyList()
+        _udhaarList.value = emptyList()
+        _savingsGoals.value = emptyList()
+        _quickTemplates.value = emptyList()
+        _recurringEntries.value = emptyList()
+        _fuelLogs.value = emptyList()
+        _myUpiId.value = ""
+        _familyMembers.value = emptyList()
+        _isCloudConnected.value = false
+        ExpenseWidgetProvider.clearWidgetDisplayOnSignOut(appContext)
+    }
+
+    // --- User Profile Document CRUD (/users/{uid}) ---
+
+    fun saveUserProfile(
+        displayName: String? = null,
+        familyCode: String? = null,
+        monthlySpendLimit: Double? = null,
+        myUpiId: String? = null
+    ) {
+        val uid = auth.currentUser?.uid ?: return
+        val payload = hashMapOf<String, Any>(
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        auth.currentUser?.email?.let { payload["email"] = it }
+        if (displayName != null) {
+            val cleaned = displayName.trim().take(100)
+            if (cleaned.isNotEmpty()) {
+                payload["displayName"] = cleaned
+                _userDisplayName.value = cleaned
+            }
+        }
+        if (familyCode != null) {
+            val cleanCode = familyCode.trim().uppercase(Locale.getDefault()).replace(Regex("[^A-Z0-9-]"), "")
+            payload["familyCode"] = cleanCode
+            _familyCode.value = cleanCode
+            if (cleanCode.isNotBlank()) {
+                startFamilyGroupListener(cleanCode)
+            } else {
+                stopFamilyGroupListeners()
+            }
+        }
+        if (monthlySpendLimit != null && monthlySpendLimit > 0.0) {
+            payload["monthlySpendLimit"] = monthlySpendLimit
+            _monthlySpendLimit.value = monthlySpendLimit
+        }
+        if (myUpiId != null) {
+            val cleanUpi = myUpiId.trim().take(100)
+            payload["my_upi_id"] = cleanUpi
+            _myUpiId.value = cleanUpi
+        }
+
+        val docRef = db.collection("users").document(uid)
+        docRef.set(payload, SetOptions.merge())
+            .addOnSuccessListener { markCloudSyncedNow() }
+            .addOnFailureListener { e ->
+                handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            }
+    }
+}
+

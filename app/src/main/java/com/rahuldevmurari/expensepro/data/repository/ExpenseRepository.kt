@@ -1,0 +1,306 @@
+package com.rahuldevmurari.expensepro.data.repository
+
+import android.content.Context
+import com.rahuldevmurari.expensepro.data.model.BudgetEntity
+import com.rahuldevmurari.expensepro.data.model.FuelLog
+import com.rahuldevmurari.expensepro.data.model.LoanEntity
+import com.rahuldevmurari.expensepro.data.model.QuickTemplate
+import com.rahuldevmurari.expensepro.data.model.RecurringEntry
+import com.rahuldevmurari.expensepro.data.model.SavingsGoal
+import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
+import com.rahuldevmurari.expensepro.data.model.TransactionEntity
+import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
+import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
+import kotlinx.coroutines.flow.StateFlow
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Single source of truth repository backed 100% by Firebase Firestore.
+ * Only lightweight UI preference (Dark/Light theme) is stored in SharedPreferences.
+ */
+class ExpenseRepository(
+    private val firestoreSyncManager: FirestoreSyncManager,
+    context: Context? = null
+) {
+    val appContext: Context? = context?.applicationContext
+    // Lightweight UI settings only (Dark/Light theme)
+    private val uiPrefs = appContext?.getSharedPreferences("expensepro_ui_prefs", Context.MODE_PRIVATE)
+
+    val allTransactions: StateFlow<List<TransactionEntity>> = firestoreSyncManager.transactions
+    val allBudgets: StateFlow<List<BudgetEntity>> = firestoreSyncManager.budgets
+    val allSubscriptions: StateFlow<List<SubscriptionEntity>> = firestoreSyncManager.subscriptions
+    val allLoans: StateFlow<List<LoanEntity>> = firestoreSyncManager.loans
+    val allUpcoming: StateFlow<List<UpcomingEntity>> = firestoreSyncManager.upcoming
+    val udhaarList: StateFlow<List<UdhaarEntry>> = firestoreSyncManager.udhaarList
+    val savingsGoals: StateFlow<List<SavingsGoal>> = firestoreSyncManager.savingsGoals
+    val quickTemplates: StateFlow<List<QuickTemplate>> = firestoreSyncManager.quickTemplates
+    val recurringEntries: StateFlow<List<RecurringEntry>> = firestoreSyncManager.recurringEntries
+    val fuelLogs: StateFlow<List<FuelLog>> = firestoreSyncManager.fuelLogs
+    val familyMembers: StateFlow<List<String>> = firestoreSyncManager.familyMembers
+
+    val userDisplayName: StateFlow<String> = firestoreSyncManager.userDisplayName
+    val myUpiId: StateFlow<String> = firestoreSyncManager.myUpiId
+    val familyCode: StateFlow<String> = firestoreSyncManager.familyCode
+    val monthlySpendLimit: StateFlow<Double> = firestoreSyncManager.monthlySpendLimit
+
+    val isNetworkAvailable: StateFlow<Boolean> = firestoreSyncManager.isNetworkAvailable
+    val isCloudConnected: StateFlow<Boolean> = firestoreSyncManager.isCloudConnected
+    val pendingSyncCount: StateFlow<Int> = firestoreSyncManager.pendingSyncCount
+    val lastSyncTime: StateFlow<String> = firestoreSyncManager.lastSyncTime
+    val isSyncingNow: StateFlow<Boolean> = firestoreSyncManager.isSyncingNow
+
+    fun startCloudSync() {
+        firestoreSyncManager.startSyncing()
+    }
+
+    fun stopCloudSync() {
+        firestoreSyncManager.stopSyncing()
+    }
+
+    fun triggerManualCloudSync() {
+        firestoreSyncManager.refreshCloudConnection()
+    }
+
+    // --- UI Preference Only (Dark/Light Theme) ---
+
+    fun isDarkTheme(): Boolean {
+        return uiPrefs?.getBoolean("is_dark_theme", true) ?: true
+    }
+
+    fun setDarkTheme(isDark: Boolean) {
+        uiPrefs?.edit()?.putBoolean("is_dark_theme", isDark)?.apply()
+    }
+
+    // --- User Profile & Family (Direct Firestore) ---
+
+    fun setUserName(name: String) {
+        val cleaned = name.trim()
+        if (cleaned.isEmpty()) return
+        firestoreSyncManager.saveUserProfile(displayName = cleaned)
+        val code = familyCode.value
+        if (code.isNotBlank()) {
+            firestoreSyncManager.uploadFamilyMemberToGroup(code, cleaned, "Family Head / Partner")
+        }
+    }
+
+    fun setFamilyCode(code: String) {
+        val clean = code.trim().uppercase(Locale.getDefault()).replace(Regex("[^A-Z0-9-]"), "")
+        firestoreSyncManager.saveUserProfile(familyCode = clean)
+    }
+
+    fun syncFamilyMemberAdded(memberEntry: String) {
+        val code = familyCode.value
+        if (code.isNotBlank()) {
+            firestoreSyncManager.uploadFamilyMemberToGroup(code, memberEntry)
+        }
+    }
+
+    fun syncFamilyMemberRemoved(memberEntry: String) {
+        val code = familyCode.value
+        if (code.isNotBlank()) {
+            firestoreSyncManager.removeFamilyMemberFromGroup(code, memberEntry)
+        }
+    }
+
+    fun setMonthlySpendLimit(limit: Double) {
+        if (limit > 0.0) {
+            firestoreSyncManager.saveUserProfile(monthlySpendLimit = limit)
+        }
+    }
+
+    fun setMyUpiId(upiId: String) {
+        firestoreSyncManager.saveUserProfile(myUpiId = upiId.trim())
+    }
+
+    // --- Direct Firestore CRUD ---
+
+    fun insertTransaction(transaction: TransactionEntity) {
+        firestoreSyncManager.uploadTransaction(transaction)
+    }
+
+    fun updateTransaction(transaction: TransactionEntity) {
+        firestoreSyncManager.uploadTransaction(transaction)
+    }
+
+    fun deleteTransaction(id: String) {
+        firestoreSyncManager.deleteTransactionFromCloud(id)
+    }
+
+    fun insertBudget(budget: BudgetEntity) {
+        firestoreSyncManager.uploadBudget(budget)
+    }
+
+    fun deleteBudget(id: String) {
+        firestoreSyncManager.deleteBudgetFromCloud(id)
+    }
+
+    fun insertSubscription(subscription: SubscriptionEntity) {
+        firestoreSyncManager.uploadSubscription(subscription)
+    }
+
+    fun deleteSubscription(id: String) {
+        firestoreSyncManager.deleteSubscriptionFromCloud(id)
+    }
+
+    fun insertLoan(loan: LoanEntity) {
+        firestoreSyncManager.uploadLoan(loan)
+    }
+
+    fun deleteLoan(id: String) {
+        firestoreSyncManager.deleteLoanFromCloud(id)
+    }
+
+    fun insertUpcoming(upcoming: UpcomingEntity) {
+        firestoreSyncManager.uploadUpcoming(upcoming)
+    }
+
+    fun deleteUpcoming(id: String) {
+        firestoreSyncManager.deleteUpcomingFromCloud(id)
+    }
+
+    fun saveUdhaarEntry(entry: UdhaarEntry) {
+        firestoreSyncManager.uploadUdhaarEntry(entry)
+    }
+
+    fun deleteUdhaarEntry(id: String) {
+        firestoreSyncManager.deleteUdhaarFromCloud(id)
+    }
+
+    fun saveSavingsGoal(goal: SavingsGoal) {
+        firestoreSyncManager.uploadSavingsGoal(goal)
+    }
+
+    fun deleteSavingsGoal(id: String) {
+        firestoreSyncManager.deleteSavingsGoalFromCloud(id)
+    }
+
+    fun saveQuickTemplate(template: QuickTemplate) {
+        firestoreSyncManager.uploadQuickTemplate(template)
+    }
+
+    fun deleteQuickTemplate(id: String) {
+        firestoreSyncManager.deleteQuickTemplateFromCloud(id)
+    }
+
+    fun saveRecurringEntry(entry: RecurringEntry) {
+        firestoreSyncManager.uploadRecurringEntry(entry)
+    }
+
+    fun deleteRecurringEntry(id: String) {
+        firestoreSyncManager.deleteRecurringEntryFromCloud(id)
+    }
+
+    fun processDueRecurringNow(): Int {
+        return firestoreSyncManager.processDueRecurringEntriesNow()
+    }
+
+    fun saveFuelLog(log: FuelLog) {
+        firestoreSyncManager.uploadFuelLog(log)
+    }
+
+    fun deleteFuelLog(id: String) {
+        firestoreSyncManager.deleteFuelLogFromCloud(id)
+    }
+
+    suspend fun clearAllDataToZero() {
+        firestoreSyncManager.clearAllUserData()
+    }
+
+    suspend fun restoreBackupBundle(
+        bundle: com.rahuldevmurari.expensepro.util.BackupDataBundle,
+        replaceExisting: Boolean
+    ) {
+        if (replaceExisting) {
+            firestoreSyncManager.clearAllUserData()
+        }
+        bundle.transactions.forEach { firestoreSyncManager.uploadTransaction(it) }
+        bundle.udhaarEntries.forEach { firestoreSyncManager.uploadUdhaarEntry(it) }
+        bundle.quickTemplates.forEach { firestoreSyncManager.uploadQuickTemplate(it) }
+        bundle.savingsGoals.forEach { firestoreSyncManager.uploadSavingsGoal(it) }
+        bundle.fuelLogs.forEach { firestoreSyncManager.uploadFuelLog(it) }
+        bundle.budgets.forEach { firestoreSyncManager.uploadBudget(it) }
+        bundle.subscriptions.forEach { firestoreSyncManager.uploadSubscription(it) }
+        bundle.loans.forEach { firestoreSyncManager.uploadLoan(it) }
+        bundle.upcomingPayments.forEach { firestoreSyncManager.uploadUpcoming(it) }
+        bundle.recurringEntries.forEach { firestoreSyncManager.uploadRecurringEntry(it) }
+    }
+
+    suspend fun reloadSampleData() {
+        firestoreSyncManager.clearAllUserData()
+
+        val cal = Calendar.getInstance()
+        val curYear = cal.get(Calendar.YEAR)
+        val curMonth = cal.get(Calendar.MONTH)
+        val monthStr = String.format(Locale.US, "%04d-%02d", curYear, curMonth + 1)
+
+        val prevCal = Calendar.getInstance().apply {
+            time = cal.time
+            add(Calendar.MONTH, -1)
+        }
+        val prevMonthStr = String.format(Locale.US, "%04d-%02d", prevCal.get(Calendar.YEAR), prevCal.get(Calendar.MONTH) + 1)
+
+        fun dateForDay(monthPrefix: String, day: Int): String {
+            return String.format(Locale.US, "%s-%02d", monthPrefix, day)
+        }
+
+        val sampleTxs = listOf(
+            TransactionEntity("seed_1", 65000.0, "Income", "💰 Salary Credit", "Monthly Tech Company Salary", "Bank", dateForDay(monthStr, 1)),
+            TransactionEntity("seed_2", 18000.0, "Expense", "🏡 Rent & Maint.", "Apartment Rent Payment", "Bank", dateForDay(monthStr, 1)),
+            TransactionEntity("seed_3", 3450.0, "Expense", "🛒 Groceries", "DMart Supermarket Essentials", "Bank", dateForDay(monthStr, 2)),
+            TransactionEntity("seed_4", 680.0, "Expense", "🍔 Dining & Fast Food", "Zomato Burger & Fries", "Credit Card", dateForDay(monthStr, 3)),
+            TransactionEntity("seed_5", 3000.0, "Transfer", "💸 Cash Withdrawal", "ATM Cash Withdrawal", "Bank -> Cash", dateForDay(monthStr, 3)),
+            TransactionEntity("seed_6", 2100.0, "Expense", "⛽ Petrol / Fuel", "BPCL Petrol Pump Refill", "Cash", dateForDay(monthStr, 5)),
+            TransactionEntity("seed_7", 450.0, "Expense", "🥦 Vegetables", "Local Vegetable Market", "Cash", dateForDay(monthStr, 5)),
+            TransactionEntity("seed_8", 15000.0, "Income", "💸 Business Profit", "Freelance UI Project Payout", "Bank", dateForDay(monthStr, 7)),
+            TransactionEntity("seed_9", 899.0, "Expense", "🍿 Entertainment", "PVR Cinema Tickets", "Credit Card", dateForDay(monthStr, 7)),
+            TransactionEntity("seed_10", 2450.0, "Expense", "💡 Utility Bills", "Electricity & Jio Fiber Bill", "Bank", dateForDay(monthStr, 8)),
+            TransactionEntity("seed_11", 2899.0, "Expense", "🛍️ Clothes & Personal", "Myntra Festive Sale", "Credit Card", dateForDay(monthStr, 10)),
+            TransactionEntity("seed_12", 1250.0, "Expense", "🍔 Dining & Fast Food", "Swiggy Dinner Order", "Credit Card", dateForDay(monthStr, 10)),
+            TransactionEntity("seed_13", 1500.0, "Expense", "🛠️ Vehicle Care", "Bike Servicing & Oil Change", "Cash", dateForDay(monthStr, 12)),
+            TransactionEntity("seed_14", 620.0, "Expense", "💊 Medicine", "Apollo Pharmacy Medicines", "Cash", dateForDay(monthStr, 12)),
+            TransactionEntity("seed_15", 5000.0, "Income", "💵 Cash Added", "Bonus Cash Received", "Cash", dateForDay(monthStr, 14)),
+            TransactionEntity("seed_16", 1400.0, "Expense", "⛽ Petrol / Fuel", "HP Petrol Station", "Bank", dateForDay(monthStr, 14)),
+            TransactionEntity("seed_17", 4120.0, "Expense", "🛒 Groceries", "Reliance Fresh Weekly Stock", "Bank", dateForDay(monthStr, 15)),
+            TransactionEntity("seed_18", 5000.0, "Expense", "🗓️ All EMI", "Credit Card Gadget EMI", "Bank", dateForDay(monthStr, 15)),
+            TransactionEntity("prev_1", 65000.0, "Income", "💰 Salary Credit", "Tech Company Monthly Salary", "Bank", dateForDay(prevMonthStr, 1)),
+            TransactionEntity("prev_2", 18000.0, "Expense", "🏡 Rent & Maint.", "House Rent", "Bank", dateForDay(prevMonthStr, 1)),
+            TransactionEntity("prev_3", 5200.0, "Expense", "🛒 Groceries", "DMart Supermarket Shopping", "Bank", dateForDay(prevMonthStr, 5)),
+            TransactionEntity("prev_4", 2300.0, "Expense", "⛽ Petrol / Fuel", "Shell Fuel Station", "Bank", dateForDay(prevMonthStr, 10)),
+            TransactionEntity("prev_5", 3400.0, "Expense", "🍔 Dining & Fast Food", "Weekend Restaurant Dining", "Credit Card", dateForDay(prevMonthStr, 15)),
+            TransactionEntity("prev_6", 12000.0, "Income", "💸 Business Profit", "Consulting Project Payout", "Bank", dateForDay(prevMonthStr, 20))
+        )
+        sampleTxs.forEach { firestoreSyncManager.uploadTransaction(it) }
+
+        listOf(monthStr, prevMonthStr).forEach { mStr ->
+            firestoreSyncManager.uploadBudget(BudgetEntity("bg_groc_$mStr", "🛒 Groceries", 12000.0, mStr))
+            firestoreSyncManager.uploadBudget(BudgetEntity("bg_din_$mStr", "🍔 Dining & Fast Food", 6000.0, mStr))
+            firestoreSyncManager.uploadBudget(BudgetEntity("bg_fuel_$mStr", "⛽ Petrol / Fuel", 5000.0, mStr))
+            firestoreSyncManager.uploadBudget(BudgetEntity("bg_util_$mStr", "💡 Utility Bills", 4000.0, mStr))
+            firestoreSyncManager.uploadBudget(BudgetEntity("bg_ent_$mStr", "🍿 Entertainment", 3000.0, mStr))
+        }
+
+        firestoreSyncManager.uploadSubscription(SubscriptionEntity("sub_1", "Netflix Premium", 649.0, 1, "Monthly", dateForDay(monthStr, 1), dateForDay(monthStr, 28)))
+        firestoreSyncManager.uploadSubscription(SubscriptionEntity("sub_2", "Spotify Premium", 119.0, 1, "Monthly", dateForDay(monthStr, 5), dateForDay(monthStr, 25)))
+        firestoreSyncManager.uploadSubscription(SubscriptionEntity("sub_3", "ChatGPT Plus", 1999.0, 1, "Monthly", dateForDay(monthStr, 10), dateForDay(monthStr, 30)))
+        firestoreSyncManager.uploadSubscription(SubscriptionEntity("sub_4", "Amazon Prime", 1499.0, 12, "1 Year", dateForDay(prevMonthStr, 1), dateForDay(monthStr, 25)))
+
+        firestoreSyncManager.uploadLoan(LoanEntity("ln_1", "HDFC Car Loan", "Car/Bike Loan", 350000.0, 11500.0, 36, dateForDay(prevMonthStr, 10)))
+        firestoreSyncManager.uploadLoan(LoanEntity("ln_2", "Credit Card iPhone EMI", "Credit Card EMI", 45000.0, 5000.0, 9, dateForDay(monthStr, 5)))
+
+        firestoreSyncManager.uploadUpcoming(UpcomingEntity("up_1", "Freelance Consulting Payout", 22000.0, dateForDay(monthStr, 20), "Pending"))
+        firestoreSyncManager.uploadUpcoming(UpcomingEntity("up_2", "Society Maintenance Bill", 2500.0, dateForDay(monthStr, 25), "Expected"))
+        firestoreSyncManager.uploadUpcoming(UpcomingEntity("up_3", "Annual Insurance Premium", 7500.0, dateForDay(monthStr, 28), "In Progress"))
+
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+        firestoreSyncManager.uploadUdhaarEntry(UdhaarEntry("ud_1", "Rahul Sharma", "9876543210", 1500.0, "GAVE", "Dinner & Fuel Split", today, false))
+        firestoreSyncManager.uploadUdhaarEntry(UdhaarEntry("ud_2", "Amit Patel", "9123456780", 3200.0, "GAVE", "Shop Udhaar Pending", today, false))
+        firestoreSyncManager.uploadUdhaarEntry(UdhaarEntry("ud_3", "Vikas Bhai", "9988776655", 800.0, "GOT", "Movie Tickets", today, false))
+
+        firestoreSyncManager.uploadSavingsGoal(SavingsGoal("gl_1", "New iPhone", "📱", 75000.0, 28000.0, "Dec 2026", 0xFF2563EB))
+        firestoreSyncManager.uploadSavingsGoal(SavingsGoal("gl_2", "Emergency Fund", "🛡️", 100000.0, 45000.0, "Mar 2027", 0xFF10B981))
+        firestoreSyncManager.uploadSavingsGoal(SavingsGoal("gl_3", "Diwali Family Trip", "✈️", 50000.0, 18500.0, "Nov 2026", 0xFFF59E0B))
+    }
+}

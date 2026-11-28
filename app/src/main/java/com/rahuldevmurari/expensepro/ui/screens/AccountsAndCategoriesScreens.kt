@@ -1,0 +1,299 @@
+package com.rahuldevmurari.expensepro.ui.screens
+
+import android.app.Activity
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import android.widget.Toast
+import androidx.fragment.app.FragmentActivity
+import com.rahuldevmurari.expensepro.security.BiometricAuthManager
+import com.rahuldevmurari.expensepro.security.BiometricStatus
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import com.rahuldevmurari.expensepro.BuildConfig
+import com.rahuldevmurari.expensepro.auth.AuthManager
+import com.rahuldevmurari.expensepro.ui.components.CHART_COLORS
+import com.rahuldevmurari.expensepro.ui.components.formatInr
+import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+
+@Composable
+fun SubScreenHeader(
+    title: String,
+    subtitle: String,
+    onBack: () -> Unit,
+    actionButton: @Composable (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Icon(Icons.Default.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.onSurface)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        if (actionButton != null) {
+            Box(modifier = Modifier.wrapContentWidth()) {
+                actionButton()
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------
+// 1. Accounts & Wallets Screen
+// --------------------------------------------------------------------------
+@Composable
+fun AccountsScreen(viewModel: ExpenseViewModel) {
+    val metrics by viewModel.metrics.collectAsState()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item {
+            SubScreenHeader(
+                title = "Accounts & Wallets",
+                subtitle = "Overall all-time balances",
+                onBack = { viewModel.navigateTo("home") }
+            )
+        }
+
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                AccountBalanceCard(
+                    title = "Cash in Hand",
+                    subtitle = "Physical Wallet",
+                    amount = metrics.balanceCash,
+                    icon = Icons.Default.AccountBalanceWallet,
+                    iconColor = Color(0xFF10B981)
+                )
+                AccountBalanceCard(
+                    title = "Bank Account",
+                    subtitle = "Savings & Current Accounts",
+                    amount = metrics.balanceAccount,
+                    icon = Icons.Default.AccountBalance,
+                    iconColor = Color(0xFF2563EB)
+                )
+                AccountBalanceCard(
+                    title = "Credit Card",
+                    subtitle = "Dues & Credit Spends",
+                    amount = metrics.balanceCreditCard,
+                    icon = Icons.Default.CreditCard,
+                    iconColor = Color(0xFFA855F7)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AccountBalanceCard(
+    title: String,
+    subtitle: String,
+    amount: Double,
+    icon: ImageVector,
+    iconColor: Color
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(iconColor.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(imageVector = icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(22.dp))
+                }
+                Column {
+                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                }
+            }
+
+            Text(
+                text = formatInr(amount),
+                color = if (amount >= 0) iconColor else Color(0xFFEF4444),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+// --------------------------------------------------------------------------
+// 2. Categories Breakdown Screen
+// --------------------------------------------------------------------------
+@Composable
+fun CategoriesScreen(viewModel: ExpenseViewModel) {
+    val metrics by viewModel.metrics.collectAsState()
+    val totalSpent = metrics.moneyOutAccount + metrics.moneyOutCash
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = 80.dp)
+    ) {
+        item {
+            SubScreenHeader(
+                title = "Category Breakdown",
+                subtitle = "Expenses for selected cycle",
+                onBack = { viewModel.navigateTo("home") }
+            )
+        }
+
+        item {
+            val filterCalendar by viewModel.filterCalendar.collectAsState()
+            val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+            val monthText = monthFormat.format(filterCalendar.time)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = { viewModel.changeMonth(-1) }) {
+                    Icon(Icons.Default.ChevronLeft, contentDescription = "Prev", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                Text(monthText, color = Color(0xFF2563EB), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                IconButton(onClick = { viewModel.changeMonth(1) }) {
+                    Icon(Icons.Default.ChevronRight, contentDescription = "Next", tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+
+        if (metrics.categoryTotals.isEmpty()) {
+            item {
+                Box(modifier = Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+                    Text("No expenses recorded for this month.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                }
+            }
+        } else {
+            items(metrics.categoryTotals.entries.sortedByDescending { it.value }.toList()) { (cat, amt) ->
+                val percent = if (totalSpent > 0) (amt / totalSpent) * 100 else 0.0
+                val progressFraction = if (totalSpent > 0) (amt / totalSpent).toFloat().coerceIn(0f, 1f) else 0f
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(cat, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(formatInr(amt), color = Color(0xFFEF4444), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { progressFraction },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            color = Color(0xFF2563EB),
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "${String.format(Locale.US, "%.1f", percent)}% of monthly spends",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            modifier = Modifier.align(Alignment.End)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// --------------------------------------------------------------------------

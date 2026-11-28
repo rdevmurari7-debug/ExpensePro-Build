@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer Hexagonal Wealth Shield -->
+    <path
+        android:pathData="M54,22L81,37.5V68.5L54,84L27,68.5V37.5L54,22Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="27"
+                android:startY="22"
+                android:endX="81"
+                android:endY="84"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#10B981" />
+                <item android:offset="0.5" android:color="#059669" />
+                <item android:offset="1.0" android:color="#2563EB" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Inner Dark Vault Core -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M54,26.5L77,39.8V66.2L54,79.5L31,66.2V39.8L54,26.5Z" />
+
+    <!-- Rising Profit Bars in Background -->
+    <path
+        android:fillColor="#3310B981"
+        android:pathData="M37,58h5v10h-5z" />
+    <path
+        android:fillColor="#4D10B981"
+        android:pathData="M45,52h5v16h-5z" />
+    <path
+        android:fillColor="#663B82F6"
+        android:pathData="M61,46h5v22h-5z" />
+
+    <!-- Bold Stylized Indian Rupee (₹) Emblem in Gold & White -->
+    <path
+        android:pathData="M40,37H66L64,41.5H56.5C58.2,42.8 59.3,44.7 59.7,47H65L63,51.5H59.5C58.6,56.2 54.6,59.5 49.2,59.8L61.5,72H54.8L43.2,60V56H49C51.8,56 54.1,54.2 54.7,51.5H39L41,47H54.5C53.8,44.6 51.6,41.5 48,41.5H40V37Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="40"
+                android:startY="37"
+                android:endX="66"
+                android:endY="72"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="0.6" android:color="#FDE68A" />
+                <item android:offset="1.0" android:color="#F59E0B" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Dynamic Upward Growth Arrow -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M63,34L73,34L73,44L69.5,44L69.5,39.9L59.5,49.9L57,47.4L67,37.4L63,37.4Z" />
+</vector>

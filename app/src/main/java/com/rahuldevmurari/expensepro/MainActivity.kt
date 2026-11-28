@@ -1,0 +1,513 @@
+package com.rahuldevmurari.expensepro
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.rahuldevmurari.expensepro.auth.AuthManager
+import com.rahuldevmurari.expensepro.data.repository.ExpenseRepository
+import com.rahuldevmurari.expensepro.data.repository.FirestoreSyncManager
+import com.rahuldevmurari.expensepro.security.BiometricAuthManager
+import com.rahuldevmurari.expensepro.ui.components.*
+import com.rahuldevmurari.expensepro.ui.screens.*
+import com.rahuldevmurari.expensepro.ui.theme.MyApplicationTheme
+import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModelFactory
+import com.rahuldevmurari.expensepro.util.ApkInstallerUtil
+import com.rahuldevmurari.expensepro.util.AppLanguageManager
+import com.rahuldevmurari.expensepro.util.ExpenseWorkScheduler
+import com.rahuldevmurari.expensepro.util.NotificationHelper
+import com.rahuldevmurari.expensepro.widget.ExpenseWidgetProvider
+import com.google.firebase.auth.FirebaseAuth
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+class MainActivity : FragmentActivity() {
+    private val openAddTxTrigger = mutableStateOf(false)
+    private val pendingRouteFromIntent = mutableStateOf<String?>(null)
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguageManager.wrapContext(newBase))
+    }
+
+    private fun processLaunchIntent(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(ExpenseWidgetProvider.EXTRA_OPEN_ADD_TX, false)) {
+            openAddTxTrigger.value = true
+            intent.removeExtra(ExpenseWidgetProvider.EXTRA_OPEN_ADD_TX)
+        }
+        val targetRoute = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_SCREEN)
+        if (!targetRoute.isNullOrBlank()) {
+            pendingRouteFromIntent.value = targetRoute
+            intent.removeExtra(NotificationHelper.EXTRA_OPEN_SCREEN)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        processLaunchIntent(intent)
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        processLaunchIntent(intent)
+        NotificationHelper.ensureChannels(applicationContext)
+        ApkInstallerUtil.recordInstalledVersionAndClearUpdateAlerts(applicationContext)
+        ExpenseWorkScheduler.scheduleAll(applicationContext)
+        setContent {
+            val context = LocalContext.current
+            var currentUser by remember { mutableStateOf(AuthManager.currentUser) }
+
+            val isBiometricLockConfigured = remember { BiometricAuthManager.isBiometricLockEnabled(context) }
+            var isAppUnlocked by rememberSaveable { mutableStateOf(!isBiometricLockConfigured) }
+
+            DisposableEffect(Unit) {
+                val listener = FirebaseAuth.AuthStateListener { auth ->
+                    currentUser = auth.currentUser
+                }
+                AuthManager.auth.addAuthStateListener(listener)
+                onDispose {
+                    AuthManager.auth.removeAuthStateListener(listener)
+                }
+            }
+
+            // Silent Auto-Sign-In on App Startup
+            LaunchedEffect(Unit) {
+                val credentialManager = CredentialManager.create(context)
+                AuthManager.attemptAutoSignIn(
+                    context = context,
+                    credentialManager = credentialManager,
+                    onAuthSuccess = {
+                        currentUser = AuthManager.currentUser
+                    },
+                    onUnauthenticated = {},
+                    scope = this
+                )
+            }
+
+            val signedInUser = currentUser
+
+            if (!isAppUnlocked) {
+                MyApplicationTheme(darkTheme = true) {
+                    BiometricLockScreen(
+                        onUnlockSuccess = {
+                            isAppUnlocked = true
+                        }
+                    )
+                }
+            } else if (signedInUser == null) {
+                MyApplicationTheme(darkTheme = true) {
+                    AuthScreen(
+                        onAuthSuccess = {
+                            currentUser = AuthManager.currentUser
+                        }
+                    )
+                }
+            } else {
+                key(signedInUser.uid) {
+                    val firestoreSyncManager = remember(signedInUser.uid) {
+                        FirestoreSyncManager(context)
+                    }
+                    DisposableEffect(signedInUser.uid) {
+                        firestoreSyncManager.startSyncing()
+                        onDispose {
+                            firestoreSyncManager.stopSyncing()
+                        }
+                    }
+                    val repository = remember(signedInUser.uid) {
+                        ExpenseRepository(firestoreSyncManager, context)
+                    }
+                    val viewModel: ExpenseViewModel = viewModel(
+                        key = signedInUser.uid,
+                        factory = ExpenseViewModelFactory(repository)
+                    )
+                    val isDarkTheme by viewModel.isDarkTheme.collectAsState()
+
+                    MyApplicationTheme(darkTheme = isDarkTheme) {
+                        ExpenseProMainApp(
+                            viewModel = viewModel,
+                            openAddTxTrigger = openAddTxTrigger.value,
+                            onConsumedAddTxTrigger = { openAddTxTrigger.value = false },
+                            pendingIntentRoute = pendingRouteFromIntent.value,
+                            onConsumedIntentRoute = { pendingRouteFromIntent.value = null }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+data class NavItem(
+    val id: String,
+    val title: String,
+    val icon: ImageVector
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ExpenseProMainApp(
+    viewModel: ExpenseViewModel,
+    openAddTxTrigger: Boolean = false,
+    onConsumedAddTxTrigger: () -> Unit = {},
+    pendingIntentRoute: String? = null,
+    onConsumedIntentRoute: () -> Unit = {}
+) {
+    val context = LocalContext.current
+    val isDarkTheme by viewModel.isDarkTheme.collectAsState()
+    val currentScreen by viewModel.currentScreen.collectAsState()
+    val isTxSheetOpen by viewModel.isTxSheetOpen.collectAsState()
+    val editingTx by viewModel.editingTransaction.collectAsState()
+    val isBudgetDialogOpen by viewModel.isBudgetDialogOpen.collectAsState()
+    val isSubDialogOpen by viewModel.isSubDialogOpen.collectAsState()
+    val isLoanDialogOpen by viewModel.isLoanDialogOpen.collectAsState()
+    val isUpcomingDialogOpen by viewModel.isUpcomingDialogOpen.collectAsState()
+    val isExportDialogOpen by viewModel.isExportDialogOpen.collectAsState()
+    val isPdfDialogOpen by viewModel.isPdfDialogOpen.collectAsState()
+    val isInstallApkDialogOpen by viewModel.isInstallApkDialogOpen.collectAsState()
+    val allTransactions by viewModel.transactions.collectAsState()
+    val selectedDayForTx by viewModel.selectedDayForTx.collectAsState()
+    val filterCalendar by viewModel.filterCalendar.collectAsState()
+    val metrics by viewModel.metrics.collectAsState()
+    val userName by viewModel.userName.collectAsState()
+    val financeStartDate by viewModel.financeStartDate.collectAsState()
+    val financeEndDate by viewModel.financeEndDate.collectAsState()
+    val latestReleaseInfo by viewModel.latestReleaseInfo.collectAsState()
+    val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
+
+    val monthFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.getDefault()) }
+    val monthYearLabel = monthFormat.format(filterCalendar.time)
+
+    // Silent once-per-session GitHub Releases update check on app launch
+    LaunchedEffect(Unit) {
+        viewModel.checkForAppUpdate(isManual = false)
+    }
+
+    // Request POST_NOTIFICATIONS ONLY on Android 13+ (API 33+); Android 6.0-12 needs no runtime prompt
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Gracefully respected regardless of user choice */ }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    LaunchedEffect(openAddTxTrigger) {
+        if (openAddTxTrigger) {
+            viewModel.openAddTransactionSheet()
+            onConsumedAddTxTrigger()
+        }
+    }
+
+    LaunchedEffect(pendingIntentRoute) {
+        if (!pendingIntentRoute.isNullOrBlank()) {
+            viewModel.navigateTo(pendingIntentRoute)
+            onConsumedIntentRoute()
+        }
+    }
+
+    // Back button handling: return to home screen if on a sub-screen
+    BackHandler(enabled = currentScreen != "home") {
+        viewModel.navigateTo("home")
+    }
+
+    val bottomNavItems = listOf(
+        NavItem("home", stringResource(R.string.nav_home), Icons.Default.Home),
+        NavItem("finance", stringResource(R.string.nav_finance), Icons.Default.PieChart),
+        NavItem("accounts", stringResource(R.string.nav_accounts), Icons.Default.AccountBalanceWallet),
+        NavItem("goals", stringResource(R.string.nav_gullak), Icons.Default.Savings),
+        NavItem("more", stringResource(R.string.nav_more), Icons.Default.Layers)
+    )
+
+    val isMainTab = bottomNavItems.any { it.id == currentScreen }
+
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = {
+            if (isMainTab) {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(if (isDarkTheme) 16.dp else 8.dp)
+                ) {
+                    bottomNavItems.forEach { item ->
+                        val selected = currentScreen == item.id
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { viewModel.navigateTo(item.id) },
+                            icon = {
+                                Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = item.title,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = item.title,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color(0xFF2563EB),
+                                selectedTextColor = Color(0xFF2563EB),
+                                unselectedIconColor = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF64748B),
+                                unselectedTextColor = if (isDarkTheme) Color(0xFF9CA3AF) else Color(0xFF64748B),
+                                indicatorColor = Color(0xFF2563EB).copy(alpha = if (isDarkTheme) 0.25f else 0.12f)
+                            )
+                        )
+                    }
+                }
+            }
+        },
+        floatingActionButton = {
+            if (currentScreen == "home") {
+                FloatingActionButton(
+                    onClick = { viewModel.openAddTransactionSheet() },
+                    containerColor = Color(0xFF2563EB),
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .size(56.dp)
+                        .shadow(12.dp, RoundedCornerShape(18.dp), ambientColor = Color(0xFF2563EB), spotColor = Color(0xFF2563EB))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.action_add_transaction),
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            Crossfade(
+                targetState = currentScreen,
+                animationSpec = tween(durationMillis = 140),
+                label = "ScreenTransition"
+            ) { screen ->
+                when (screen) {
+                    "home" -> HomeScreen(viewModel = viewModel)
+                    "finance" -> FinanceScreen(viewModel = viewModel)
+                    "accounts" -> AccountsScreen(viewModel = viewModel)
+                    "categories" -> CategoriesScreen(viewModel = viewModel)
+                    "budgets" -> BudgetsScreen(viewModel = viewModel)
+                    "merchants" -> MerchantsScreen(viewModel = viewModel)
+                    "subscriptions" -> SubscriptionsScreen(viewModel = viewModel)
+                    "loans" -> LoansScreen(viewModel = viewModel)
+                    "upcoming" -> UpcomingScreen(viewModel = viewModel)
+                    "partner" -> PartnerScreen(viewModel = viewModel)
+                    "notifications" -> NotificationsScreen(viewModel = viewModel)
+                    "help" -> HelpScreen(viewModel = viewModel)
+                    "udhaar" -> UdhaarScreen(viewModel = viewModel)
+                    "goals" -> GoalsScreen(viewModel = viewModel)
+                    "smart_folder" -> SmartFolderScreen(viewModel = viewModel)
+                    "calculator" -> CalculatorScreen(viewModel = viewModel)
+                    "recurring" -> RecurringEntriesScreen(viewModel = viewModel)
+                    "fuel_mileage" -> FuelMileageScreen(viewModel = viewModel)
+                    "notif_settings" -> NotificationSettingsScreen(viewModel = viewModel)
+                    "more" -> MoreScreen(viewModel = viewModel)
+                    else -> HomeScreen(viewModel = viewModel)
+                }
+            }
+
+            // 1. Transaction Sheet
+            if (isTxSheetOpen) {
+                val prefilledDate by viewModel.prefilledDateForTx.collectAsState()
+                val prefilledScope by viewModel.prefilledScopeForTx.collectAsState()
+                AddTransactionBottomSheet(
+                    editingTx = editingTx,
+                    prefilledDate = prefilledDate,
+                    prefilledScope = prefilledScope,
+                    onDismiss = { viewModel.closeTransactionSheet() },
+                    onSave = { id, amt, type, cat, note, acc, date, scope, tags, loc, rem, fuelVeh, fuelOdo, fuelQty, fuelUnit ->
+                        viewModel.saveTransaction(
+                            id = id,
+                            amount = amt,
+                            type = type,
+                            category = cat,
+                            note = note,
+                            account = acc,
+                            date = date,
+                            scope = scope,
+                            tags = tags,
+                            location = loc,
+                            remarks = rem,
+                            fuelVehicleName = fuelVeh,
+                            fuelOdometerKm = fuelOdo,
+                            fuelQuantity = fuelQty,
+                            fuelUnit = fuelUnit
+                        )
+                    }
+                )
+            }
+
+            // 2. Budget Dialog
+            if (isBudgetDialogOpen) {
+                BudgetDialog(
+                    monthLabel = monthYearLabel,
+                    onDismiss = { viewModel.openBudgetDialog(false) },
+                    onSave = { cat, limit -> viewModel.saveBudget(cat, limit) }
+                )
+            }
+
+            // 3. Subscription Dialog
+            if (isSubDialogOpen) {
+                SubscriptionDialog(
+                    onDismiss = { viewModel.openSubDialog(false) },
+                    onSave = { name, amt, cy, start, end ->
+                        viewModel.saveSubscription(name, amt, cy, start, end)
+                    }
+                )
+            }
+
+            // 4. Loan Dialog
+            if (isLoanDialogOpen) {
+                LoanDialog(
+                    onDismiss = { viewModel.openLoanDialog(false) },
+                    onSave = { name, type, amt, emi, tenure, start ->
+                        viewModel.saveLoan(name, type, amt, emi, tenure, start)
+                    }
+                )
+            }
+
+            // 5. Upcoming Dialog
+            if (isUpcomingDialogOpen) {
+                UpcomingDialog(
+                    onDismiss = { viewModel.openUpcomingDialog(false) },
+                    onSave = { desc, amt, due, status ->
+                        viewModel.saveUpcoming(desc, amt, due, status)
+                    }
+                )
+            }
+
+            // 6. Day Transactions Dialog
+            if (selectedDayForTx != null) {
+                val dayNum = selectedDayForTx!!
+                val targetMonth = filterCalendar.get(java.util.Calendar.MONTH) + 1
+                val targetYear = filterCalendar.get(java.util.Calendar.YEAR)
+                val formattedDateStr = String.format(Locale.US, "%04d-%02d-%02d", targetYear, targetMonth, dayNum)
+
+                val dayTxs = metrics.monthTransactions.filter { tx ->
+                    val parts = tx.date.split("-")
+                    parts.size == 3 && parts[2].toIntOrNull() == dayNum
+                }
+                DayTransactionsDialog(
+                    dayNumber = dayNum,
+                    monthYearLabel = monthYearLabel,
+                    formattedDateStr = formattedDateStr,
+                    transactions = dayTxs,
+                    onDismiss = { viewModel.setSelectedDayForTx(null) },
+                    onAddTransaction = { dateStr ->
+                        viewModel.openAddTransactionSheet(prefilledDate = dateStr)
+                    }
+                )
+            }
+
+            // Active Custom Date Range (for Finance PDF & Excel Export)
+            val customRangeLabel = remember(financeStartDate, financeEndDate) {
+                if (!financeStartDate.isNullOrBlank() && !financeEndDate.isNullOrBlank()) {
+                    "$financeStartDate to $financeEndDate"
+                } else null
+            }
+            val customRangeTransactions = remember(allTransactions, financeStartDate, financeEndDate) {
+                if (!financeStartDate.isNullOrBlank() && !financeEndDate.isNullOrBlank()) {
+                    allTransactions.filter { it.date >= financeStartDate!! && it.date <= financeEndDate!! }
+                } else null
+            }
+
+            // 7. Export to Excel Dialog
+            if (isExportDialogOpen) {
+                ExportExcelDialog(
+                    allTransactions = allTransactions,
+                    currentMonthCalendar = filterCalendar,
+                    customDateRangeLabel = customRangeLabel,
+                    customRangeTransactions = customRangeTransactions,
+                    onDismiss = { viewModel.closeExportDialog() }
+                )
+            }
+
+            // 8. PDF Monthly Passbook Dialog
+            if (isPdfDialogOpen) {
+                PdfPassbookDialog(
+                    userName = userName,
+                    allTransactions = allTransactions,
+                    currentMonthCalendar = filterCalendar,
+                    metrics = metrics,
+                    customDateRangeLabel = customRangeLabel,
+                    customRangeTransactions = customRangeTransactions,
+                    onDismiss = { viewModel.closePdfDialog() }
+                )
+            }
+
+            // 9. Install APK & GitHub Auto-Update Dialog
+            if (isInstallApkDialogOpen) {
+                InstallApkDialog(
+                    releaseInfo = latestReleaseInfo,
+                    isCheckingUpdate = isCheckingUpdate,
+                    onCheckUpdateClick = {
+                        viewModel.checkForAppUpdate(isManual = true) { msg ->
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onDismiss = { viewModel.closeInstallApkDialog() }
+                )
+            }
+        }
+    }
+}

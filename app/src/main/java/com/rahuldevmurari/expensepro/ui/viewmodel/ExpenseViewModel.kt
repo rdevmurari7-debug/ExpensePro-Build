@@ -1,0 +1,1239 @@
+package com.rahuldevmurari.expensepro.ui.viewmodel
+
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.rahuldevmurari.expensepro.BuildConfig
+import com.rahuldevmurari.expensepro.data.model.BudgetEntity
+import com.rahuldevmurari.expensepro.data.model.CategoryComparisonDiff
+import com.rahuldevmurari.expensepro.data.model.FuelLog
+import com.rahuldevmurari.expensepro.data.model.LoanEntity
+import com.rahuldevmurari.expensepro.data.model.MonthComparisonPoint
+import com.rahuldevmurari.expensepro.data.model.QuickTemplate
+import com.rahuldevmurari.expensepro.data.model.RecurringEntry
+import com.rahuldevmurari.expensepro.data.model.SavingsGoal
+import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
+import com.rahuldevmurari.expensepro.data.model.TransactionEntity
+import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
+import com.rahuldevmurari.expensepro.data.model.UdhaarPaymentRecord
+import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
+import com.rahuldevmurari.expensepro.data.repository.ExpenseRepository
+import com.rahuldevmurari.expensepro.util.ApkInstallerUtil
+import com.rahuldevmurari.expensepro.util.BackupDataBundle
+import com.rahuldevmurari.expensepro.util.GithubReleaseInfo
+import com.rahuldevmurari.expensepro.util.NotificationHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+data class MonthlyMetrics(
+    val totalNetWorth: Double = 0.0,
+    val balanceAccount: Double = 0.0,
+    val balanceCash: Double = 0.0,
+    val balanceCreditCard: Double = 0.0,
+    val moneyInAccount: Double = 0.0,
+    val moneyInCash: Double = 0.0,
+    val moneyOutAccount: Double = 0.0,
+    val moneyOutCash: Double = 0.0,
+    val netSavedMonth: Double = 0.0,
+    val categoryTotals: Map<String, Double> = emptyMap(),
+    val merchantTotals: Map<String, Double> = emptyMap(),
+    val topExpenseCategory: String = "",
+    val topExpenseAmount: Double = 0.0,
+    val monthTransactions: List<TransactionEntity> = emptyList(),
+    val prevMonthIncome: Double = 0.0,
+    val prevMonthExpense: Double = 0.0,
+    val todaySpend: Double = 0.0,
+    val safeDailySpendLimit: Double = 0.0,
+    val remainingDaysInMonth: Int = 1,
+    val monthlySpendLimit: Double = 30000.0,
+    val last6MonthsTrend: List<MonthComparisonPoint> = emptyList(),
+    val currentYearExpense: Double = 0.0,
+    val prevYearExpense: Double = 0.0,
+    val prevMonthCategoryTotals: Map<String, Double> = emptyMap(),
+    val categoryComparisons: List<CategoryComparisonDiff> = emptyList()
+)
+
+class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() {
+
+    // 100% Real-time Firebase Firestore Streams
+    val transactions: StateFlow<List<TransactionEntity>> = repository.allTransactions
+    val budgets: StateFlow<List<BudgetEntity>> = repository.allBudgets
+    val subscriptions: StateFlow<List<SubscriptionEntity>> = repository.allSubscriptions
+    val loans: StateFlow<List<LoanEntity>> = repository.allLoans
+    val upcoming: StateFlow<List<UpcomingEntity>> = repository.allUpcoming
+    val udhaarList: StateFlow<List<UdhaarEntry>> = repository.udhaarList
+    val savingsGoals: StateFlow<List<SavingsGoal>> = repository.savingsGoals
+    val quickTemplates: StateFlow<List<QuickTemplate>> = repository.quickTemplates
+    val recurringEntries: StateFlow<List<RecurringEntry>> = repository.recurringEntries
+    val fuelLogs: StateFlow<List<FuelLog>> = repository.fuelLogs
+    val familyMembers: StateFlow<List<String>> = repository.familyMembers
+
+    // User Profile & Cloud Status State
+    val userName: StateFlow<String> = repository.userDisplayName
+    val myUpiId: StateFlow<String> = repository.myUpiId
+    val familyCode: StateFlow<String> = repository.familyCode
+    val monthlySpendLimit: StateFlow<Double> = repository.monthlySpendLimit
+
+    val isNetworkAvailable: StateFlow<Boolean> = repository.isNetworkAvailable
+    val isCloudConnected: StateFlow<Boolean> = repository.isCloudConnected
+    val pendingSyncCount: StateFlow<Int> = repository.pendingSyncCount
+    val lastSyncTime: StateFlow<String> = repository.lastSyncTime
+    val isSyncingNow: StateFlow<Boolean> = repository.isSyncingNow
+
+    private val _isPdfDialogOpen = MutableStateFlow(false)
+    val isPdfDialogOpen: StateFlow<Boolean> = _isPdfDialogOpen.asStateFlow()
+
+    // UI state (in-memory except Dark/Light theme preference)
+    private val _currentScreen = MutableStateFlow("home")
+    val currentScreen: StateFlow<String> = _currentScreen.asStateFlow()
+
+    private val _isDarkTheme = MutableStateFlow(repository.isDarkTheme())
+    val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+
+    private val _isBalanceHidden = MutableStateFlow(false)
+    val isBalanceHidden: StateFlow<Boolean> = _isBalanceHidden.asStateFlow()
+
+    private val _filterCalendar = MutableStateFlow(Calendar.getInstance())
+    val filterCalendar: StateFlow<Calendar> = _filterCalendar.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _txTypeFilter = MutableStateFlow("All") // All, Debit, Credit, Transfer
+    val txTypeFilter: StateFlow<String> = _txTypeFilter.asStateFlow()
+
+    private val _txAccountFilter = MutableStateFlow("All") // All, Bank, Cash, Credit Card
+    val txAccountFilter: StateFlow<String> = _txAccountFilter.asStateFlow()
+
+    // Custom Date Range Filter for Finance Tab & Exports ("yyyy-MM-dd")
+    private val _financeStartDate = MutableStateFlow<String?>(null)
+    val financeStartDate: StateFlow<String?> = _financeStartDate.asStateFlow()
+
+    private val _financeEndDate = MutableStateFlow<String?>(null)
+    val financeEndDate: StateFlow<String?> = _financeEndDate.asStateFlow()
+
+    // Analytics sub-view filter
+    private val _analyticsTimeFilter = MutableStateFlow("Month") // Month, Year, FYear, Lifetime
+    val analyticsTimeFilter: StateFlow<String> = _analyticsTimeFilter.asStateFlow()
+
+    private val _analyticsAccountFilter = MutableStateFlow("All") // All, Cash
+    val analyticsAccountFilter: StateFlow<String> = _analyticsAccountFilter.asStateFlow()
+
+    // Modals & BottomSheet State
+    private val _isTxSheetOpen = MutableStateFlow(false)
+    val isTxSheetOpen: StateFlow<Boolean> = _isTxSheetOpen.asStateFlow()
+
+    private val _editingTransaction = MutableStateFlow<TransactionEntity?>(null)
+    val editingTransaction: StateFlow<TransactionEntity?> = _editingTransaction.asStateFlow()
+
+    private val _prefilledDateForTx = MutableStateFlow<String?>(null)
+    val prefilledDateForTx: StateFlow<String?> = _prefilledDateForTx.asStateFlow()
+
+    private val _prefilledScopeForTx = MutableStateFlow("personal")
+    val prefilledScopeForTx: StateFlow<String> = _prefilledScopeForTx.asStateFlow()
+
+    private val _isBudgetDialogOpen = MutableStateFlow(false)
+    val isBudgetDialogOpen: StateFlow<Boolean> = _isBudgetDialogOpen.asStateFlow()
+
+    private val _isSubDialogOpen = MutableStateFlow(false)
+    val isSubDialogOpen: StateFlow<Boolean> = _isSubDialogOpen.asStateFlow()
+
+    private val _isLoanDialogOpen = MutableStateFlow(false)
+    val isLoanDialogOpen: StateFlow<Boolean> = _isLoanDialogOpen.asStateFlow()
+
+    private val _isUpcomingDialogOpen = MutableStateFlow(false)
+    val isUpcomingDialogOpen: StateFlow<Boolean> = _isUpcomingDialogOpen.asStateFlow()
+
+    private val _isExportDialogOpen = MutableStateFlow(false)
+    val isExportDialogOpen: StateFlow<Boolean> = _isExportDialogOpen.asStateFlow()
+
+    private val _isInstallApkDialogOpen = MutableStateFlow(false)
+    val isInstallApkDialogOpen: StateFlow<Boolean> = _isInstallApkDialogOpen.asStateFlow()
+
+    private val _latestReleaseInfo = MutableStateFlow<GithubReleaseInfo?>(null)
+    val latestReleaseInfo: StateFlow<GithubReleaseInfo?> = _latestReleaseInfo.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateCheckStatusMessage = MutableStateFlow<String?>(null)
+    val updateCheckStatusMessage: StateFlow<String?> = _updateCheckStatusMessage.asStateFlow()
+
+    private var hasAutoCheckedUpdateThisSession = false
+
+    private val _selectedDayForTx = MutableStateFlow<Int?>(null)
+    val selectedDayForTx: StateFlow<Int?> = _selectedDayForTx.asStateFlow()
+
+    // Computed Monthly Metrics + Comparison + Safe-to-Spend
+    val metrics: StateFlow<MonthlyMetrics> = combine(
+        transactions,
+        filterCalendar,
+        budgets,
+        monthlySpendLimit
+    ) { txList, cal, budgetList, customSpendLimit ->
+        val targetMonth = cal.get(Calendar.MONTH) // 0-indexed
+        val targetYear = cal.get(Calendar.YEAR)
+
+        val prevCal = Calendar.getInstance().apply {
+            time = cal.time
+            add(Calendar.MONTH, -1)
+        }
+        val prevMonth = prevCal.get(Calendar.MONTH)
+        val prevYear = prevCal.get(Calendar.YEAR)
+
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+        var totalCash = 0.0
+        var totalBank = 0.0
+        var totalCC = 0.0
+
+        var mInAcc = 0.0
+        var mInCash = 0.0
+        var mOutAcc = 0.0
+        var mOutCash = 0.0
+
+        var prevMonthIn = 0.0
+        var prevMonthOut = 0.0
+        var todayOut = 0.0
+        var curYearOut = 0.0
+        var prevYearOut = 0.0
+
+        val monthTxs = mutableListOf<TransactionEntity>()
+        val catMap = mutableMapOf<String, Double>()
+        val prevCatMap = mutableMapOf<String, Double>()
+        val merchantMap = mutableMapOf<String, Double>()
+
+        val sixMonthsList = mutableListOf<Pair<String, String>>()
+        val shortMonthFmt = SimpleDateFormat("MMM", Locale.US)
+        for (i in 5 downTo 0) {
+            val c = Calendar.getInstance().apply {
+                time = cal.time
+                add(Calendar.MONTH, -i)
+            }
+            val ym = String.format(Locale.US, "%04d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+            val lbl = shortMonthFmt.format(c.time)
+            sixMonthsList.add(ym to lbl)
+        }
+        val monthIncomeMap = mutableMapOf<String, Double>()
+        val monthExpenseMap = mutableMapOf<String, Double>()
+
+        txList.forEach { tx ->
+            val amt = tx.amount
+            when (tx.type) {
+                "Income" -> {
+                    when (tx.account) {
+                        "Cash" -> totalCash += amt
+                        "Credit Card" -> totalCC += amt
+                        else -> totalBank += amt
+                    }
+                }
+                "Expense" -> {
+                    when (tx.account) {
+                        "Cash" -> totalCash -= amt
+                        "Credit Card" -> totalCC -= amt
+                        else -> totalBank -= amt
+                    }
+                }
+                "Transfer" -> {
+                    val parts = tx.account.split("->", "→").map { it.trim() }
+                    val fromAcc = parts.getOrNull(0)?.ifBlank { "Bank" } ?: "Bank"
+                    val toAcc = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: run {
+                        when {
+                            tx.category.contains("Cash", ignoreCase = true) && fromAcc != "Cash" -> "Cash"
+                            tx.category.contains("Credit Card", ignoreCase = true) && fromAcc != "Credit Card" -> "Credit Card"
+                            fromAcc == "Bank" -> "Cash"
+                            else -> "Bank"
+                        }
+                    }
+
+                    when (fromAcc) {
+                        "Cash" -> totalCash -= amt
+                        "Credit Card" -> totalCC -= amt
+                        else -> totalBank -= amt
+                    }
+                    when (toAcc) {
+                        "Cash" -> totalCash += amt
+                        "Credit Card" -> totalCC += amt
+                        else -> totalBank += amt
+                    }
+                }
+            }
+
+            if (tx.type == "Expense" && tx.date == todayStr) {
+                todayOut += amt
+            }
+
+            val parts = tx.date.split("-")
+            val txYear = if (parts.size >= 2) parts[0].toIntOrNull() else null
+            val txMonth1 = if (parts.size >= 2) parts[1].toIntOrNull() else null
+
+            if (txYear != null && txMonth1 != null) {
+                val ymKey = String.format(Locale.US, "%04d-%02d", txYear, txMonth1)
+                if (tx.type == "Income") {
+                    monthIncomeMap[ymKey] = (monthIncomeMap[ymKey] ?: 0.0) + amt
+                } else if (tx.type == "Expense") {
+                    monthExpenseMap[ymKey] = (monthExpenseMap[ymKey] ?: 0.0) + amt
+                }
+                if (tx.type == "Expense") {
+                    if (txYear == targetYear) curYearOut += amt
+                    if (txYear == targetYear - 1) prevYearOut += amt
+                }
+            }
+
+            val matchesMonth = if (txYear != null && txMonth1 != null) {
+                txYear == targetYear && txMonth1 == (targetMonth + 1)
+            } else {
+                val txCal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
+                txCal.get(Calendar.MONTH) == targetMonth && txCal.get(Calendar.YEAR) == targetYear
+            }
+
+            val matchesPrevMonth = if (txYear != null && txMonth1 != null) {
+                txYear == prevYear && txMonth1 == (prevMonth + 1)
+            } else {
+                false
+            }
+
+            if (matchesPrevMonth) {
+                if (tx.type == "Income") prevMonthIn += amt
+                else if (tx.type == "Expense") {
+                    prevMonthOut += amt
+                    prevCatMap[tx.category] = (prevCatMap[tx.category] ?: 0.0) + amt
+                }
+            }
+
+            if (matchesMonth) {
+                monthTxs.add(tx)
+                if (tx.type == "Income") {
+                    if (tx.account == "Cash") mInCash += amt else mInAcc += amt
+                } else if (tx.type == "Expense") {
+                    if (tx.account == "Cash") mOutCash += amt else mOutAcc += amt
+                    catMap[tx.category] = (catMap[tx.category] ?: 0.0) + amt
+                    if (tx.note.isNotBlank()) {
+                        merchantMap[tx.note] = (merchantMap[tx.note] ?: 0.0) + amt
+                    }
+                }
+            }
+        }
+
+        var topCat = ""
+        var topAmt = 0.0
+        catMap.forEach { (cat, amt) ->
+            if (amt > topAmt) {
+                topAmt = amt
+                topCat = cat
+            }
+        }
+
+        val totalMonthExpense = mOutAcc + mOutCash
+        val netSaved = (mInAcc + mInCash) - totalMonthExpense
+        val netWorth = totalBank + totalCash + totalCC
+
+        val targetYm = String.format(Locale.US, "%04d-%02d", targetYear, targetMonth + 1)
+        val sumOfMonthBudgets = budgetList.filter { it.budgetMonth == targetYm }.sumOf { it.limit }
+        val effectiveMonthlyLimit = if (sumOfMonthBudgets > 0.0) sumOfMonthBudgets else customSpendLimit
+
+        val nowCal = Calendar.getInstance()
+        val maxDaysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val currentDayOfMonth = if (nowCal.get(Calendar.YEAR) == targetYear && nowCal.get(Calendar.MONTH) == targetMonth) {
+            nowCal.get(Calendar.DAY_OF_MONTH)
+        } else {
+            1
+        }
+        val remainingDays = (maxDaysInMonth - currentDayOfMonth + 1).coerceAtLeast(1)
+        val spentBeforeToday = (totalMonthExpense - todayOut).coerceAtLeast(0.0)
+        val remainingPoolForTodayOnwards = (effectiveMonthlyLimit - spentBeforeToday).coerceAtLeast(0.0)
+        val safeDaily = remainingPoolForTodayOnwards / remainingDays
+
+        val trendPoints = sixMonthsList.map { (ym, lbl) ->
+            MonthComparisonPoint(
+                monthLabel = lbl,
+                yearMonth = ym,
+                income = monthIncomeMap[ym] ?: 0.0,
+                expense = monthExpenseMap[ym] ?: 0.0
+            )
+        }
+
+        val allComparisonCats = (catMap.keys + prevCatMap.keys).distinct()
+        val catComparisons = allComparisonCats.map { cat ->
+            val cur = catMap[cat] ?: 0.0
+            val prev = prevCatMap[cat] ?: 0.0
+            CategoryComparisonDiff(
+                category = cat,
+                currentMonthAmount = cur,
+                previousMonthAmount = prev,
+                diffAmount = cur - prev
+            )
+        }.filter { kotlin.math.abs(it.diffAmount) >= 1.0 }
+            .sortedByDescending { kotlin.math.abs(it.diffAmount) }
+
+        MonthlyMetrics(
+            totalNetWorth = netWorth,
+            balanceAccount = totalBank + totalCC,
+            balanceCash = totalCash,
+            balanceCreditCard = totalCC,
+            moneyInAccount = mInAcc,
+            moneyInCash = mInCash,
+            moneyOutAccount = mOutAcc,
+            moneyOutCash = mOutCash,
+            netSavedMonth = netSaved,
+            categoryTotals = catMap,
+            merchantTotals = merchantMap,
+            topExpenseCategory = topCat,
+            topExpenseAmount = topAmt,
+            monthTransactions = monthTxs,
+            prevMonthIncome = prevMonthIn,
+            prevMonthExpense = prevMonthOut,
+            todaySpend = todayOut,
+            safeDailySpendLimit = safeDaily,
+            remainingDaysInMonth = remainingDays,
+            monthlySpendLimit = effectiveMonthlyLimit,
+            last6MonthsTrend = trendPoints,
+            currentYearExpense = curYearOut,
+            prevYearExpense = prevYearOut,
+            prevMonthCategoryTotals = prevCatMap,
+            categoryComparisons = catComparisons
+        )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MonthlyMetrics())
+
+    // Actions
+    fun navigateTo(screen: String) {
+        _currentScreen.value = screen
+    }
+
+    fun updateUserName(newName: String) {
+        val cleaned = newName.trim()
+        if (cleaned.isNotEmpty()) {
+            repository.setUserName(cleaned)
+        }
+    }
+
+    fun refreshUserName() {
+        repository.triggerManualCloudSync()
+    }
+
+    fun syncNow() {
+        repository.triggerManualCloudSync()
+    }
+
+    fun stopSyncOnSignOut() {
+        repository.stopCloudSync()
+    }
+
+    fun updateFamilyCode(newCode: String) {
+        val cleaned = newCode.trim().uppercase()
+        if (cleaned.isNotEmpty()) {
+            repository.setFamilyCode(cleaned)
+        }
+    }
+
+    fun addFamilyMember(name: String, relation: String, phone: String) {
+        val cleanedName = name.trim()
+        if (cleanedName.isEmpty()) return
+        val entry = "$cleanedName|${relation.trim().ifEmpty { "Family" }}|${phone.trim()}"
+        repository.syncFamilyMemberAdded(entry)
+    }
+
+    fun removeFamilyMember(entry: String) {
+        repository.syncFamilyMemberRemoved(entry)
+    }
+
+    fun toggleTransactionScope(tx: TransactionEntity) {
+        val isCurrentlyShared = tx.scope.equals("shared", ignoreCase = true) || tx.scope.equals("family", ignoreCase = true)
+        val nextScope = if (isCurrentlyShared) "personal" else "family"
+        val updatedRemarks = if (!isCurrentlyShared && tx.remarks.isBlank()) userName.value else tx.remarks
+        repository.updateTransaction(tx.copy(scope = nextScope, remarks = updatedRemarks))
+    }
+
+    fun toggleTheme() {
+        val next = !_isDarkTheme.value
+        _isDarkTheme.value = next
+        repository.setDarkTheme(next)
+    }
+
+    fun toggleBalanceVisibility() {
+        _isBalanceHidden.value = !_isBalanceHidden.value
+    }
+
+    fun changeMonth(offset: Int) {
+        val newCal = Calendar.getInstance().apply {
+            time = _filterCalendar.value.time
+            add(Calendar.MONTH, offset)
+        }
+        _filterCalendar.value = newCal
+    }
+
+    fun setSearchQuery(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun setTxTypeFilter(filter: String) {
+        _txTypeFilter.value = filter
+    }
+
+    fun setTxAccountFilter(filter: String) {
+        _txAccountFilter.value = filter
+    }
+
+    fun clearAllTxFilters() {
+        _searchQuery.value = ""
+        _txTypeFilter.value = "All"
+        _txAccountFilter.value = "All"
+        _financeStartDate.value = null
+        _financeEndDate.value = null
+    }
+
+    fun setFinanceDateRange(startDate: String, endDate: String) {
+        val (s, e) = if (startDate <= endDate) startDate to endDate else endDate to startDate
+        _financeStartDate.value = s
+        _financeEndDate.value = e
+    }
+
+    fun clearFinanceDateRange() {
+        _financeStartDate.value = null
+        _financeEndDate.value = null
+    }
+
+    fun updateMyUpiId(upiId: String) {
+        repository.setMyUpiId(upiId)
+    }
+
+    fun setAnalyticsTimeFilter(filter: String) {
+        _analyticsTimeFilter.value = filter
+    }
+
+    fun setAnalyticsAccountFilter(filter: String) {
+        _analyticsAccountFilter.value = filter
+    }
+
+    fun openAddTransactionSheet(
+        tx: TransactionEntity? = null,
+        prefilledDate: String? = null,
+        prefilledScope: String = "personal"
+    ) {
+        _editingTransaction.value = tx
+        _prefilledDateForTx.value = prefilledDate
+        val normalizedScope = if (prefilledScope.equals("shared", ignoreCase = true)) "family" else prefilledScope
+        _prefilledScopeForTx.value = tx?.scope ?: normalizedScope
+        _isTxSheetOpen.value = true
+    }
+
+    fun closeTransactionSheet() {
+        _isTxSheetOpen.value = false
+        _editingTransaction.value = null
+        _prefilledDateForTx.value = null
+        _prefilledScopeForTx.value = "personal"
+    }
+
+    fun openBudgetDialog(isOpen: Boolean) {
+        _isBudgetDialogOpen.value = isOpen
+    }
+
+    fun openSubDialog(isOpen: Boolean) {
+        _isSubDialogOpen.value = isOpen
+    }
+
+    fun openLoanDialog(isOpen: Boolean) {
+        _isLoanDialogOpen.value = isOpen
+    }
+
+    fun openUpcomingDialog(isOpen: Boolean) {
+        _isUpcomingDialogOpen.value = isOpen
+    }
+
+    fun openExportDialog() {
+        _isExportDialogOpen.value = true
+    }
+
+    fun closeExportDialog() {
+        _isExportDialogOpen.value = false
+    }
+
+    fun openInstallApkDialog() {
+        _isInstallApkDialogOpen.value = true
+    }
+
+    fun closeInstallApkDialog() {
+        val currentInfo = _latestReleaseInfo.value
+        val ctx = repository.appContext
+        if (ctx != null && currentInfo != null && currentInfo.isUpdateAvailable) {
+            ApkInstallerUtil.markUpdateDismissedOrHandled(ctx, currentInfo.cleanVersion)
+        }
+        _isInstallApkDialogOpen.value = false
+    }
+
+    fun checkForAppUpdate(
+        isManual: Boolean,
+        onResultMessage: ((String) -> Unit)? = null
+    ) {
+        if (!isManual && hasAutoCheckedUpdateThisSession) return
+        if (_isCheckingUpdate.value) return
+        hasAutoCheckedUpdateThisSession = true
+        _isCheckingUpdate.value = true
+
+        viewModelScope.launch {
+            val ctx = repository.appContext
+            val installedVersionName = ApkInstallerUtil.getInstalledVersionName(ctx)
+            val result = ApkInstallerUtil.checkLatestRelease(installedVersionName)
+            _isCheckingUpdate.value = false
+            result.onSuccess { info ->
+                _latestReleaseInfo.value = info
+                if (ctx != null) {
+                    ApkInstallerUtil.recordCheckedRelease(ctx, info)
+                }
+                if (info.isUpdateAvailable) {
+                    val statusMsg = "Update available: v$installedVersionName → v${info.cleanVersion}"
+                    _updateCheckStatusMessage.value = statusMsg
+                    if (isManual) {
+                        _isInstallApkDialogOpen.value = true
+                    } else if (ctx == null || ApkInstallerUtil.shouldShowStartupUpdatePopup(ctx, info)) {
+                        _isInstallApkDialogOpen.value = true
+                    }
+                } else {
+                    val statusMsg = "Your app is already updated (v$installedVersionName)"
+                    _updateCheckStatusMessage.value = statusMsg
+                    if (isManual) {
+                        onResultMessage?.invoke(statusMsg)
+                    }
+                }
+            }.onFailure { err ->
+                val errorMsg = "Unable to check updates: ${err.message ?: "No internet connection"}"
+                if (isManual) {
+                    _updateCheckStatusMessage.value = errorMsg
+                    onResultMessage?.invoke(errorMsg)
+                }
+            }
+        }
+    }
+
+    fun setSelectedDayForTx(day: Int?) {
+        _selectedDayForTx.value = day
+    }
+
+    private fun notifyIfSavedOffline(itemLabel: String) {
+        if (!isNetworkAvailable.value) {
+            val ctx = repository.appContext ?: return
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(
+                    ctx,
+                    "$itemLabel saved offline • Will sync automatically when connected",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    // --- Direct Firestore CRUD Dispatches (works online & offline via persistent cache) ---
+
+    fun saveTransaction(
+        id: String?,
+        amount: Double,
+        type: String,
+        category: String,
+        note: String,
+        account: String,
+        date: String,
+        scope: String,
+        tags: String = "",
+        location: String = "",
+        remarks: String = "",
+        fuelVehicleName: String? = null,
+        fuelOdometerKm: Double? = null,
+        fuelQuantity: Double? = null,
+        fuelUnit: String = "L"
+    ) {
+        val nowMs = System.currentTimeMillis()
+        val finalId = id ?: ("tx_" + nowMs)
+        val preservedTimestamp = _editingTransaction.value?.takeIf { it.id == id }?.timestamp ?: nowMs
+        val isFamilyScope = scope.equals("family", ignoreCase = true) || scope.equals("shared", ignoreCase = true)
+        val normalizedScope = if (isFamilyScope) "family" else "personal"
+        val finalRemarks = if (isFamilyScope && remarks.isBlank()) userName.value else remarks
+        val tx = TransactionEntity(
+            id = finalId,
+            amount = amount,
+            type = type,
+            category = category,
+            note = note,
+            account = account,
+            date = date,
+            scope = normalizedScope,
+            tags = tags,
+            location = location,
+            remarks = finalRemarks,
+            timestamp = preservedTimestamp
+        )
+        repository.insertTransaction(tx)
+        if (id == null && type == "Expense") {
+            triggerInstantExpenseAlerts(tx)
+        }
+        val hasFuel = !fuelVehicleName.isNullOrBlank() && fuelOdometerKm != null && fuelOdometerKm > 0.0 && fuelQuantity != null && fuelQuantity > 0.0
+        if (hasFuel) {
+            saveFuelLog(
+                vehicleName = fuelVehicleName!!,
+                odometerKm = fuelOdometerKm!!,
+                fuelQuantity = fuelQuantity!!,
+                unit = fuelUnit,
+                amount = amount,
+                date = date,
+                transactionId = finalId,
+                suppressOfflineToast = true
+            )
+        }
+        notifyIfSavedOffline(if (hasFuel) "Transaction & Fuel Log" else "Transaction")
+        closeTransactionSheet()
+    }
+
+    private fun triggerInstantExpenseAlerts(tx: TransactionEntity) {
+        val ctx = repository.appContext ?: return
+        if (tx.type != "Expense") return
+
+        // 1. High Expense Alert
+        NotificationHelper.notifyHighExpense(ctx, tx.amount, tx.category, tx.note)
+
+        // 2. Budget 80% / 100% Instant Alert
+        val txYm = tx.date.take(7)
+        val matchingBudget = budgets.value.firstOrNull {
+            it.category.equals(tx.category, ignoreCase = true) && it.budgetMonth == txYm
+        }
+        if (matchingBudget != null && matchingBudget.limit > 0.0) {
+            val prevSpent = transactions.value
+                .filter { it.id != tx.id && it.type == "Expense" && it.category.equals(tx.category, ignoreCase = true) && it.date.startsWith(txYm) }
+                .sumOf { it.amount }
+            val newSpent = prevSpent + tx.amount
+            val prevPct = ((prevSpent / matchingBudget.limit) * 100).toInt()
+            val newPct = ((newSpent / matchingBudget.limit) * 100).toInt()
+            if (newPct >= 100 && prevPct < 100) {
+                NotificationHelper.notifyBudgetAlert(ctx, tx.category, newSpent, matchingBudget.limit, newPct)
+            } else if (newPct >= 80 && prevPct < 80) {
+                NotificationHelper.notifyBudgetAlert(ctx, tx.category, newSpent, matchingBudget.limit, newPct)
+            }
+        }
+
+        // 3. Low Balance Alert (Cash < threshold or Bank < threshold)
+        val currentMetrics = metrics.value
+        if (tx.account.equals("Cash", ignoreCase = true)) {
+            val projectedCash = currentMetrics.balanceCash - tx.amount
+            NotificationHelper.notifyLowBalance(ctx, "Cash", projectedCash)
+        } else if (tx.account.equals("Bank", ignoreCase = true)) {
+            val projectedBank = currentMetrics.balanceAccount - tx.amount
+            NotificationHelper.notifyLowBalance(ctx, "Bank", projectedBank)
+        }
+    }
+
+    fun deleteTransaction(id: String) {
+        repository.deleteTransaction(id)
+    }
+
+    fun saveBudget(category: String, limit: Double) {
+        val monthFormat = SimpleDateFormat("yyyy-MM", Locale.getDefault())
+        val month = monthFormat.format(_filterCalendar.value.time)
+        val budget = BudgetEntity(
+            id = "bg_" + System.currentTimeMillis(),
+            category = category,
+            limit = limit,
+            budgetMonth = month
+        )
+        repository.insertBudget(budget)
+        _isBudgetDialogOpen.value = false
+    }
+
+    fun deleteBudget(id: String) {
+        repository.deleteBudget(id)
+    }
+
+    fun saveSubscription(name: String, amount: Double, cycleMonths: Int, startDate: String, endDate: String) {
+        val labels = mapOf(1 to "Monthly", 3 to "3 Months", 6 to "6 Months", 9 to "9 Months", 12 to "1 Year")
+        val sub = SubscriptionEntity(
+            id = "sub_" + System.currentTimeMillis(),
+            name = name,
+            amount = amount,
+            cycleMonths = cycleMonths,
+            cycleLabel = labels[cycleMonths] ?: "Monthly",
+            startDate = startDate,
+            endDate = endDate
+        )
+        repository.insertSubscription(sub)
+        _isSubDialogOpen.value = false
+    }
+
+    fun deleteSubscription(id: String) {
+        repository.deleteSubscription(id)
+    }
+
+    fun saveLoan(name: String, type: String, amount: Double, emi: Double, tenure: Int, startDate: String) {
+        val loan = LoanEntity(
+            id = "ln_" + System.currentTimeMillis(),
+            name = name,
+            type = type,
+            amount = amount,
+            emi = emi,
+            tenureMonths = tenure,
+            startDate = startDate
+        )
+        repository.insertLoan(loan)
+        _isLoanDialogOpen.value = false
+    }
+
+    fun deleteLoan(id: String) {
+        repository.deleteLoan(id)
+    }
+
+    fun saveUpcoming(desc: String, amount: Double, dueDate: String, status: String) {
+        val item = UpcomingEntity(
+            id = "up_" + System.currentTimeMillis(),
+            desc = desc,
+            amount = amount,
+            dueDate = dueDate,
+            status = status
+        )
+        repository.insertUpcoming(item)
+        _isUpcomingDialogOpen.value = false
+    }
+
+    fun deleteUpcoming(id: String) {
+        repository.deleteUpcoming(id)
+    }
+
+    fun markUpcomingReceived(item: UpcomingEntity) {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+        val today = sdf.format(Date())
+        val tx = TransactionEntity(
+            id = "tx_" + System.currentTimeMillis(),
+            amount = item.amount,
+            type = "Income",
+            category = "💰 Money In / Credit",
+            note = "${item.desc} (Received)",
+            account = "Bank",
+            date = today,
+            timestamp = System.currentTimeMillis()
+        )
+        repository.insertTransaction(tx)
+        repository.deleteUpcoming(item.id)
+    }
+
+    fun openPdfDialog() {
+        _isPdfDialogOpen.value = true
+    }
+
+    fun closePdfDialog() {
+        _isPdfDialogOpen.value = false
+    }
+
+    fun updateMonthlySpendLimit(newLimit: Double) {
+        if (newLimit > 0) {
+            repository.setMonthlySpendLimit(newLimit)
+        }
+    }
+
+    // Udhaar / Hisab-Kitab CRUD (Direct Firestore)
+    fun addUdhaarEntry(
+        personName: String,
+        phone: String,
+        amount: Double,
+        type: String,
+        note: String,
+        date: String
+    ) {
+        if (personName.isBlank() || amount <= 0) return
+        val newEntry = UdhaarEntry(
+            id = "ud_${System.currentTimeMillis()}",
+            personName = personName.trim(),
+            phone = phone.trim(),
+            amount = amount,
+            type = type,
+            note = note.trim(),
+            date = date,
+            isSettled = false
+        )
+        repository.saveUdhaarEntry(newEntry)
+        notifyIfSavedOffline("Udhaar entry")
+    }
+
+    fun toggleUdhaarSettled(entry: UdhaarEntry, recordInLedger: Boolean = false) {
+        val nextSettled = !entry.isSettled
+        val amountToSettle = if (entry.remainingAmount > 0.0) entry.remainingAmount else entry.amount
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val updatedHistory = if (nextSettled && amountToSettle > 0.0) {
+            entry.paymentHistory + UdhaarPaymentRecord(amountToSettle, today, "Full Settlement")
+        } else {
+            entry.paymentHistory
+        }
+        val updatedEntry = entry.copy(
+            isSettled = nextSettled,
+            paidAmount = if (nextSettled) entry.amount else 0.0,
+            remainingAmount = if (nextSettled) 0.0 else entry.amount,
+            paymentHistory = updatedHistory
+        )
+        repository.saveUdhaarEntry(updatedEntry)
+
+        if (nextSettled && recordInLedger) {
+            val txType = if (entry.type == "GAVE") "Income" else "Expense"
+            val txCat = if (entry.type == "GAVE") "🤝 Udhaar Recovered" else "🤝 Udhaar Paid Back"
+            val tx = TransactionEntity(
+                id = "tx_${System.currentTimeMillis()}",
+                amount = amountToSettle,
+                type = txType,
+                category = txCat,
+                note = "${entry.personName} - ${entry.note.ifEmpty { "Hisab Settled" }}",
+                account = "Bank",
+                date = today,
+                timestamp = System.currentTimeMillis()
+            )
+            repository.insertTransaction(tx)
+        }
+        if (nextSettled) {
+            repository.appContext?.let { ctx ->
+                NotificationHelper.notifyUdhaarPartialPayment(ctx, entry.personName, amountToSettle, 0.0, true)
+            }
+        }
+    }
+
+    fun recordUdhaarPartialPayment(
+        entry: UdhaarEntry,
+        paidNow: Double,
+        note: String = "",
+        recordInLedger: Boolean = true
+    ) {
+        if (paidNow <= 0.0) return
+        val currentRemaining = if (entry.remainingAmount > 0.0 || entry.paidAmount > 0.0) {
+            entry.remainingAmount
+        } else {
+            entry.amount
+        }
+        val effectivePaid = paidNow.coerceAtMost(currentRemaining)
+        val newPaidTotal = (entry.paidAmount + effectivePaid).coerceAtMost(entry.amount)
+        val newRemaining = (entry.amount - newPaidTotal).coerceAtLeast(0.0)
+        val isNowSettled = newRemaining <= 0.01
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val record = UdhaarPaymentRecord(
+            amount = effectivePaid,
+            date = today,
+            note = note.trim().ifBlank { if (isNowSettled) "Final Kisht / Settled" else "Part Payment" }
+        )
+        val updatedEntry = entry.copy(
+            paidAmount = if (isNowSettled) entry.amount else newPaidTotal,
+            remainingAmount = if (isNowSettled) 0.0 else newRemaining,
+            isSettled = isNowSettled,
+            paymentHistory = entry.paymentHistory + record
+        )
+        repository.saveUdhaarEntry(updatedEntry)
+
+        if (recordInLedger) {
+            val txType = if (entry.type == "GAVE") "Income" else "Expense"
+            val txCat = if (entry.type == "GAVE") "🤝 Udhaar Recovered" else "🤝 Udhaar Paid Back"
+            val tx = TransactionEntity(
+                id = "tx_${System.currentTimeMillis()}",
+                amount = effectivePaid,
+                type = txType,
+                category = txCat,
+                note = "${entry.personName} (${record.note})",
+                account = "Bank",
+                date = today,
+                timestamp = System.currentTimeMillis()
+            )
+            repository.insertTransaction(tx)
+        }
+
+        repository.appContext?.let { ctx ->
+            NotificationHelper.notifyUdhaarPartialPayment(
+                ctx,
+                entry.personName,
+                effectivePaid,
+                if (isNowSettled) 0.0 else newRemaining,
+                isNowSettled
+            )
+        }
+        notifyIfSavedOffline("Udhaar payment")
+    }
+
+    fun addGroupSplitUdhaar(
+        totalAmount: Double,
+        note: String,
+        personSplits: List<Triple<String, String, Double>>, // (name, phone, amount)
+        date: String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    ) {
+        val validSplits = personSplits.filter { it.first.isNotBlank() && it.third > 0.0 }
+        if (validSplits.isEmpty()) return
+        val baseTs = System.currentTimeMillis()
+        validSplits.forEachIndexed { idx, (name, phone, shareAmt) ->
+            val entry = UdhaarEntry(
+                id = "ud_split_${baseTs}_$idx",
+                personName = name.trim(),
+                phone = phone.trim(),
+                amount = shareAmt,
+                type = "GAVE",
+                note = note.trim().ifBlank { "Group Bill Split" },
+                date = date,
+                isSettled = false,
+                paidAmount = 0.0,
+                remainingAmount = shareAmt,
+                paymentHistory = emptyList()
+            )
+            repository.saveUdhaarEntry(entry)
+        }
+        repository.appContext?.let { ctx ->
+            NotificationHelper.notifyGroupSplitAdded(ctx, totalAmount, validSplits.size, note)
+        }
+        notifyIfSavedOffline("Group Split Udhaar")
+    }
+
+    fun deleteUdhaarEntry(id: String) {
+        repository.deleteUdhaarEntry(id)
+    }
+
+    // 1-Tap Quick Templates (Roz ke Kharche)
+    fun saveQuickTemplate(
+        title: String,
+        amount: Double,
+        category: String,
+        accountType: String,
+        icon: String,
+        existingId: String? = null
+    ) {
+        if (title.isBlank() || amount <= 0.0) return
+        val template = QuickTemplate(
+            id = existingId ?: "qt_${System.currentTimeMillis()}",
+            title = title.trim(),
+            amount = amount,
+            category = category.ifBlank { "📌 Misc / Other" },
+            accountType = accountType.ifBlank { "Cash" },
+            icon = icon.ifBlank { "☕" }
+        )
+        repository.saveQuickTemplate(template)
+        notifyIfSavedOffline("Quick Template")
+    }
+
+    fun deleteQuickTemplate(id: String) {
+        repository.deleteQuickTemplate(id)
+    }
+
+    fun applyQuickTemplate(template: QuickTemplate): TransactionEntity {
+        val nowMs = System.currentTimeMillis()
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+        val tx = TransactionEntity(
+            id = "tx_qt_$nowMs",
+            amount = template.amount,
+            type = "Expense",
+            category = template.category,
+            note = template.title,
+            account = template.accountType,
+            date = today,
+            scope = "personal",
+            tags = "quick-template",
+            timestamp = nowMs
+        )
+        repository.insertTransaction(tx)
+        triggerInstantExpenseAlerts(tx)
+        return tx
+    }
+
+    // Auto-Recurring Entries
+    fun saveRecurringEntry(
+        title: String,
+        amount: Double,
+        type: String,
+        category: String,
+        account: String,
+        dayOfMonth: Int,
+        existingId: String? = null,
+        isActive: Boolean = true,
+        lastPostedMonth: String = ""
+    ) {
+        if (title.isBlank() || amount <= 0.0) return
+        val entry = RecurringEntry(
+            id = existingId ?: "rec_${System.currentTimeMillis()}",
+            title = title.trim(),
+            amount = amount,
+            type = if (type == "Income") "Income" else "Expense",
+            category = category.ifBlank { "🏡 Rent & Maint." },
+            account = account.ifBlank { "Bank" },
+            dayOfMonth = dayOfMonth.coerceIn(1, 28),
+            lastPostedMonth = lastPostedMonth,
+            isActive = isActive
+        )
+        repository.saveRecurringEntry(entry)
+        notifyIfSavedOffline("Recurring entry")
+    }
+
+    fun toggleRecurringActive(entry: RecurringEntry) {
+        repository.saveRecurringEntry(entry.copy(isActive = !entry.isActive))
+    }
+
+    fun deleteRecurringEntry(id: String) {
+        repository.deleteRecurringEntry(id)
+    }
+
+    fun runDueRecurringNow(): Int {
+        return repository.processDueRecurringNow()
+    }
+
+    // Vehicle Fuel & Mileage Tracker
+    fun saveFuelLog(
+        vehicleName: String,
+        odometerKm: Double,
+        fuelQuantity: Double,
+        unit: String,
+        amount: Double,
+        date: String,
+        transactionId: String = "",
+        suppressOfflineToast: Boolean = false
+    ) {
+        if (vehicleName.isBlank() || odometerKm <= 0.0 || fuelQuantity <= 0.0) return
+        val normalizedVehicle = vehicleName.trim()
+        val normalizedUnit = if (unit.equals("kg", ignoreCase = true)) "kg" else "L"
+        val log = FuelLog(
+            id = "fuel_${System.currentTimeMillis()}",
+            vehicleName = normalizedVehicle,
+            odometerKm = odometerKm,
+            fuelQuantity = fuelQuantity,
+            unit = normalizedUnit,
+            amount = amount.coerceAtLeast(0.0),
+            date = date.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) },
+            transactionId = transactionId,
+            timestamp = System.currentTimeMillis()
+        )
+        repository.saveFuelLog(log)
+        if (!suppressOfflineToast) {
+            notifyIfSavedOffline("Fuel log")
+        }
+
+        // Compute mileage against previous odometer reading for this vehicle
+        val existingVehicleLogs = fuelLogs.value
+            .filter { it.vehicleName.equals(normalizedVehicle, ignoreCase = true) }
+            .sortedByDescending { it.odometerKm }
+        val prevLog = existingVehicleLogs.firstOrNull { it.odometerKm < odometerKm }
+        val mileage = if (prevLog != null && odometerKm > prevLog.odometerKm) {
+            (odometerKm - prevLog.odometerKm) / fuelQuantity
+        } else null
+
+        val currentYm = log.date.take(7)
+        val monthlyFuelSpend = fuelLogs.value
+            .filter { it.vehicleName.equals(normalizedVehicle, ignoreCase = true) && it.date.startsWith(currentYm) }
+            .sumOf { it.amount } + log.amount
+
+        repository.appContext?.let { ctx ->
+            NotificationHelper.notifyMileageUpdate(ctx, normalizedVehicle, mileage, normalizedUnit, monthlyFuelSpend)
+        }
+    }
+
+    fun deleteFuelLog(id: String) {
+        repository.deleteFuelLog(id)
+    }
+
+    // Gullak / Savings Goals CRUD (Direct Firestore)
+    fun addSavingsGoal(
+        title: String,
+        emoji: String,
+        targetAmount: Double,
+        initialSaved: Double,
+        deadline: String,
+        colorHex: Long
+    ) {
+        if (title.isBlank() || targetAmount <= 0) return
+        val goal = SavingsGoal(
+            id = "goal_${System.currentTimeMillis()}",
+            title = title.trim(),
+            emoji = emoji.ifBlank { "🎯" },
+            targetAmount = targetAmount,
+            savedAmount = initialSaved.coerceAtLeast(0.0),
+            deadline = deadline.trim(),
+            colorHex = colorHex
+        )
+        repository.saveSavingsGoal(goal)
+    }
+
+    fun addMoneyToGoal(goalId: String, amountDelta: Double) {
+        val existing = savingsGoals.value.firstOrNull { it.id == goalId } ?: return
+        val prevPct = if (existing.targetAmount > 0) ((existing.savedAmount / existing.targetAmount) * 100).toInt() else 0
+        val newSaved = (existing.savedAmount + amountDelta).coerceAtLeast(0.0)
+        val newPct = if (existing.targetAmount > 0) ((newSaved / existing.targetAmount) * 100).toInt() else 0
+        val updatedGoal = existing.copy(savedAmount = newSaved)
+        repository.saveSavingsGoal(updatedGoal)
+
+        if (amountDelta > 0) {
+            val ctx = repository.appContext
+            if (ctx != null) {
+                when {
+                    newPct >= 100 && prevPct < 100 -> NotificationHelper.notifyGullakMilestone(ctx, existing.title, 100, newSaved, existing.targetAmount)
+                    newPct >= 75 && prevPct < 75 -> NotificationHelper.notifyGullakMilestone(ctx, existing.title, 75, newSaved, existing.targetAmount)
+                    newPct >= 50 && prevPct < 50 -> NotificationHelper.notifyGullakMilestone(ctx, existing.title, 50, newSaved, existing.targetAmount)
+                }
+            }
+        }
+    }
+
+    fun deleteSavingsGoal(id: String) {
+        repository.deleteSavingsGoal(id)
+    }
+
+    fun buildBackupBundle(): BackupDataBundle {
+        return BackupDataBundle(
+            transactions = transactions.value,
+            udhaarEntries = udhaarList.value,
+            quickTemplates = quickTemplates.value,
+            savingsGoals = savingsGoals.value,
+            fuelLogs = fuelLogs.value,
+            budgets = budgets.value,
+            subscriptions = subscriptions.value,
+            loans = loans.value,
+            upcomingPayments = upcoming.value,
+            recurringEntries = recurringEntries.value
+        )
+    }
+
+    fun restoreFromBackup(
+        bundle: BackupDataBundle,
+        replaceExisting: Boolean,
+        onComplete: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            try {
+                repository.restoreBackupBundle(bundle, replaceExisting)
+                val modeText = if (replaceExisting) "Replaced & synced" else "Merged & synced"
+                onComplete(true, "$modeText ${bundle.totalItemCount} records to Cloud")
+            } catch (e: Exception) {
+                onComplete(false, "Restore failed: ${e.message ?: "Unknown error"}")
+            }
+        }
+    }
+
+    fun clearAllDataToZero() {
+        viewModelScope.launch {
+            repository.clearAllDataToZero()
+        }
+    }
+
+    fun reloadSampleData() {
+        viewModelScope.launch {
+            repository.reloadSampleData()
+        }
+    }
+
+    fun resetAllData() {
+        reloadSampleData()
+    }
+}
+
+class ExpenseViewModelFactory(private val repository: ExpenseRepository) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(ExpenseViewModel::class.java)) {
+            @Suppress("UNCHECKED_CAST")
+            return ExpenseViewModel(repository) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class")
+    }
+}

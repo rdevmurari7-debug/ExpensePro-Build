@@ -1,0 +1,6 @@
+{
+  "name": "ExpensePro",
+  "description": "Premium personal finance, expense tracker, monthly budget, and subscription manager",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

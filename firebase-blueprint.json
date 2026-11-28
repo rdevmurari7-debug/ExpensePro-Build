@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "Transaction": {
+      "title": "Transaction",
+      "description": "User income, expense, or transfer transaction record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique transaction ID" },
+        "userId": { "type": "string", "description": "Owner user UID" },
+        "amount": { "type": "number", "description": "Transaction amount" },
+        "type": { "type": "string", "description": "Expense, Income, or Transfer" },
+        "category": { "type": "string", "description": "Category name" },
+        "note": { "type": "string", "description": "Merchant or description note" },
+        "account": { "type": "string", "description": "Cash, Bank, or Credit Card" },
+        "date": { "type": "string", "description": "Date string YYYY-MM-DD" },
+        "scope": { "type": "string", "description": "personal or shared" },
+        "tags": { "type": "string", "description": "Optional comma-separated tags" },
+        "location": { "type": "string", "description": "Optional location string" },
+        "remarks": { "type": "string", "description": "Optional remarks or addedBy member name" },
+        "timestamp": { "type": "integer", "description": "Creation epoch milliseconds for stable ordering" },
+        "addedByName": { "type": "string", "description": "Name of family member who added the entry" },
+        "familyCode": { "type": "string", "description": "Optional family group code" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "userId", "amount", "type", "category", "account", "date", "createdAt", "updatedAt"]
+    },
+    "Budget": {
+      "title": "Budget",
+      "description": "Monthly spending limit per category",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique budget ID" },
+        "userId": { "type": "string", "description": "Owner user UID" },
+        "category": { "type": "string", "description": "Expense category" },
+        "monthlyLimit": { "type": "number", "description": "Monthly budget limit amount" },
+        "month": { "type": "string", "description": "Budget month YYYY-MM" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "userId", "category", "monthlyLimit", "month", "createdAt", "updatedAt"]
+    },
+    "Subscription": {
+      "title": "Subscription",
+      "description": "Recurring subscription commitment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique subscription ID" },
+        "userId": { "type": "string", "description": "Owner user UID" },
+        "name": { "type": "string", "description": "Service name" },
+        "amount": { "type": "number", "description": "Recurring charge amount" },
+        "billingCycleMonths": { "type": "integer", "description": "Billing cycle in months" },
+        "startDate": { "type": "string", "description": "Start date YYYY-MM-DD" },
+        "endDate": { "type": "string", "description": "Renewal/end date YYYY-MM-DD" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "userId", "name", "amount", "billingCycleMonths", "startDate", "createdAt", "updatedAt"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Active loan and EMI commitment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique loan ID" },
+        "userId": { "type": "string", "description": "Owner user UID" },
+        "name": { "type": "string", "description": "Loan name" },
+        "type": { "type": "string", "description": "Loan category type" },
+        "totalAmount": { "type": "number", "description": "Total principal loan amount" },
+        "monthlyEmi": { "type": "number", "description": "Monthly EMI amount" },
+        "tenureMonths": { "type": "integer", "description": "Loan tenure in months" },
+        "startDate": { "type": "string", "description": "Loan start date YYYY-MM-DD" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "userId", "name", "type", "totalAmount", "monthlyEmi", "tenureMonths", "startDate", "createdAt", "updatedAt"]
+    },
+    "UpcomingPayment": {
+      "title": "UpcomingPayment",
+      "description": "Scheduled upcoming bill or expected payment",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique upcoming payment ID" },
+        "userId": { "type": "string", "description": "Owner user UID" },
+        "description": { "type": "string", "description": "Payment description" },
+        "amount": { "type": "number", "description": "Payment amount" },
+        "dueDate": { "type": "string", "description": "Due date YYYY-MM-DD" },
+        "status": { "type": "string", "description": "Pending or Paid" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "userId", "description", "amount", "dueDate", "status", "createdAt", "updatedAt"]
+    },
+    "UdhaarEntry": {
+      "title": "UdhaarEntry",
+      "description": "Hisab-Kitab lend/borrow ledger entry",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique udhaar entry ID" },
+        "userId": { "type": "string", "description": "Owner user UID" },
+        "personName": { "type": "string", "description": "Friend or customer name" },
+        "phone": { "type": "string", "description": "Optional phone number for WhatsApp reminder" },
+        "amount": { "type": "number", "description": "Amount lent or borrowed" },
+        "type": { "type": "string", "description": "GAVE (Lena Hai) or GOT (Dena Hai)" },
+        "note": { "type": "string", "description": "Reason or split bill note" },
+        "date": { "type": "string", "description": "Date string YYYY-MM-DD" },
+        "isSettled": { "type": "boolean", "description": "Whether the udhaar is settled" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "userId", "personName", "amount", "type", "date", "isSettled", "createdAt", "updatedAt"]
+    },
+    "SavingsGoal": {
+      "title": "SavingsGoal",
+      "description": "Gullak target savings tracker item",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique savings goal ID" },
+        "userId": { "type": "string", "description": "Owner user UID" },
+        "title": { "type": "string", "description": "Goal title e.g. New iPhone" },
+        "emoji": { "type": "string", "description": "Goal icon emoji" },
+        "targetAmount": { "type": "number", "description": "Target savings amount" },
+        "savedAmount": { "type": "number", "description": "Currently saved amount" },
+        "deadline": { "type": "string", "description": "Target month/year deadline" },
+        "colorHex": { "type": "integer", "description": "Accent color hex value" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "userId", "title", "emoji", "targetAmount", "savedAmount", "colorHex", "createdAt", "updatedAt"]
+    },
+    "FamilyMemberDoc": {
+      "title": "FamilyMemberDoc",
+      "description": "Member inside a shared family group",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique member ID" },
+        "familyCode": { "type": "string", "description": "Family group invite code" },
+        "name": { "type": "string", "description": "Member display name" },
+        "relation": { "type": "string", "description": "Role e.g. Family Head, Wife, Husband" },
+        "phone": { "type": "string", "description": "Optional WhatsApp number" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "familyCode", "name", "relation", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User transactions collection"
+    },
+    "/users/{userId}/budgets/{budgetId}": {
+      "schema": { "$ref": "#/entities/Budget" },
+      "description": "User monthly category budgets collection"
+    },
+    "/users/{userId}/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/Subscription" },
+      "description": "User recurring subscriptions collection"
+    },
+    "/users/{userId}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "User loans and EMIs collection"
+    },
+    "/users/{userId}/upcoming_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/UpcomingPayment" },
+      "description": "User upcoming scheduled payments collection"
+    },
+    "/users/{userId}/udhaar_entries/{udhaarId}": {
+      "schema": { "$ref": "#/entities/UdhaarEntry" },
+      "description": "User Hisab-Kitab / Udhaar ledger entries collection"
+    },
+    "/users/{userId}/savings_goals/{goalId}": {
+      "schema": { "$ref": "#/entities/SavingsGoal" },
+      "description": "User Gullak / Savings Goals collection"
+    },
+    "/family_groups/{familyCode}/shared_transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Shared family transactions synced across family members with the same familyCode"
+    },
+    "/family_groups/{familyCode}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/FamilyMemberDoc" },
+      "description": "Shared family members list for a familyCode"
+    }
+  }
+}

@@ -1,0 +1,127 @@
+<resources>
+    <string name="app_name">ExpensePro</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_finance">Finance</string>
+    <string name="nav_accounts">Accounts</string>
+    <string name="nav_gullak">Gullak</string>
+    <string name="nav_more">More</string>
+
+    <!-- Common Actions -->
+    <string name="action_add_transaction">Add Transaction</string>
+    <string name="action_save">Save</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_close">Close</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_view_all">View All</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_check_now">Check Now</string>
+    <string name="action_check_again">Check Again</string>
+    <string name="action_download_install">Download &amp; Install</string>
+
+    <!-- Home Screen -->
+    <string name="home_savings_gullak">Savings Gullak</string>
+    <string name="home_savings_gullak_sub">Target tracker &amp; dreams</string>
+    <string name="home_smart_folder">Smart Folder</string>
+    <string name="home_smart_folder_sub">Recurring, Fuel, Split &amp; Hisab</string>
+    <string name="home_categories">Categories</string>
+    <string name="home_categories_tracked">Tracked this month</string>
+    <string name="home_categories_empty">No categories</string>
+    <string name="home_budgets">Budgets</string>
+    <string name="home_budgets_sub">Manage monthly limits</string>
+    <string name="home_merchants">Merchants</string>
+    <string name="home_merchants_sub">Tracked merchants</string>
+    <string name="home_subscriptions">Subscriptions</string>
+    <string name="home_subscriptions_sub">Active recurring plans</string>
+    <string name="home_accounts">Accounts</string>
+    <string name="home_accounts_sub">Cash, Bank, Cards</string>
+    <string name="home_upcoming">Upcoming</string>
+    <string name="home_upcoming_sub">Manage bills &amp; EMIs</string>
+    <string name="home_partner_family">Partner / Family</string>
+    <string name="home_partner_family_sub">Shared family hub</string>
+    <string name="home_loans_emis">Loans &amp; EMIs</string>
+    <string name="home_recent_activity">RECENT ACTIVITY</string>
+    <string name="home_no_transactions">No transactions yet. Tap \'+\' to create one.</string>
+    <string name="home_search_results">SEARCH RESULTS</string>
+
+    <!-- Global Search & Filter -->
+    <string name="search_placeholder_tx">Search party, note, category, amount…</string>
+    <string name="search_placeholder_udhaar">Search person, phone, note, amount…</string>
+    <string name="filter_all">All</string>
+    <string name="filter_debit">Debit</string>
+    <string name="filter_credit">Credit</string>
+    <string name="filter_transfer">Transfer</string>
+    <string name="filter_bank">Bank</string>
+    <string name="filter_cash">Cash</string>
+    <string name="filter_card">Card</string>
+    <string name="filter_date_range">Date Range</string>
+    <string name="filter_clear_all">Clear Filters</string>
+    <string name="filter_no_matches">No matching records found.</string>
+
+    <!-- Finance Screen -->
+    <string name="finance_title">Finance</string>
+    <string name="finance_subtitle">Track where your money goes</string>
+    <string name="finance_tab_transactions">Transactions</string>
+    <string name="finance_tab_analytics">Analytics</string>
+    <string name="finance_ledger_list">LEDGER LIST</string>
+    <string name="finance_money_in">MONEY IN</string>
+    <string name="finance_money_out">MONEY OUT</string>
+    <string name="finance_net_flow">NET FLOW</string>
+    <string name="finance_spending_trend">Spending Trend</string>
+    <string name="finance_breakdown">Breakdown Analysis</string>
+
+    <!-- More / Settings Screen -->
+    <string name="settings_title">More Options</string>
+    <string name="settings_subtitle">Settings, Language, Backup, Updates &amp; Support</string>
+    <string name="settings_sign_out">Sign Out</string>
+    <string name="settings_app_language">App Language</string>
+    <string name="settings_app_language_sub">Switch app UI between English, Hindi &amp; Gujarati</string>
+    <string name="settings_backup_restore">Backup &amp; Restore (JSON)</string>
+    <string name="settings_backup_restore_sub">Save full JSON backup to Download/ExpensePro or restore anytime</string>
+    <string name="settings_export_backup">Export Backup</string>
+    <string name="settings_restore_backup">Restore Backup</string>
+    <string name="settings_restore_dialog_title">Restore Backup</string>
+    <string name="settings_restore_merge">Merge (Keep Existing)</string>
+    <string name="settings_restore_replace">Replace All Data</string>
+    <string name="settings_upi_id">My UPI ID (For Udhaar QR)</string>
+    <string name="settings_notifications">Notifications &amp; Alerts</string>
+    <string name="settings_notifications_sub">Daily 9 AM/9 PM, Udhaar 7d+, Budget, Limits &amp; Test Alert</string>
+    <string name="settings_recurring">Auto-Recurring Entries</string>
+    <string name="settings_fuel_mileage">Vehicle Fuel &amp; Mileage</string>
+    <string name="settings_help_support">Help &amp; Support (9722556755)</string>
+    <string name="settings_dark_theme">Dark Theme</string>
+    <string name="settings_light_theme">Light Theme</string>
+    <string name="settings_theme_sub">Switch application appearance</string>
+    <string name="settings_biometric_lock">Biometric App Lock</string>
+    <string name="settings_check_update">Check for App Update</string>
+    <string name="settings_update_available">Update Available!</string>
+    <string name="settings_already_updated">Your app is already updated</string>
+    <string name="settings_install_apk">Install &amp; Share App APK</string>
+    <string name="settings_pdf_passbook">PDF Monthly Passbook Statement</string>
+    <string name="settings_udhaar_title">Udhaar / Hisab-Kitab &amp; Split Bill</string>
+    <string name="settings_goals_title">Savings Goals / Gullak</string>
+    <string name="settings_calculator_title">EMI, SIP &amp; GST Calculator</string>
+    <string name="settings_export_excel">Export to Excel (.CSV)</string>
+    <string name="settings_clear_data">Clear All Data (Start at ₹0)</string>
+    <string name="settings_reload_sample">Reload Sample Data</string>
+
+    <!-- Add Transaction Sheet -->
+    <string name="tx_add_title">Add Transaction</string>
+    <string name="tx_edit_title">Edit Transaction</string>
+    <string name="tx_expense">Expense</string>
+    <string name="tx_income">Income</string>
+    <string name="tx_transfer">Transfer</string>
+    <string name="tx_account">Account</string>
+    <string name="tx_category">Category</string>
+    <string name="tx_save_button">Save Transaction</string>
+    <string name="tx_update_button">Update Transaction</string>
+
+    <!-- Udhaar Screen -->
+    <string name="udhaar_title">Udhaar / Hisab-Kitab</string>
+    <string name="udhaar_subtitle">Track Lena Hai / Dena Hai &amp; Reminders</string>
+    <string name="udhaar_gave">You Gave</string>
+    <string name="udhaar_got">You Got</string>
+    <string name="udhaar_pending">Pending</string>
+    <string name="udhaar_settled">Settled</string>
+</resources>
