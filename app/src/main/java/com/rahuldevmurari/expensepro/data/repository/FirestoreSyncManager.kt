@@ -71,6 +71,10 @@ class FirestoreSyncManager(
     private var quickTemplatesListener: ListenerRegistration? = null
     private var recurringListener: ListenerRegistration? = null
     private var fuelLogsListener: ListenerRegistration? = null
+    private var warrantyListener: ListenerRegistration? = null
+    private var investmentsListener: ListenerRegistration? = null
+    private var creditCardBillsListener: ListenerRegistration? = null
+    private var vehicleDocsListener: ListenerRegistration? = null
 
     internal var activeFamilyListenerCode: String = ""
     internal var familyTxInitialLoaded: Boolean = false
@@ -110,6 +114,18 @@ class FirestoreSyncManager(
 
     private val _fuelLogs = MutableStateFlow<List<FuelLog>>(emptyList())
     val fuelLogs: StateFlow<List<FuelLog>> = _fuelLogs.asStateFlow()
+
+    private val _warrantyItems = MutableStateFlow<List<WarrantyItem>>(emptyList())
+    val warrantyItems: StateFlow<List<WarrantyItem>> = _warrantyItems.asStateFlow()
+
+    private val _investments = MutableStateFlow<List<InvestmentItem>>(emptyList())
+    val investments: StateFlow<List<InvestmentItem>> = _investments.asStateFlow()
+
+    private val _creditCardBills = MutableStateFlow<List<CreditCardBill>>(emptyList())
+    val creditCardBills: StateFlow<List<CreditCardBill>> = _creditCardBills.asStateFlow()
+
+    private val _vehicleDocs = MutableStateFlow<List<VehicleDocument>>(emptyList())
+    val vehicleDocs: StateFlow<List<VehicleDocument>> = _vehicleDocs.asStateFlow()
 
     internal val _familyMembers = MutableStateFlow<List<String>>(emptyList())
     val familyMembers: StateFlow<List<String>> = _familyMembers.asStateFlow()
@@ -703,6 +719,133 @@ class FirestoreSyncManager(
                 updatePendingWrites("fuel_logs", pending, snapshot.metadata.isFromCache)
             }
         }
+
+        // 11. Bill & Warranty Vault Real-time Listener (users/{uid}/warranty_vault — metadata only)
+        val warrantyCol = firestore.collection("users").document(uid).collection("warranty_vault")
+        warrantyListener = warrantyCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, warrantyCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _warrantyItems.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        WarrantyItem(
+                            id = doc.getString("id") ?: doc.id,
+                            productName = doc.getString("productName") ?: "",
+                            category = doc.getString("category") ?: "Electronics",
+                            brandOrStore = doc.getString("brandOrStore") ?: "",
+                            purchaseDate = doc.getString("purchaseDate") ?: "",
+                            purchasePrice = (doc.get("purchasePrice") as? Number)?.toDouble() ?: 0.0,
+                            warrantyDuration = doc.getString("warrantyDuration") ?: "1Y",
+                            expiryDate = doc.getString("expiryDate") ?: "",
+                            serialNumber = doc.getString("serialNumber") ?: "",
+                            notes = doc.getString("notes") ?: "",
+                            localImageFileName = doc.getString("localImageFileName") ?: "",
+                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis()
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }.sortedBy { it.expiryDate }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("warranty_vault", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 12. Investments (SIP / FD / RD / LIC / PPF) Real-time Listener
+        val invCol = firestore.collection("users").document(uid).collection("investments")
+        investmentsListener = invCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, invCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _investments.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        InvestmentItem(
+                            id = doc.getString("id") ?: doc.id,
+                            name = doc.getString("name") ?: "",
+                            type = doc.getString("type") ?: "SIP / Mutual Fund",
+                            principalAmount = (doc.get("principalAmount") as? Number)?.toDouble() ?: 0.0,
+                            frequency = doc.getString("frequency") ?: "Monthly",
+                            startDate = doc.getString("startDate") ?: "",
+                            nextDueDate = doc.getString("nextDueDate") ?: "",
+                            maturityDate = doc.getString("maturityDate") ?: "",
+                            expectedReturnPercent = (doc.get("expectedReturnPercent") as? Number)?.toDouble() ?: 10.0,
+                            policyOrFolioNo = doc.getString("policyOrFolioNo") ?: "",
+                            manualCurrentValue = (doc.get("manualCurrentValue") as? Number)?.toDouble(),
+                            notes = doc.getString("notes") ?: "",
+                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis()
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }.sortedBy { it.nextDueDate.ifBlank { it.maturityDate } }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("investments", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 13. Credit Card Bills Real-time Listener
+        val ccCol = firestore.collection("users").document(uid).collection("credit_card_bills")
+        creditCardBillsListener = ccCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, ccCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _creditCardBills.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        CreditCardBill(
+                            id = doc.getString("id") ?: doc.id,
+                            cardName = doc.getString("cardName") ?: "",
+                            last4Digits = doc.getString("last4Digits") ?: "",
+                            statementDate = doc.getString("statementDate") ?: "",
+                            dueDate = doc.getString("dueDate") ?: "",
+                            billAmount = (doc.get("billAmount") as? Number)?.toDouble() ?: 0.0,
+                            minimumDue = (doc.get("minimumDue") as? Number)?.toDouble() ?: 0.0,
+                            notes = doc.getString("notes") ?: "",
+                            lastPaidDate = doc.getString("lastPaidDate") ?: "",
+                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis()
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }.sortedBy { it.dueDate }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("credit_card_bills", pending, snapshot.metadata.isFromCache)
+            }
+        }
+
+        // 14. Vehicle & Document Expiry Real-time Listener
+        val vDocCol = firestore.collection("users").document(uid).collection("vehicle_docs")
+        vehicleDocsListener = vDocCol.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, vDocCol.path)
+                return@addSnapshotListener
+            }
+            if (snapshot != null) {
+                _vehicleDocs.value = snapshot.documents.mapNotNull { doc ->
+                    try {
+                        VehicleDocument(
+                            id = doc.getString("id") ?: doc.id,
+                            title = doc.getString("title") ?: "",
+                            docType = doc.getString("docType") ?: "Insurance",
+                            vehicleOrDocNumber = doc.getString("vehicleOrDocNumber") ?: "",
+                            expiryDate = doc.getString("expiryDate") ?: "",
+                            providerOrGarage = doc.getString("providerOrGarage") ?: "",
+                            notes = doc.getString("notes") ?: "",
+                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis()
+                        )
+                    } catch (_: Exception) {
+                        null
+                    }
+                }.sortedBy { it.expiryDate }
+                val pending = countPendingWrites(snapshot)
+                updatePendingWrites("vehicle_docs", pending, snapshot.metadata.isFromCache)
+            }
+        }
         } catch (t: Throwable) {
             StartupSafety.recordException(TAG, "Failed while attaching Firestore snapshot listeners", t)
             _isCloudConnected.value = false
@@ -817,6 +960,14 @@ class FirestoreSyncManager(
         recurringListener = null
         fuelLogsListener?.remove()
         fuelLogsListener = null
+        warrantyListener?.remove()
+        warrantyListener = null
+        investmentsListener?.remove()
+        investmentsListener = null
+        creditCardBillsListener?.remove()
+        creditCardBillsListener = null
+        vehicleDocsListener?.remove()
+        vehicleDocsListener = null
     }
 
     fun stopSyncing() {
@@ -839,6 +990,10 @@ class FirestoreSyncManager(
         _quickTemplates.value = emptyList()
         _recurringEntries.value = emptyList()
         _fuelLogs.value = emptyList()
+        _warrantyItems.value = emptyList()
+        _investments.value = emptyList()
+        _creditCardBills.value = emptyList()
+        _vehicleDocs.value = emptyList()
         _myUpiId.value = ""
         _familyMembers.value = emptyList()
         _isCloudConnected.value = false

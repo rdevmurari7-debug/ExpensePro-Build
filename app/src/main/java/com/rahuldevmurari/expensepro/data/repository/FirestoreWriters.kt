@@ -11,8 +11,12 @@ import com.rahuldevmurari.expensepro.data.model.RecurringEntry
 import com.rahuldevmurari.expensepro.data.model.SavingsGoal
 import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
+import com.rahuldevmurari.expensepro.data.model.CreditCardBill
+import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
+import com.rahuldevmurari.expensepro.data.model.VehicleDocument
+import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.util.OperationType
 import com.rahuldevmurari.expensepro.util.handleFirestoreError
 import java.text.SimpleDateFormat
@@ -392,6 +396,157 @@ fun FirestoreSyncManager.deleteFuelLogFromCloud(id: String) {
         }
 }
 
+fun FirestoreSyncManager.uploadWarrantyItem(item: WarrantyItem) {
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("warranty_vault").document(item.id)
+    val payload = hashMapOf<String, Any>(
+        "id" to item.id,
+        "userId" to uid,
+        "productName" to item.productName.trim().ifBlank { "Item" }.take(120),
+        "category" to item.category.trim().ifBlank { "Electronics" }.take(60),
+        "brandOrStore" to item.brandOrStore.trim().take(120),
+        "purchaseDate" to item.purchaseDate.trim().take(20),
+        "purchasePrice" to item.purchasePrice.coerceAtLeast(0.0),
+        "warrantyDuration" to item.warrantyDuration.trim().ifBlank { "1Y" }.take(30),
+        "expiryDate" to item.expiryDate.trim().take(20),
+        "serialNumber" to item.serialNumber.trim().take(120),
+        "notes" to item.notes.trim().take(500),
+        "localImageFileName" to item.localImageFileName.trim().take(160),
+        "timestamp" to item.timestamp,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+    docRef.set(payload)
+        .addOnSuccessListener { markCloudSyncedNow() }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+        }
+}
+
+fun FirestoreSyncManager.deleteWarrantyItemFromCloud(id: String) {
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("warranty_vault").document(id)
+    docRef.delete()
+        .addOnSuccessListener { markCloudSyncedNow() }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+        }
+}
+
+fun FirestoreSyncManager.uploadInvestment(item: InvestmentItem) {
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("investments").document(item.id)
+    val payload = hashMapOf<String, Any?>(
+        "id" to item.id,
+        "userId" to uid,
+        "name" to item.name.trim().ifBlank { "Investment" }.take(120),
+        "type" to item.type.trim().ifBlank { "SIP / Mutual Fund" }.take(60),
+        "principalAmount" to item.principalAmount.coerceAtLeast(0.0),
+        "frequency" to item.frequency.trim().ifBlank { "Monthly" }.take(40),
+        "startDate" to item.startDate.trim().take(20),
+        "nextDueDate" to item.nextDueDate.trim().take(20),
+        "maturityDate" to item.maturityDate.trim().take(20),
+        "expectedReturnPercent" to item.expectedReturnPercent.coerceIn(0.0, 100.0),
+        "policyOrFolioNo" to item.policyOrFolioNo.trim().take(100),
+        "manualCurrentValue" to item.manualCurrentValue?.coerceAtLeast(0.0),
+        "notes" to item.notes.trim().take(500),
+        "timestamp" to item.timestamp,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+    docRef.set(payload)
+        .addOnSuccessListener { markCloudSyncedNow() }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+        }
+}
+
+fun FirestoreSyncManager.deleteInvestmentFromCloud(id: String) {
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("investments").document(id)
+    docRef.delete()
+        .addOnSuccessListener { markCloudSyncedNow() }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+        }
+}
+
+fun FirestoreSyncManager.uploadCreditCardBill(bill: CreditCardBill) {
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("credit_card_bills").document(bill.id)
+    val payload = hashMapOf<String, Any>(
+        "id" to bill.id,
+        "userId" to uid,
+        "cardName" to bill.cardName.trim().ifBlank { "Credit Card" }.take(120),
+        "last4Digits" to bill.last4Digits.filter { it.isDigit() }.take(4),
+        "statementDate" to bill.statementDate.trim().take(20),
+        "dueDate" to bill.dueDate.trim().take(20),
+        "billAmount" to bill.billAmount.coerceAtLeast(0.0),
+        "minimumDue" to bill.minimumDue.coerceAtLeast(0.0),
+        "notes" to bill.notes.trim().take(500),
+        "lastPaidDate" to bill.lastPaidDate.trim().take(20),
+        "timestamp" to bill.timestamp,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+    docRef.set(payload)
+        .addOnSuccessListener { markCloudSyncedNow() }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+        }
+}
+
+fun FirestoreSyncManager.deleteCreditCardBillFromCloud(id: String) {
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("credit_card_bills").document(id)
+    docRef.delete()
+        .addOnSuccessListener { markCloudSyncedNow() }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+        }
+}
+
+fun FirestoreSyncManager.uploadVehicleDoc(docItem: VehicleDocument) {
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("vehicle_docs").document(docItem.id)
+    val payload = hashMapOf<String, Any>(
+        "id" to docItem.id,
+        "userId" to uid,
+        "title" to docItem.title.trim().ifBlank { "Vehicle Doc" }.take(120),
+        "docType" to docItem.docType.trim().ifBlank { "Insurance" }.take(60),
+        "vehicleOrDocNumber" to docItem.vehicleOrDocNumber.trim().take(80),
+        "expiryDate" to docItem.expiryDate.trim().take(20),
+        "providerOrGarage" to docItem.providerOrGarage.trim().take(120),
+        "notes" to docItem.notes.trim().take(500),
+        "timestamp" to docItem.timestamp,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+    docRef.set(payload)
+        .addOnSuccessListener { markCloudSyncedNow() }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+        }
+}
+
+fun FirestoreSyncManager.deleteVehicleDocFromCloud(id: String) {
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("vehicle_docs").document(id)
+    docRef.delete()
+        .addOnSuccessListener { markCloudSyncedNow() }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+        }
+}
+
 /**
  * Non-blocking offline-first clear: deletes all known documents from local Firestore cache
  * immediately via WriteBatch (without awaiting server confirmation), and also sweeps local
@@ -412,7 +567,11 @@ fun FirestoreSyncManager.clearAllUserData() {
             "savings_goals" to savingsGoals.value.map { it.id },
             "quick_templates" to quickTemplates.value.map { it.id },
             "recurring_entries" to recurringEntries.value.map { it.id },
-            "fuel_logs" to fuelLogs.value.map { it.id }
+            "fuel_logs" to fuelLogs.value.map { it.id },
+            "warranty_vault" to warrantyItems.value.map { it.id },
+            "investments" to investments.value.map { it.id },
+            "credit_card_bills" to creditCardBills.value.map { it.id },
+            "vehicle_docs" to vehicleDocs.value.map { it.id }
         )
 
         val knownRefs = knownCollections.flatMap { (colName, ids) ->

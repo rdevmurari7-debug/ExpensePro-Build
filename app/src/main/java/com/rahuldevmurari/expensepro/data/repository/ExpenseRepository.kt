@@ -9,8 +9,12 @@ import com.rahuldevmurari.expensepro.data.model.RecurringEntry
 import com.rahuldevmurari.expensepro.data.model.SavingsGoal
 import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
+import com.rahuldevmurari.expensepro.data.model.CreditCardBill
+import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
+import com.rahuldevmurari.expensepro.data.model.VehicleDocument
+import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.util.StartupSafety
 import kotlinx.coroutines.flow.StateFlow
 import java.text.SimpleDateFormat
@@ -45,6 +49,10 @@ class ExpenseRepository(
     val quickTemplates: StateFlow<List<QuickTemplate>> = firestoreSyncManager.quickTemplates
     val recurringEntries: StateFlow<List<RecurringEntry>> = firestoreSyncManager.recurringEntries
     val fuelLogs: StateFlow<List<FuelLog>> = firestoreSyncManager.fuelLogs
+    val warrantyItems: StateFlow<List<WarrantyItem>> = firestoreSyncManager.warrantyItems
+    val investments: StateFlow<List<InvestmentItem>> = firestoreSyncManager.investments
+    val creditCardBills: StateFlow<List<CreditCardBill>> = firestoreSyncManager.creditCardBills
+    val vehicleDocs: StateFlow<List<VehicleDocument>> = firestoreSyncManager.vehicleDocs
     val familyMembers: StateFlow<List<String>> = firestoreSyncManager.familyMembers
 
     val userDisplayName: StateFlow<String> = firestoreSyncManager.userDisplayName
@@ -220,6 +228,38 @@ class ExpenseRepository(
         firestoreSyncManager.deleteFuelLogFromCloud(id)
     }
 
+    fun saveWarrantyItem(item: WarrantyItem) {
+        firestoreSyncManager.uploadWarrantyItem(item)
+    }
+
+    fun deleteWarrantyItem(id: String) {
+        firestoreSyncManager.deleteWarrantyItemFromCloud(id)
+    }
+
+    fun saveInvestment(item: InvestmentItem) {
+        firestoreSyncManager.uploadInvestment(item)
+    }
+
+    fun deleteInvestment(id: String) {
+        firestoreSyncManager.deleteInvestmentFromCloud(id)
+    }
+
+    fun saveCreditCardBill(bill: CreditCardBill) {
+        firestoreSyncManager.uploadCreditCardBill(bill)
+    }
+
+    fun deleteCreditCardBill(id: String) {
+        firestoreSyncManager.deleteCreditCardBillFromCloud(id)
+    }
+
+    fun saveVehicleDoc(doc: VehicleDocument) {
+        firestoreSyncManager.uploadVehicleDoc(doc)
+    }
+
+    fun deleteVehicleDoc(id: String) {
+        firestoreSyncManager.deleteVehicleDocFromCloud(id)
+    }
+
     fun clearAllDataToZero() {
         firestoreSyncManager.clearAllUserData()
     }
@@ -241,6 +281,10 @@ class ExpenseRepository(
         bundle.loans.forEach { firestoreSyncManager.uploadLoan(it) }
         bundle.upcomingPayments.forEach { firestoreSyncManager.uploadUpcoming(it) }
         bundle.recurringEntries.forEach { firestoreSyncManager.uploadRecurringEntry(it) }
+        bundle.warrantyItems.forEach { firestoreSyncManager.uploadWarrantyItem(it) }
+        bundle.investments.forEach { firestoreSyncManager.uploadInvestment(it) }
+        bundle.creditCardBills.forEach { firestoreSyncManager.uploadCreditCardBill(it) }
+        bundle.vehicleDocs.forEach { firestoreSyncManager.uploadVehicleDoc(it) }
     }
 
     fun reloadSampleData() {

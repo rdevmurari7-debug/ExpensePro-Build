@@ -159,6 +159,69 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidWarrantyItem(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 120 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             (!('brandOrStore' in data) || (data.brandOrStore is string && data.brandOrStore.size() <= 120)) &&
+             data.purchaseDate is string && data.purchaseDate.size() <= 20 &&
+             data.purchasePrice is number && data.purchasePrice >= 0 &&
+             data.warrantyDuration is string && data.warrantyDuration.size() <= 30 &&
+             data.expiryDate is string && data.expiryDate.size() <= 20 &&
+             (!('serialNumber' in data) || (data.serialNumber is string && data.serialNumber.size() <= 120)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('localImageFileName' in data) || (data.localImageFileName is string && data.localImageFileName.size() <= 160)) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInvestment(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.type is string && data.type.size() >= 1 && data.type.size() <= 60 &&
+             data.principalAmount is number && data.principalAmount >= 0 &&
+             data.frequency is string && data.frequency.size() >= 1 && data.frequency.size() <= 40 &&
+             data.startDate is string && data.startDate.size() <= 20 &&
+             (!('nextDueDate' in data) || (data.nextDueDate is string && data.nextDueDate.size() <= 20)) &&
+             data.maturityDate is string && data.maturityDate.size() <= 20 &&
+             data.expectedReturnPercent is number && data.expectedReturnPercent >= 0 && data.expectedReturnPercent <= 100 &&
+             (!('policyOrFolioNo' in data) || (data.policyOrFolioNo is string && data.policyOrFolioNo.size() <= 100)) &&
+             (!('manualCurrentValue' in data) || data.manualCurrentValue == null || (data.manualCurrentValue is number && data.manualCurrentValue >= 0)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCreditCardBill(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.cardName is string && data.cardName.size() >= 1 && data.cardName.size() <= 120 &&
+             (!('last4Digits' in data) || (data.last4Digits is string && data.last4Digits.size() <= 10)) &&
+             (!('statementDate' in data) || (data.statementDate is string && data.statementDate.size() <= 20)) &&
+             data.dueDate is string && data.dueDate.size() <= 20 &&
+             data.billAmount is number && data.billAmount >= 0 &&
+             data.minimumDue is number && data.minimumDue >= 0 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('lastPaidDate' in data) || (data.lastPaidDate is string && data.lastPaidDate.size() <= 20)) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVehicleDoc(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.docType is string && data.docType.size() >= 1 && data.docType.size() <= 60 &&
+             (!('vehicleOrDocNumber' in data) || (data.vehicleOrDocNumber is string && data.vehicleOrDocNumber.size() <= 80)) &&
+             data.expiryDate is string && data.expiryDate.size() <= 20 &&
+             (!('providerOrGarage' in data) || (data.providerOrGarage is string && data.providerOrGarage.size() <= 120)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     function isValidFamilyMember(data) {
       return data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
              (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
@@ -346,6 +409,91 @@ service cloud.firestore {
                          isValidFuelLog(incoming());
 
         allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Bill & Warranty Vault Subcollection (text metadata only; bill photos stay local)
+      match /warranty_items/{itemId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == userId &&
+                         isValidWarrantyItem(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == existing().userId &&
+                         isValidWarrantyItem(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Bill & Warranty Vault Subcollection (canonical path)
+      match /warranty_vault/{itemId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == userId &&
+                         isValidWarrantyItem(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == existing().userId &&
+                         isValidWarrantyItem(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Investments (SIP / FD / RD / LIC / PPF) Subcollection
+      match /investments/{itemId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == userId &&
+                         isValidInvestment(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == existing().userId &&
+                         isValidInvestment(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Credit Card Bills Subcollection
+      match /credit_card_bills/{itemId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == userId &&
+                         isValidCreditCardBill(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == existing().userId &&
+                         isValidCreditCardBill(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
+
+      // Vehicle & Document Expiry Subcollection
+      match /vehicle_docs/{itemId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == userId &&
+                         isValidVehicleDoc(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(itemId) &&
+                         incoming().userId == existing().userId &&
+                         isValidVehicleDoc(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(itemId);
       }
     }
 

@@ -13,6 +13,10 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.rahuldevmurari.expensepro.auth.AuthManager
+import com.rahuldevmurari.expensepro.data.model.CreditCardBill
+import com.rahuldevmurari.expensepro.data.model.InvestmentItem
+import com.rahuldevmurari.expensepro.data.model.VehicleDocument
+import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.google.firebase.firestore.FieldValue
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
@@ -234,6 +238,184 @@ class RecurringAndAlertsWorker(
             NotificationHelper.markSent(ctx, "monthly_passbook", currentYm)
         }
 
+        // 8. Bill & Warranty Vault safety-net check (15d, 7d, 1d, and expiry date)
+        try {
+            val warrantySnap = userRef.collection("warranty_vault").get().await()
+            val reminderDays = setOf(15, 7, 1, 0)
+            for (doc in warrantySnap.documents) {
+                val warId = doc.getString("id") ?: doc.id
+                val prodName = doc.getString("productName") ?: continue
+                val expDate = doc.getString("expiryDate") ?: continue
+                val daysLeft = WarrantyVaultHelper.daysUntilExpiry(expDate).toInt()
+                if (daysLeft in reminderDays) {
+                    val markerKey = "war_${warId}_$daysLeft"
+                    if (!NotificationHelper.hasSentMarker(ctx, markerKey, todayStr)) {
+                        NotificationHelper.notifyWarrantyExpiry(ctx, warId, prodName, daysLeft, expDate)
+                        NotificationHelper.markSent(ctx, markerKey, todayStr)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("RecurringAlertsWorker", "Warranty check skipped: ${e.message}")
+        }
+
+        // 9. Investments due & maturity safety-net check (15d, 7d, 3d, 1d, 0d)
+        try {
+            val invSnap = userRef.collection("investments").get().await()
+            val invDays = setOf(15, 7, 3, 1, 0)
+            for (doc in invSnap.documents) {
+                val invId = doc.getString("id") ?: doc.id
+                val name = doc.getString("name") ?: continue
+                val nextDue = doc.getString("nextDueDate") ?: ""
+                if (nextDue.isNotBlank()) {
+                    val dDue = WarrantyVaultHelper.daysUntilExpiry(nextDue).toInt()
+                    if (dDue in invDays) {
+                        val key = "inv_${invId}_due_$dDue"
+                        if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
+                            NotificationHelper.notifyInvestmentAlert(ctx, invId, name, dDue, nextDue, isMaturity = false)
+                            NotificationHelper.markSent(ctx, key, todayStr)
+                        }
+                    }
+                }
+                val maturity = doc.getString("maturityDate") ?: ""
+                if (maturity.isNotBlank()) {
+                    val dMat = WarrantyVaultHelper.daysUntilExpiry(maturity).toInt()
+                    if (dMat in invDays) {
+                        val key = "inv_${invId}_mat_$dMat"
+                        if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
+                            NotificationHelper.notifyInvestmentAlert(ctx, invId, name, dMat, maturity, isMaturity = true)
+                            NotificationHelper.markSent(ctx, key, todayStr)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("RecurringAlertsWorker", "Investments check skipped: ${e.message}")
+        }
+
+        // 10. Credit Card Bills safety-net check (7d, 3d, 1d, 0d)
+        try {
+            val ccSnap = userRef.collection("credit_card_bills").get().await()
+            val ccDays = setOf(7, 3, 1, 0)
+            for (doc in ccSnap.documents) {
+                val billId = doc.getString("id") ?: doc.id
+                val cardName = doc.getString("cardName") ?: continue
+                val last4 = doc.getString("last4Digits") ?: ""
+                val dueDate = doc.getString("dueDate") ?: continue
+                val billAmount = (doc.get("billAmount") as? Number)?.toDouble() ?: 0.0
+                val dLeft = WarrantyVaultHelper.daysUntilExpiry(dueDate).toInt()
+                if (dLeft in ccDays) {
+                    val key = "cc_${billId}_$dLeft"
+                    if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
+                        NotificationHelper.notifyCreditCardDue(ctx, billId, cardName, last4, dLeft, dueDate, billAmount)
+                        NotificationHelper.markSent(ctx, key, todayStr)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("RecurringAlertsWorker", "Credit card bills check skipped: ${e.message}")
+        }
+
+        // 11. Vehicle & Document Expiry safety-net check (15d, 7d, 3d, 1d, 0d)
+        try {
+            val vSnap = userRef.collection("vehicle_docs").get().await()
+            val vDays = setOf(15, 7, 3, 1, 0)
+            for (doc in vSnap.documents) {
+                val docId = doc.getString("id") ?: doc.id
+                val title = doc.getString("title") ?: continue
+                val docType = doc.getString("docType") ?: "Document"
+                val expDate = doc.getString("expiryDate") ?: continue
+                val dLeft = WarrantyVaultHelper.daysUntilExpiry(expDate).toInt()
+                if (dLeft in vDays) {
+                    val key = "vdoc_${docId}_$dLeft"
+                    if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
+                        NotificationHelper.notifyVehicleDocExpiry(ctx, docId, title, docType, dLeft, expDate)
+                        NotificationHelper.markSent(ctx, key, todayStr)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("RecurringAlertsWorker", "Vehicle docs check skipped: ${e.message}")
+        }
+
+        return Result.success()
+    }
+}
+
+class WarrantyExpiryReminderWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        val warrantyId = inputData.getString(ExpenseWorkScheduler.KEY_WARRANTY_ID) ?: return Result.success()
+        val productName = inputData.getString(ExpenseWorkScheduler.KEY_PRODUCT_NAME) ?: return Result.success()
+        val daysBefore = inputData.getInt(ExpenseWorkScheduler.KEY_DAYS_BEFORE, 0)
+        val expiryDate = inputData.getString(ExpenseWorkScheduler.KEY_EXPIRY_DATE) ?: ""
+
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val markerKey = "war_${warrantyId}_$daysBefore"
+        if (!NotificationHelper.hasSentMarker(ctx, markerKey, todayStr)) {
+            NotificationHelper.notifyWarrantyExpiry(
+                context = ctx,
+                warrantyId = warrantyId,
+                productName = productName,
+                daysBefore = daysBefore,
+                expiryDate = expiryDate
+            )
+            NotificationHelper.markSent(ctx, markerKey, todayStr)
+        }
+        return Result.success()
+    }
+}
+
+class SmartFolderReminderWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        val kind = inputData.getString(ExpenseWorkScheduler.KEY_SF_KIND) ?: return Result.success()
+        val itemId = inputData.getString(ExpenseWorkScheduler.KEY_SF_ITEM_ID) ?: return Result.success()
+        val title = inputData.getString(ExpenseWorkScheduler.KEY_SF_TITLE) ?: return Result.success()
+        val subText = inputData.getString(ExpenseWorkScheduler.KEY_SF_SUBTEXT) ?: ""
+        val targetDate = inputData.getString(ExpenseWorkScheduler.KEY_SF_DATE) ?: ""
+        val daysBefore = inputData.getInt(ExpenseWorkScheduler.KEY_SF_DAYS_BEFORE, 0)
+        val amount = inputData.getDouble(ExpenseWorkScheduler.KEY_SF_AMOUNT, 0.0)
+
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        when (kind) {
+            ExpenseWorkScheduler.KIND_INVESTMENT_DUE -> {
+                val key = "inv_${itemId}_due_$daysBefore"
+                if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
+                    NotificationHelper.notifyInvestmentAlert(ctx, itemId, title, daysBefore, targetDate, isMaturity = false)
+                    NotificationHelper.markSent(ctx, key, todayStr)
+                }
+            }
+            ExpenseWorkScheduler.KIND_INVESTMENT_MATURITY -> {
+                val key = "inv_${itemId}_mat_$daysBefore"
+                if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
+                    NotificationHelper.notifyInvestmentAlert(ctx, itemId, title, daysBefore, targetDate, isMaturity = true)
+                    NotificationHelper.markSent(ctx, key, todayStr)
+                }
+            }
+            ExpenseWorkScheduler.KIND_CREDIT_CARD -> {
+                val key = "cc_${itemId}_$daysBefore"
+                if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
+                    NotificationHelper.notifyCreditCardDue(ctx, itemId, title, subText, daysBefore, targetDate, amount)
+                    NotificationHelper.markSent(ctx, key, todayStr)
+                }
+            }
+            ExpenseWorkScheduler.KIND_VEHICLE_DOC -> {
+                val key = "vdoc_${itemId}_$daysBefore"
+                if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
+                    NotificationHelper.notifyVehicleDocExpiry(ctx, itemId, title, subText.ifBlank { "Document" }, daysBefore, targetDate)
+                    NotificationHelper.markSent(ctx, key, todayStr)
+                }
+            }
+        }
         return Result.success()
     }
 }
@@ -241,6 +423,252 @@ class RecurringAndAlertsWorker(
 object ExpenseWorkScheduler {
     private const val PERIODIC_WORK_NAME = "expensepro_recurring_and_alerts_periodic"
     private const val IMMEDIATE_WORK_NAME = "expensepro_recurring_and_alerts_now"
+
+    const val KEY_WARRANTY_ID = "warranty_id"
+    const val KEY_PRODUCT_NAME = "warranty_product_name"
+    const val KEY_DAYS_BEFORE = "warranty_days_before"
+    const val KEY_EXPIRY_DATE = "warranty_expiry_date"
+
+    const val KEY_SF_KIND = "sf_kind"
+    const val KEY_SF_ITEM_ID = "sf_item_id"
+    const val KEY_SF_TITLE = "sf_title"
+    const val KEY_SF_SUBTEXT = "sf_subtext"
+    const val KEY_SF_DATE = "sf_date"
+    const val KEY_SF_DAYS_BEFORE = "sf_days_before"
+    const val KEY_SF_AMOUNT = "sf_amount"
+
+    const val KIND_INVESTMENT_DUE = "investment_due"
+    const val KIND_INVESTMENT_MATURITY = "investment_maturity"
+    const val KIND_CREDIT_CARD = "credit_card"
+    const val KIND_VEHICLE_DOC = "vehicle_doc"
+
+    private val WARRANTY_REMINDER_OFFSETS_DAYS = listOf(15, 7, 1, 0)
+    private val INVESTMENT_REMINDER_OFFSETS_DAYS = listOf(15, 7, 3, 1, 0)
+    private val CREDIT_CARD_REMINDER_OFFSETS_DAYS = listOf(7, 3, 1, 0)
+    private val VEHICLE_DOC_REMINDER_OFFSETS_DAYS = listOf(15, 7, 3, 1, 0)
+
+    private fun warrantyWorkTag(warrantyId: String): String = "warranty_reminder_$warrantyId"
+    private fun investmentWorkTag(id: String): String = "investment_reminder_$id"
+    private fun creditCardWorkTag(id: String): String = "credit_card_reminder_$id"
+    private fun vehicleDocWorkTag(id: String): String = "vehicle_doc_reminder_$id"
+
+    fun scheduleWarrantyReminders(context: Context, item: WarrantyItem) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            cancelWarrantyReminders(appCtx, item.id)
+
+            val expiryCal = WarrantyVaultHelper.parseIsoToCalendar(item.expiryDate) ?: return
+            NotificationHelper.ensureChannels(appCtx)
+            val nowMs = System.currentTimeMillis()
+            val workManager = WorkManager.getInstance(appCtx)
+            val tag = warrantyWorkTag(item.id)
+
+            WARRANTY_REMINDER_OFFSETS_DAYS.forEach { daysBefore ->
+                val triggerCal = (expiryCal.clone() as Calendar).apply {
+                    add(Calendar.DAY_OF_YEAR, -daysBefore)
+                    set(Calendar.HOUR_OF_DAY, 9)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val delayMs = triggerCal.timeInMillis - nowMs
+                if (delayMs > 0L) {
+                    val data = workDataOf(
+                        KEY_WARRANTY_ID to item.id,
+                        KEY_PRODUCT_NAME to item.productName,
+                        KEY_DAYS_BEFORE to daysBefore,
+                        KEY_EXPIRY_DATE to item.expiryDate
+                    )
+                    val request = OneTimeWorkRequestBuilder<WarrantyExpiryReminderWorker>()
+                        .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                        .setInputData(data)
+                        .addTag(tag)
+                        .build()
+                    workManager.enqueueUniqueWork(
+                        "warranty_rem_${item.id}_${daysBefore}d",
+                        ExistingWorkPolicy.REPLACE,
+                        request
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule warranty reminders", t)
+        }
+    }
+
+    fun cancelWarrantyReminders(context: Context, warrantyId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            WorkManager.getInstance(appCtx).cancelAllWorkByTag(warrantyWorkTag(warrantyId))
+            NotificationHelper.cancelWarrantyReminderNotifications(appCtx, warrantyId)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel warranty reminders", t)
+        }
+    }
+
+    private fun enqueueDateOffsets(
+        appCtx: Context,
+        kind: String,
+        itemId: String,
+        title: String,
+        subText: String,
+        targetIsoDate: String,
+        amount: Double,
+        offsetsDays: List<Int>,
+        workTag: String,
+        uniquePrefix: String
+    ) {
+        val targetCal = WarrantyVaultHelper.parseIsoToCalendar(targetIsoDate) ?: return
+        NotificationHelper.ensureChannels(appCtx)
+        val nowMs = System.currentTimeMillis()
+        val wm = WorkManager.getInstance(appCtx)
+
+        offsetsDays.forEach { daysBefore ->
+            val triggerCal = (targetCal.clone() as Calendar).apply {
+                add(Calendar.DAY_OF_YEAR, -daysBefore)
+                set(Calendar.HOUR_OF_DAY, 9)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val delayMs = triggerCal.timeInMillis - nowMs
+            if (delayMs > 0L) {
+                val data = workDataOf(
+                    KEY_SF_KIND to kind,
+                    KEY_SF_ITEM_ID to itemId,
+                    KEY_SF_TITLE to title,
+                    KEY_SF_SUBTEXT to subText,
+                    KEY_SF_DATE to targetIsoDate,
+                    KEY_SF_DAYS_BEFORE to daysBefore,
+                    KEY_SF_AMOUNT to amount
+                )
+                val req = OneTimeWorkRequestBuilder<SmartFolderReminderWorker>()
+                    .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                    .setInputData(data)
+                    .addTag(workTag)
+                    .build()
+                wm.enqueueUniqueWork(
+                    "${uniquePrefix}_${itemId}_${daysBefore}d",
+                    ExistingWorkPolicy.REPLACE,
+                    req
+                )
+            }
+        }
+    }
+
+    fun scheduleInvestmentReminders(context: Context, item: InvestmentItem) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            cancelInvestmentReminders(appCtx, item.id)
+            val tag = investmentWorkTag(item.id)
+            if (item.nextDueDate.isNotBlank()) {
+                enqueueDateOffsets(
+                    appCtx = appCtx,
+                    kind = KIND_INVESTMENT_DUE,
+                    itemId = item.id,
+                    title = item.name,
+                    subText = item.type,
+                    targetIsoDate = item.nextDueDate,
+                    amount = item.principalAmount,
+                    offsetsDays = INVESTMENT_REMINDER_OFFSETS_DAYS,
+                    workTag = tag,
+                    uniquePrefix = "inv_due"
+                )
+            }
+            if (item.maturityDate.isNotBlank()) {
+                enqueueDateOffsets(
+                    appCtx = appCtx,
+                    kind = KIND_INVESTMENT_MATURITY,
+                    itemId = item.id,
+                    title = item.name,
+                    subText = item.type,
+                    targetIsoDate = item.maturityDate,
+                    amount = item.principalAmount,
+                    offsetsDays = INVESTMENT_REMINDER_OFFSETS_DAYS,
+                    workTag = tag,
+                    uniquePrefix = "inv_mat"
+                )
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule investment reminders", t)
+        }
+    }
+
+    fun cancelInvestmentReminders(context: Context, investmentId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            WorkManager.getInstance(appCtx).cancelAllWorkByTag(investmentWorkTag(investmentId))
+            NotificationHelper.cancelInvestmentNotifications(appCtx, investmentId)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel investment reminders", t)
+        }
+    }
+
+    fun scheduleCreditCardReminders(context: Context, bill: CreditCardBill) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            cancelCreditCardReminders(appCtx, bill.id)
+            if (bill.dueDate.isNotBlank()) {
+                enqueueDateOffsets(
+                    appCtx = appCtx,
+                    kind = KIND_CREDIT_CARD,
+                    itemId = bill.id,
+                    title = bill.cardName,
+                    subText = bill.last4Digits,
+                    targetIsoDate = bill.dueDate,
+                    amount = bill.billAmount,
+                    offsetsDays = CREDIT_CARD_REMINDER_OFFSETS_DAYS,
+                    workTag = creditCardWorkTag(bill.id),
+                    uniquePrefix = "cc_due"
+                )
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule credit card reminders", t)
+        }
+    }
+
+    fun cancelCreditCardReminders(context: Context, billId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            WorkManager.getInstance(appCtx).cancelAllWorkByTag(creditCardWorkTag(billId))
+            NotificationHelper.cancelCreditCardNotifications(appCtx, billId)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel credit card reminders", t)
+        }
+    }
+
+    fun scheduleVehicleDocReminders(context: Context, doc: VehicleDocument) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            cancelVehicleDocReminders(appCtx, doc.id)
+            if (doc.expiryDate.isNotBlank()) {
+                enqueueDateOffsets(
+                    appCtx = appCtx,
+                    kind = KIND_VEHICLE_DOC,
+                    itemId = doc.id,
+                    title = doc.title,
+                    subText = doc.docType,
+                    targetIsoDate = doc.expiryDate,
+                    amount = 0.0,
+                    offsetsDays = VEHICLE_DOC_REMINDER_OFFSETS_DAYS,
+                    workTag = vehicleDocWorkTag(doc.id),
+                    uniquePrefix = "vdoc_exp"
+                )
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule vehicle doc reminders", t)
+        }
+    }
+
+    fun cancelVehicleDocReminders(context: Context, docId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            WorkManager.getInstance(appCtx).cancelAllWorkByTag(vehicleDocWorkTag(docId))
+            NotificationHelper.cancelVehicleDocNotifications(appCtx, docId)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel vehicle doc reminders", t)
+        }
+    }
 
     fun scheduleAll(context: Context) {
         try {
@@ -271,90 +699,6 @@ object ExpenseWorkScheduler {
             )
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseWorkScheduler", "Could not enqueue immediate check", t)
-        }
-    }
-
-    private fun upiReminderTag(upiId: String): String = "upi_pending_reminder_$upiId"
-
-    /**
-     * Schedules 4 reminder-only Android notifications at +3h, +6h, +12h, and +24h
-     * for a detected UPI payment until the user manually saves or dismisses it.
-     */
-    fun scheduleUpiReminders(context: Context, upiId: String) {
-        if (upiId.isBlank()) return
-        try {
-            val appCtx = context.applicationContext ?: context
-            NotificationHelper.ensureChannels(appCtx)
-            val wm = WorkManager.getInstance(appCtx)
-            val tag = upiReminderTag(upiId)
-            val scheduleHours = listOf(3L, 6L, 12L, 24L)
-            scheduleHours.forEach { hours ->
-                val req = OneTimeWorkRequestBuilder<UpiPendingReminderWorker>()
-                    .setInitialDelay(hours, TimeUnit.HOURS)
-                    .setInputData(
-                        workDataOf(
-                            UpiPendingReminderWorker.KEY_UPI_ID to upiId,
-                            UpiPendingReminderWorker.KEY_HOURS_ELAPSED to hours.toInt()
-                        )
-                    )
-                    .addTag(tag)
-                    .build()
-                wm.enqueueUniqueWork(
-                    "upi_rem_${upiId}_${hours}h",
-                    ExistingWorkPolicy.REPLACE,
-                    req
-                )
-            }
-        } catch (t: Throwable) {
-            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule UPI reminders", t)
-        }
-    }
-
-    /**
-     * Cancels all remaining +3h/+6h/+12h/+24h WorkManager reminders and any active
-     * notification immediately once the pending UPI entry is saved or dismissed.
-     */
-    fun cancelUpiReminders(context: Context, upiId: String) {
-        if (upiId.isBlank()) return
-        try {
-            val appCtx = context.applicationContext ?: context
-            WorkManager.getInstance(appCtx).cancelAllWorkByTag(upiReminderTag(upiId))
-            NotificationHelper.cancelUpiReminderNotification(appCtx, upiId)
-        } catch (t: Throwable) {
-            StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel UPI reminders", t)
-        }
-    }
-}
-
-class UpiPendingReminderWorker(
-    appContext: Context,
-    workerParams: WorkerParameters
-) : CoroutineWorker(appContext, workerParams) {
-
-    companion object {
-        const val KEY_UPI_ID = "upi_id"
-        const val KEY_HOURS_ELAPSED = "hours_elapsed"
-    }
-
-    override suspend fun doWork(): Result {
-        return try {
-            val upiId = inputData.getString(KEY_UPI_ID).orEmpty()
-            val hours = inputData.getInt(KEY_HOURS_ELAPSED, 3)
-            if (upiId.isBlank()) return Result.success()
-
-            // Verify item is still pending (if user saved or dismissed it, do nothing)
-            val pendingItem = PendingUpiStore.findById(applicationContext, upiId)
-                ?: return Result.success()
-
-            NotificationHelper.notifyPendingUpiEntry(
-                context = applicationContext,
-                item = pendingItem,
-                hoursElapsed = hours
-            )
-            Result.success()
-        } catch (t: Throwable) {
-            StartupSafety.recordException("UpiPendingReminderWorker", "Failed running UPI reminder worker", t)
-            Result.success()
         }
     }
 }

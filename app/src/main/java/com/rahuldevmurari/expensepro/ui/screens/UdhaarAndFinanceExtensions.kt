@@ -27,16 +27,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.ui.components.DatePickerField
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.MonthlyMetrics
+import com.rahuldevmurari.expensepro.util.AppLanguageManager
 import com.rahuldevmurari.expensepro.util.DeviceHelpers
 import com.rahuldevmurari.expensepro.util.PhoneContactItem
 import com.rahuldevmurari.expensepro.util.QrAndUpiHelper
@@ -632,53 +636,408 @@ fun WhatsAppLanguagePickerDialog(
     entry: UdhaarEntry,
     userName: String,
     myUpiId: String,
+    onSaveMyUpiId: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val activeAppLang by AppLanguageManager.currentLanguage.collectAsState()
+    var selectedLang by remember(activeAppLang) {
+        mutableStateOf(
+            when (activeAppLang.lowercase(Locale.US)) {
+                "hi" -> "HI"
+                "gu" -> "GU"
+                else -> "EN"
+            }
+        )
+    }
+    var pendingUpiMode by remember { mutableStateOf<String?>(null) } // "UPI" or "QR" when UPI ID is missing
+    var draftUpiId by remember(myUpiId) { mutableStateOf(myUpiId) }
+
+    val pendingAmt = if (!entry.isSettled && (entry.remainingAmount > 0.0 || entry.paidAmount > 0.0)) {
+        entry.remainingAmount
+    } else {
+        entry.amount
+    }
+
+    fun sendWithUpi(upi: String) {
+        val cleanUpi = upi.trim()
+        val msg = QrAndUpiHelper.buildUdhaarReminderMessage(selectedLang, entry, userName, cleanUpi)
+        val finalMsg = if (entry.type != "GAVE" && cleanUpi.isNotBlank() && !msg.contains(cleanUpi)) {
+            "$msg\nUPI ID: $cleanUpi"
+        } else {
+            msg
+        }
+        QrAndUpiHelper.openWhatsAppTextMessage(context, entry.phone, finalMsg)
+        onDismiss()
+    }
+
+    fun sendWithQrAndUpi(upi: String) {
+        val cleanUpi = upi.trim()
+        val upiUri = QrAndUpiHelper.buildUpiUri(
+            pa = cleanUpi,
+            pn = userName,
+            amount = pendingAmt,
+            note = entry.note.ifBlank { "Udhaar Settlement" }
+        )
+        val bitmap = QrAndUpiHelper.generateQrBitmap(upiUri, 640)
+        val file = bitmap?.let {
+            QrAndUpiHelper.saveQrBitmapToCache(context, it, "udhaar_qr_${entry.id}.png")
+        }
+        if (file == null) {
+            Toast.makeText(context, context.getString(R.string.udhaar_wa_qr_failed), Toast.LENGTH_SHORT).show()
+            return
+        }
+        val msg = QrAndUpiHelper.buildUdhaarReminderMessage(selectedLang, entry, userName, cleanUpi)
+        val finalMsg = if (entry.type != "GAVE" && cleanUpi.isNotBlank() && !msg.contains(cleanUpi)) {
+            "$msg\nUPI ID: $cleanUpi"
+        } else {
+            msg
+        }
+        QrAndUpiHelper.shareQrOnWhatsApp(context, file, entry.phone, finalMsg)
+        onDismiss()
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth()
+            shape = RoundedCornerShape(22.dp),
+            border = BorderStroke(1.dp, Color(0xFF25D366).copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("udhaar_whatsapp_choice_dialog")
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = "Select Reminder Language",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
-                Text(
-                    text = "Send WhatsApp reminder to ${entry.personName}",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
-                )
-                listOf(
-                    "EN" to "🇬🇧 English Reminder",
-                    "HI" to "🇮🇳 हिंदी (Hindi Reminder)",
-                    "GU" to "🇮🇳 ગુજરાતી (Gujarati Reminder)"
-                ).forEach { (code, label) ->
-                    Button(
-                        onClick = {
-                            val msg = QrAndUpiHelper.buildUdhaarReminderMessage(code, entry, userName, myUpiId)
-                            QrAndUpiHelper.openWhatsAppTextMessage(context, entry.phone, msg)
-                            onDismiss()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                    ) {
-                        Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_whatsapp),
+                        contentDescription = stringResource(R.string.udhaar_whatsapp_btn),
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.udhaar_wa_dialog_title),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.udhaar_wa_dialog_sub,
+                                entry.personName,
+                                formatInr(pendingAmt)
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
+
+                // Compact 3-Language Selector Chips
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "EN" to "English",
+                        "HI" to "हिंदी",
+                        "GU" to "ગુજરાતી"
+                    ).forEach { (code, label) ->
+                        val isSelected = selectedLang == code
+                        Surface(
+                            color = if (isSelected) Color(0xFF25D366).copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) Color(0xFF25D366) else MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { selectedLang = code }
+                                .testTag("udhaar_wa_lang_${code.lowercase(Locale.US)}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (pendingUpiMode != null) {
+                    // Inline UPI ID setup if user chose UPI/QR option before saving a UPI ID
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.udhaar_wa_enter_upi_prompt),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            OutlinedTextField(
+                                value = draftUpiId,
+                                onValueChange = { draftUpiId = it },
+                                label = { Text(stringResource(R.string.settings_upi_label)) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { pendingUpiMode = null },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text(stringResource(R.string.action_cancel), fontSize = 12.sp)
+                                }
+                                Button(
+                                    onClick = {
+                                        val clean = draftUpiId.trim()
+                                        if (clean.contains("@") && clean.length >= 5) {
+                                            onSaveMyUpiId(clean)
+                                            if (pendingUpiMode == "QR") {
+                                                sendWithQrAndUpi(clean)
+                                            } else {
+                                                sendWithUpi(clean)
+                                            }
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.udhaar_wa_invalid_upi),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1.3f)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.udhaar_wa_save_and_send),
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Option 1: Send Reminder Only (Text — NO UPI ID, NO QR)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFF25D366).copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val msg = QrAndUpiHelper.buildUdhaarReminderMessage(
+                                    language = selectedLang,
+                                    entry = entry,
+                                    userName = userName,
+                                    myUpiId = ""
+                                )
+                                QrAndUpiHelper.openWhatsAppTextMessage(context, entry.phone, msg)
+                                onDismiss()
+                            }
+                            .testTag("udhaar_wa_option_text_only")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF25D366).copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Message,
+                                    contentDescription = null,
+                                    tint = Color(0xFF25D366),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.udhaar_wa_opt_text_only_title),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = stringResource(R.string.udhaar_wa_opt_text_only_sub),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = Color(0xFF25D366)
+                            )
+                        }
+                    }
+
+                    // Option 2: Send with UPI ID
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (myUpiId.isBlank()) {
+                                    pendingUpiMode = "UPI"
+                                } else {
+                                    sendWithUpi(myUpiId)
+                                }
+                            }
+                            .testTag("udhaar_wa_option_with_upi")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF2563EB).copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AlternateEmail,
+                                    contentDescription = null,
+                                    tint = Color(0xFF2563EB),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.udhaar_wa_opt_upi_title),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (myUpiId.isNotBlank()) {
+                                        stringResource(R.string.udhaar_wa_opt_upi_sub_saved, myUpiId)
+                                    } else {
+                                        stringResource(R.string.udhaar_wa_opt_upi_sub_unset)
+                                    },
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = Color(0xFF2563EB)
+                            )
+                        }
+                    }
+
+                    // Option 3: Send with QR Code & UPI ID
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, Color(0xFF7C3AED).copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                if (myUpiId.isBlank()) {
+                                    pendingUpiMode = "QR"
+                                } else {
+                                    sendWithQrAndUpi(myUpiId)
+                                }
+                            }
+                            .testTag("udhaar_wa_option_with_qr")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF7C3AED).copy(alpha = 0.15f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.QrCode2,
+                                    contentDescription = null,
+                                    tint = Color(0xFF7C3AED),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.udhaar_wa_opt_qr_title),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = stringResource(R.string.udhaar_wa_opt_qr_sub),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Default.ChevronRight,
+                                contentDescription = null,
+                                tint = Color(0xFF7C3AED)
+                            )
+                        }
+                    }
+                }
+
                 TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) {
-                    Text("Cancel")
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         }

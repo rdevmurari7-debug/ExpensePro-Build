@@ -4,7 +4,9 @@ import android.content.Context
 import android.net.Uri
 import com.rahuldevmurari.expensepro.BuildConfig
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
+import com.rahuldevmurari.expensepro.data.model.CreditCardBill
 import com.rahuldevmurari.expensepro.data.model.FuelLog
+import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
 import com.rahuldevmurari.expensepro.data.model.QuickTemplate
 import com.rahuldevmurari.expensepro.data.model.RecurringEntry
@@ -14,6 +16,8 @@ import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UdhaarPaymentRecord
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
+import com.rahuldevmurari.expensepro.data.model.VehicleDocument
+import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -35,12 +39,17 @@ data class BackupDataBundle(
     val subscriptions: List<SubscriptionEntity> = emptyList(),
     val loans: List<LoanEntity> = emptyList(),
     val upcomingPayments: List<UpcomingEntity> = emptyList(),
-    val recurringEntries: List<RecurringEntry> = emptyList()
+    val recurringEntries: List<RecurringEntry> = emptyList(),
+    val warrantyItems: List<WarrantyItem> = emptyList(),
+    val investments: List<InvestmentItem> = emptyList(),
+    val creditCardBills: List<CreditCardBill> = emptyList(),
+    val vehicleDocs: List<VehicleDocument> = emptyList()
 ) {
     val totalItemCount: Int
         get() = transactions.size + udhaarEntries.size + quickTemplates.size +
                 savingsGoals.size + fuelLogs.size + budgets.size +
-                subscriptions.size + loans.size + upcomingPayments.size + recurringEntries.size
+                subscriptions.size + loans.size + upcomingPayments.size + recurringEntries.size +
+                warrantyItems.size + investments.size + creditCardBills.size + vehicleDocs.size
 }
 
 object BackupRestoreManager {
@@ -212,6 +221,79 @@ object BackupRestoreManager {
                         })
                     }
                 })
+
+                put("warranty_vault", JSONArray().apply {
+                    bundle.warrantyItems.forEach { w ->
+                        put(JSONObject().apply {
+                            put("id", w.id)
+                            put("productName", w.productName)
+                            put("category", w.category)
+                            put("brandOrStore", w.brandOrStore)
+                            put("purchaseDate", w.purchaseDate)
+                            put("purchasePrice", w.purchasePrice)
+                            put("warrantyDuration", w.warrantyDuration)
+                            put("expiryDate", w.expiryDate)
+                            put("serialNumber", w.serialNumber)
+                            put("notes", w.notes)
+                            put("localImageFileName", w.localImageFileName)
+                            put("timestamp", w.timestamp)
+                        })
+                    }
+                })
+
+                put("investments", JSONArray().apply {
+                    bundle.investments.forEach { inv ->
+                        put(JSONObject().apply {
+                            put("id", inv.id)
+                            put("name", inv.name)
+                            put("type", inv.type)
+                            put("principalAmount", inv.principalAmount)
+                            put("frequency", inv.frequency)
+                            put("startDate", inv.startDate)
+                            put("nextDueDate", inv.nextDueDate)
+                            put("maturityDate", inv.maturityDate)
+                            put("expectedReturnPercent", inv.expectedReturnPercent)
+                            put("policyOrFolioNo", inv.policyOrFolioNo)
+                            if (inv.manualCurrentValue != null) {
+                                put("manualCurrentValue", inv.manualCurrentValue)
+                            }
+                            put("notes", inv.notes)
+                            put("timestamp", inv.timestamp)
+                        })
+                    }
+                })
+
+                put("credit_card_bills", JSONArray().apply {
+                    bundle.creditCardBills.forEach { cc ->
+                        put(JSONObject().apply {
+                            put("id", cc.id)
+                            put("cardName", cc.cardName)
+                            put("last4Digits", cc.last4Digits)
+                            put("statementDate", cc.statementDate)
+                            put("dueDate", cc.dueDate)
+                            put("billAmount", cc.billAmount)
+                            put("minimumDue", cc.minimumDue)
+                            put("notes", cc.notes)
+                            put("lastPaidDate", cc.lastPaidDate)
+                            put("timestamp", cc.timestamp)
+                        })
+                    }
+                })
+
+                put("vehicle_docs", JSONArray().apply {
+                    bundle.vehicleDocs.forEach { v ->
+                        put(JSONObject().apply {
+                            put("id", v.id)
+                            put("title", v.title)
+                            put("docType", v.docType)
+                            put("vehicleOrDocNumber", v.vehicleOrDocNumber)
+                            put("expiryDate", v.expiryDate)
+                            put("providerOrGarage", v.providerOrGarage)
+                            put("notes", v.notes)
+                            put("timestamp", v.timestamp)
+                        })
+                    }
+                })
             }
 
             val cacheFile = File(context.cacheDir, fileName)
@@ -253,6 +335,12 @@ object BackupRestoreManager {
             val loanList = parseLoans(root.optJSONArray("loans"))
             val upcomingList = parseUpcoming(root.optJSONArray("upcoming_payments"))
             val recurringList = parseRecurring(root.optJSONArray("recurring_entries"))
+            val warrantyList = parseWarranties(
+                root.optJSONArray("warranty_vault") ?: root.optJSONArray("warranty_items")
+            )
+            val investmentList = parseInvestments(root.optJSONArray("investments"))
+            val creditCardList = parseCreditCardBills(root.optJSONArray("credit_card_bills"))
+            val vehicleDocList = parseVehicleDocs(root.optJSONArray("vehicle_docs"))
 
             val bundle = BackupDataBundle(
                 exportedAt = root.optString("exportedAt", ""),
@@ -266,7 +354,11 @@ object BackupRestoreManager {
                 subscriptions = subList,
                 loans = loanList,
                 upcomingPayments = upcomingList,
-                recurringEntries = recurringList
+                recurringEntries = recurringList,
+                warrantyItems = warrantyList,
+                investments = investmentList,
+                creditCardBills = creditCardList,
+                vehicleDocs = vehicleDocList
             )
 
             if (bundle.totalItemCount == 0 && !root.has("transactions") && !root.has("udhaar_entries")) {
@@ -498,6 +590,111 @@ object BackupRestoreManager {
                 dayOfMonth = o.optInt("dayOfMonth", 1),
                 lastPostedMonth = o.optString("lastPostedMonth", ""),
                 isActive = o.optBoolean("isActive", true)
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseWarranties(arr: JSONArray?): List<WarrantyItem> {
+        if (arr == null) return emptyList()
+        val seen = LinkedHashMap<String, WarrantyItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim().ifBlank { "war_imp_${System.currentTimeMillis()}_$i" }
+            val productName = o.optString("productName", "").trim()
+            val expiryDate = o.optString("expiryDate", "").trim()
+            if (productName.isBlank() || expiryDate.isBlank()) continue
+            seen[id] = WarrantyItem(
+                id = id,
+                productName = productName,
+                category = o.optString("category", WarrantyVaultHelper.CATEGORY_ELECTRONICS),
+                brandOrStore = o.optString("brandOrStore", ""),
+                purchaseDate = o.optString("purchaseDate", expiryDate),
+                purchasePrice = o.optDouble("purchasePrice", 0.0).coerceAtLeast(0.0),
+                warrantyDuration = o.optString("warrantyDuration", WarrantyVaultHelper.DURATION_1Y),
+                expiryDate = expiryDate,
+                serialNumber = o.optString("serialNumber", ""),
+                notes = o.optString("notes", ""),
+                localImageFileName = o.optString("localImageFileName", ""),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseInvestments(arr: JSONArray?): List<InvestmentItem> {
+        if (arr == null) return emptyList()
+        val seen = LinkedHashMap<String, InvestmentItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim().ifBlank { "inv_imp_${System.currentTimeMillis()}_$i" }
+            val name = o.optString("name", "").trim()
+            if (name.isBlank()) continue
+            val manualVal = if (o.has("manualCurrentValue") && !o.isNull("manualCurrentValue")) {
+                o.optDouble("manualCurrentValue", 0.0).takeIf { it > 0.0 }
+            } else null
+            seen[id] = InvestmentItem(
+                id = id,
+                name = name,
+                type = o.optString("type", SmartFoldersHelper.INV_TYPE_SIP),
+                principalAmount = o.optDouble("principalAmount", 0.0).coerceAtLeast(0.0),
+                frequency = o.optString("frequency", SmartFoldersHelper.FREQ_MONTHLY),
+                startDate = o.optString("startDate", WarrantyVaultHelper.todayIsoDate()),
+                nextDueDate = o.optString("nextDueDate", ""),
+                maturityDate = o.optString("maturityDate", WarrantyVaultHelper.todayIsoDate()),
+                expectedReturnPercent = o.optDouble("expectedReturnPercent", 10.0).coerceIn(0.0, 100.0),
+                policyOrFolioNo = o.optString("policyOrFolioNo", ""),
+                manualCurrentValue = manualVal,
+                notes = o.optString("notes", ""),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseCreditCardBills(arr: JSONArray?): List<CreditCardBill> {
+        if (arr == null) return emptyList()
+        val seen = LinkedHashMap<String, CreditCardBill>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim().ifBlank { "cc_imp_${System.currentTimeMillis()}_$i" }
+            val cardName = o.optString("cardName", "").trim()
+            val dueDate = o.optString("dueDate", "").trim()
+            if (cardName.isBlank() || dueDate.isBlank()) continue
+            seen[id] = CreditCardBill(
+                id = id,
+                cardName = cardName,
+                last4Digits = o.optString("last4Digits", ""),
+                statementDate = o.optString("statementDate", ""),
+                dueDate = dueDate,
+                billAmount = o.optDouble("billAmount", 0.0).coerceAtLeast(0.0),
+                minimumDue = o.optDouble("minimumDue", 0.0).coerceAtLeast(0.0),
+                notes = o.optString("notes", ""),
+                lastPaidDate = o.optString("lastPaidDate", ""),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseVehicleDocs(arr: JSONArray?): List<VehicleDocument> {
+        if (arr == null) return emptyList()
+        val seen = LinkedHashMap<String, VehicleDocument>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim().ifBlank { "vdoc_imp_${System.currentTimeMillis()}_$i" }
+            val title = o.optString("title", "").trim()
+            val expiryDate = o.optString("expiryDate", "").trim()
+            if (title.isBlank() || expiryDate.isBlank()) continue
+            seen[id] = VehicleDocument(
+                id = id,
+                title = title,
+                docType = o.optString("docType", SmartFoldersHelper.DOC_TYPE_INSURANCE),
+                vehicleOrDocNumber = o.optString("vehicleOrDocNumber", ""),
+                expiryDate = expiryDate,
+                providerOrGarage = o.optString("providerOrGarage", ""),
+                notes = o.optString("notes", ""),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
             )
         }
         return seen.values.toList()

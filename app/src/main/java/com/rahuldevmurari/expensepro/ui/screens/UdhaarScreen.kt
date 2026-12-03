@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -82,7 +83,6 @@ fun UdhaarScreen(viewModel: ExpenseViewModel) {
 
     // New Power Feature Dialog States
     var partPayTarget by remember { mutableStateOf<UdhaarEntry?>(null) }
-    var qrTarget by remember { mutableStateOf<UdhaarEntry?>(null) }
     var whatsappTarget by remember { mutableStateOf<UdhaarEntry?>(null) }
     var payUpiDialogTarget by remember { mutableStateOf<UdhaarEntry?>(null) }
     var pendingUpiReturn by remember { mutableStateOf<Pair<UdhaarEntry, Double>?>(null) }
@@ -700,7 +700,7 @@ fun UdhaarScreen(viewModel: ExpenseViewModel) {
                         Spacer(modifier = Modifier.height(10.dp))
 
                         if (!item.isSettled) {
-                            // Row 1: WhatsApp (3-Language) + Show QR (GAVE) / Pay UPI (GOT)
+                            // Row 1: Smart WhatsApp Reminder (+ Pay UPI for Dena Hai / GOT)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -708,48 +708,40 @@ fun UdhaarScreen(viewModel: ExpenseViewModel) {
                             ) {
                                 Button(
                                     onClick = { whatsappTarget = item },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366)),
                                     shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .heightIn(min = 44.dp)
+                                        .testTag("udhaar_whatsapp_btn_${item.id}")
                                 ) {
-                                    Icon(Icons.Default.Chat, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_whatsapp),
+                                            contentDescription = stringResource(R.string.udhaar_whatsapp_btn),
+                                            tint = Color.Unspecified,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "WhatsApp",
+                                        text = stringResource(R.string.udhaar_whatsapp_btn),
                                         color = Color.White,
-                                        fontSize = 12.sp,
+                                        fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         softWrap = false
                                     )
                                 }
 
-                                if (isGave) {
-                                    Button(
-                                        onClick = { qrTarget = item },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 44.dp)
-                                            .testTag("udhaar_show_qr_${item.id}")
-                                    ) {
-                                        Icon(Icons.Default.QrCode2, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text(
-                                            text = "Show QR",
-                                            color = Color.White,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                } else {
+                                if (!isGave) {
                                     Button(
                                         onClick = { payUpiDialogTarget = item },
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
@@ -1325,21 +1317,12 @@ fun UdhaarScreen(viewModel: ExpenseViewModel) {
         )
     }
 
-    qrTarget?.let { target ->
-        DynamicUpiQrDialog(
-            entry = target,
-            myUpiId = myUpiId,
-            userName = userName,
-            onSaveMyUpiId = { viewModel.updateMyUpiId(it) },
-            onDismiss = { qrTarget = null }
-        )
-    }
-
     whatsappTarget?.let { target ->
         WhatsAppLanguagePickerDialog(
             entry = target,
             userName = userName,
             myUpiId = myUpiId,
+            onSaveMyUpiId = { viewModel.updateMyUpiId(it) },
             onDismiss = { whatsappTarget = null }
         )
     }

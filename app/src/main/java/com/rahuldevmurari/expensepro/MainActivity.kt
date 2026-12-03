@@ -57,7 +57,8 @@ import java.util.Locale
 class MainActivity : FragmentActivity() {
     private val openAddTxTrigger = mutableStateOf(false)
     private val pendingRouteFromIntent = mutableStateOf<String?>(null)
-    private val pendingUpiIdFromIntent = mutableStateOf<String?>(null)
+    private val pendingWarrantyIdFromIntent = mutableStateOf<String?>(null)
+    private val sharedPaymentTextFromIntent = mutableStateOf<String?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         val wrapped = try {
@@ -81,10 +82,19 @@ class MainActivity : FragmentActivity() {
                 pendingRouteFromIntent.value = targetRoute
                 intent.removeExtra(NotificationHelper.EXTRA_OPEN_SCREEN)
             }
-            val pendingUpiId = intent.getStringExtra(NotificationHelper.EXTRA_PENDING_UPI_ID)
-            if (!pendingUpiId.isNullOrBlank()) {
-                pendingUpiIdFromIntent.value = pendingUpiId
-                intent.removeExtra(NotificationHelper.EXTRA_PENDING_UPI_ID)
+            val targetWarrantyId = intent.getStringExtra(NotificationHelper.EXTRA_WARRANTY_ID)
+            if (!targetWarrantyId.isNullOrBlank()) {
+                pendingWarrantyIdFromIntent.value = targetWarrantyId
+                intent.removeExtra(NotificationHelper.EXTRA_WARRANTY_ID)
+            }
+            if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    ?: intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                if (!sharedText.isNullOrBlank()) {
+                    sharedPaymentTextFromIntent.value = sharedText
+                    intent.removeExtra(Intent.EXTRA_TEXT)
+                    intent.removeExtra(Intent.EXTRA_SUBJECT)
+                }
             }
         } catch (t: Throwable) {
             StartupSafety.recordException("MainActivity", "Failed to process launch intent extras", t)
@@ -232,8 +242,10 @@ class MainActivity : FragmentActivity() {
                             onConsumedAddTxTrigger = { openAddTxTrigger.value = false },
                             pendingIntentRoute = pendingRouteFromIntent.value,
                             onConsumedIntentRoute = { pendingRouteFromIntent.value = null },
-                            pendingUpiId = pendingUpiIdFromIntent.value,
-                            onConsumedPendingUpiId = { pendingUpiIdFromIntent.value = null }
+                            pendingWarrantyId = pendingWarrantyIdFromIntent.value,
+                            onConsumedWarrantyId = { pendingWarrantyIdFromIntent.value = null },
+                            sharedPaymentText = sharedPaymentTextFromIntent.value,
+                            onConsumedSharedPaymentText = { sharedPaymentTextFromIntent.value = null }
                         )
                     }
                 }
@@ -256,8 +268,10 @@ fun ExpenseProMainApp(
     onConsumedAddTxTrigger: () -> Unit = {},
     pendingIntentRoute: String? = null,
     onConsumedIntentRoute: () -> Unit = {},
-    pendingUpiId: String? = null,
-    onConsumedPendingUpiId: () -> Unit = {}
+    pendingWarrantyId: String? = null,
+    onConsumedWarrantyId: () -> Unit = {},
+    sharedPaymentText: String? = null,
+    onConsumedSharedPaymentText: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
@@ -329,10 +343,17 @@ fun ExpenseProMainApp(
         }
     }
 
-    LaunchedEffect(pendingUpiId) {
-        if (!pendingUpiId.isNullOrBlank()) {
-            viewModel.openAddTransactionFromPendingUpi(pendingUpiId)
-            onConsumedPendingUpiId()
+    LaunchedEffect(pendingWarrantyId) {
+        if (!pendingWarrantyId.isNullOrBlank()) {
+            viewModel.openWarrantyFromNotification(pendingWarrantyId)
+            onConsumedWarrantyId()
+        }
+    }
+
+    LaunchedEffect(sharedPaymentText) {
+        if (!sharedPaymentText.isNullOrBlank()) {
+            viewModel.openAddTransactionFromSharedText(sharedPaymentText)
+            onConsumedSharedPaymentText()
         }
     }
 
@@ -447,6 +468,10 @@ fun ExpenseProMainApp(
                     "calculator" -> CalculatorScreen(viewModel = viewModel)
                     "recurring" -> RecurringEntriesScreen(viewModel = viewModel)
                     "fuel_mileage" -> FuelMileageScreen(viewModel = viewModel)
+                    "warranty_vault" -> WarrantyVaultScreen(viewModel = viewModel)
+                    "investments" -> InvestmentsScreen(viewModel = viewModel)
+                    "credit_card_bills" -> CreditCardBillsScreen(viewModel = viewModel)
+                    "vehicle_docs" -> VehicleDocsScreen(viewModel = viewModel)
                     "notif_settings" -> NotificationSettingsScreen(viewModel = viewModel)
                     "more" -> MoreScreen(viewModel = viewModel)
                     else -> HomeScreen(viewModel = viewModel)

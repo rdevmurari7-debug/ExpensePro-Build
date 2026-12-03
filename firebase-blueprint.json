@@ -141,6 +141,93 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
       },
       "required": ["id", "familyCode", "name", "relation", "updatedAt"]
+    },
+    "WarrantyItem": {
+      "title": "WarrantyItem",
+      "description": "Bill and warranty vault record metadata (bill photo stored locally)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique warranty item ID" },
+        "userId": { "type": "string", "description": "Owner user UID" },
+        "productName": { "type": "string", "description": "Product name e.g. Mobile, AC, Fridge" },
+        "category": { "type": "string", "description": "Electronics, Appliance, Vehicle Part, Furniture, Other" },
+        "brandOrStore": { "type": "string", "description": "Brand or store name" },
+        "purchaseDate": { "type": "string", "description": "Purchase date YYYY-MM-DD" },
+        "purchasePrice": { "type": "number", "description": "Purchase price in INR" },
+        "warrantyDuration": { "type": "string", "description": "6M, 1Y, 2Y, 3Y, 5Y, or CUSTOM" },
+        "expiryDate": { "type": "string", "description": "Warranty expiry date YYYY-MM-DD" },
+        "serialNumber": { "type": "string", "description": "Optional serial or invoice number" },
+        "notes": { "type": "string", "description": "Optional notes" },
+        "localImageFileName": { "type": "string", "description": "Local file name inside app filesDir/warranty_bills" },
+        "timestamp": { "type": "integer", "description": "Creation epoch milliseconds" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp" }
+      },
+      "required": ["id", "userId", "productName", "category", "purchaseDate", "purchasePrice", "warrantyDuration", "expiryDate", "createdAt", "updatedAt"]
+    },
+    "InvestmentItem": {
+      "title": "InvestmentItem",
+      "description": "SIP, FD, RD, LIC, or PPF investment record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "type": { "type": "string" },
+        "principalAmount": { "type": "number" },
+        "frequency": { "type": "string" },
+        "startDate": { "type": "string" },
+        "nextDueDate": { "type": "string" },
+        "maturityDate": { "type": "string" },
+        "expectedReturnPercent": { "type": "number" },
+        "policyOrFolioNo": { "type": "string" },
+        "manualCurrentValue": { "type": "number" },
+        "notes": { "type": "string" },
+        "timestamp": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "name", "type", "principalAmount", "frequency", "startDate", "maturityDate", "expectedReturnPercent", "createdAt", "updatedAt"]
+    },
+    "CreditCardBill": {
+      "title": "CreditCardBill",
+      "description": "Credit card billing cycle and due date tracker",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "cardName": { "type": "string" },
+        "last4Digits": { "type": "string" },
+        "statementDate": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "billAmount": { "type": "number" },
+        "minimumDue": { "type": "number" },
+        "notes": { "type": "string" },
+        "lastPaidDate": { "type": "string" },
+        "timestamp": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "cardName", "dueDate", "billAmount", "minimumDue", "createdAt", "updatedAt"]
+    },
+    "VehicleDocument": {
+      "title": "VehicleDocument",
+      "description": "Vehicle and personal document expiry tracker (Insurance, PUC, Service, RC, DL)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "docType": { "type": "string" },
+        "vehicleOrDocNumber": { "type": "string" },
+        "expiryDate": { "type": "string" },
+        "providerOrGarage": { "type": "string" },
+        "notes": { "type": "string" },
+        "timestamp": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "docType", "expiryDate", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -179,6 +266,26 @@
     "/family_groups/{familyCode}/members/{memberId}": {
       "schema": { "$ref": "#/entities/FamilyMemberDoc" },
       "description": "Shared family members list for a familyCode"
+    },
+    "/users/{userId}/warranty_items/{itemId}": {
+      "schema": { "$ref": "#/entities/WarrantyItem" },
+      "description": "Legacy warranty items path"
+    },
+    "/users/{userId}/warranty_vault/{itemId}": {
+      "schema": { "$ref": "#/entities/WarrantyItem" },
+      "description": "User Bill & Warranty Vault metadata collection"
+    },
+    "/users/{userId}/investments/{itemId}": {
+      "schema": { "$ref": "#/entities/InvestmentItem" },
+      "description": "User Investments (SIP, FD, RD, LIC, PPF) collection"
+    },
+    "/users/{userId}/credit_card_bills/{itemId}": {
+      "schema": { "$ref": "#/entities/CreditCardBill" },
+      "description": "User Credit Card Bills collection"
+    },
+    "/users/{userId}/vehicle_docs/{itemId}": {
+      "schema": { "$ref": "#/entities/VehicleDocument" },
+      "description": "User Vehicle & Document Expiry collection"
     }
   }
 }

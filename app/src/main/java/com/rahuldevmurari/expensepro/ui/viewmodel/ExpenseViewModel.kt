@@ -10,7 +10,9 @@ import androidx.lifecycle.viewModelScope
 import com.rahuldevmurari.expensepro.BuildConfig
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
 import com.rahuldevmurari.expensepro.data.model.CategoryComparisonDiff
+import com.rahuldevmurari.expensepro.data.model.CreditCardBill
 import com.rahuldevmurari.expensepro.data.model.FuelLog
+import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
 import com.rahuldevmurari.expensepro.data.model.MonthComparisonPoint
 import com.rahuldevmurari.expensepro.data.model.QuickTemplate
@@ -21,6 +23,8 @@ import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UdhaarPaymentRecord
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
+import com.rahuldevmurari.expensepro.data.model.VehicleDocument
+import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.data.repository.ExpenseRepository
 import com.rahuldevmurari.expensepro.data.repository.FirestoreSyncManager
 import com.rahuldevmurari.expensepro.util.StartupSafety
@@ -29,8 +33,9 @@ import com.rahuldevmurari.expensepro.util.BackupDataBundle
 import com.rahuldevmurari.expensepro.util.ExpenseWorkScheduler
 import com.rahuldevmurari.expensepro.util.GithubReleaseInfo
 import com.rahuldevmurari.expensepro.util.NotificationHelper
-import com.rahuldevmurari.expensepro.util.PendingUpiReminder
-import com.rahuldevmurari.expensepro.util.PendingUpiStore
+import com.rahuldevmurari.expensepro.util.SharedPaymentTextParser
+import com.rahuldevmurari.expensepro.util.SmartFoldersHelper
+import com.rahuldevmurari.expensepro.util.WarrantyVaultHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -103,7 +108,14 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     val quickTemplates: StateFlow<List<QuickTemplate>> = repository.quickTemplates
     val recurringEntries: StateFlow<List<RecurringEntry>> = repository.recurringEntries
     val fuelLogs: StateFlow<List<FuelLog>> = repository.fuelLogs
+    val warrantyItems: StateFlow<List<WarrantyItem>> = repository.warrantyItems
+    val investments: StateFlow<List<InvestmentItem>> = repository.investments
+    val creditCardBills: StateFlow<List<CreditCardBill>> = repository.creditCardBills
+    val vehicleDocs: StateFlow<List<VehicleDocument>> = repository.vehicleDocs
     val familyMembers: StateFlow<List<String>> = repository.familyMembers
+
+    private val _highlightedWarrantyId = MutableStateFlow<String?>(null)
+    val highlightedWarrantyId: StateFlow<String?> = _highlightedWarrantyId.asStateFlow()
 
     // User Profile & Cloud Status State
     val userName: StateFlow<String> = repository.userDisplayName
@@ -174,9 +186,6 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
     private val _prefilledNoteForTx = MutableStateFlow<String?>(null)
     val prefilledNoteForTx: StateFlow<String?> = _prefilledNoteForTx.asStateFlow()
-
-    private val _pendingUpiIdForTx = MutableStateFlow<String?>(null)
-    val pendingUpiReminders: StateFlow<List<PendingUpiReminder>> = PendingUpiStore.pendingItems
 
     private val _isBudgetDialogOpen = MutableStateFlow(false)
     val isBudgetDialogOpen: StateFlow<Boolean> = _isBudgetDialogOpen.asStateFlow()
@@ -557,8 +566,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         prefilledDate: String? = null,
         prefilledScope: String = "personal",
         prefilledAmount: Double? = null,
-        prefilledNote: String? = null,
-        pendingUpiId: String? = null
+        prefilledNote: String? = null
     ) {
         _editingTransaction.value = tx
         _prefilledDateForTx.value = prefilledDate
@@ -566,7 +574,6 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         _prefilledScopeForTx.value = tx?.scope ?: normalizedScope
         _prefilledAmountForTx.value = if (tx == null) prefilledAmount else null
         _prefilledNoteForTx.value = if (tx == null) prefilledNote else null
-        _pendingUpiIdForTx.value = if (tx == null) pendingUpiId else null
         _isTxSheetOpen.value = true
     }
 
@@ -577,32 +584,23 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         _prefilledScopeForTx.value = "personal"
         _prefilledAmountForTx.value = null
         _prefilledNoteForTx.value = null
-        _pendingUpiIdForTx.value = null
     }
 
-    fun refreshPendingUpiReminders() {
-        val ctx = repository.appContext ?: return
-        PendingUpiStore.refresh(ctx)
-    }
-
-    fun openAddTransactionFromPendingUpi(upiId: String) {
-        val ctx = repository.appContext ?: return
-        val item = PendingUpiStore.findById(ctx, upiId) ?: return
+    /**
+     * Parses bank debit SMS or UPI payment text shared to ExpensePro via ACTION_SEND
+     * and opens AddTransactionBottomSheet pre-filled with amount and note/payee.
+     * Never auto-saves without explicit user confirmation.
+     */
+    fun openAddTransactionFromSharedText(sharedText: String) {
+        val parsed = SharedPaymentTextParser.parse(sharedText)
         navigateTo("home")
         openAddTransactionSheet(
             tx = null,
-            prefilledDate = item.toDateString(),
+            prefilledDate = null,
             prefilledScope = "personal",
-            prefilledAmount = item.amount,
-            prefilledNote = item.toPrefilledNote(),
-            pendingUpiId = item.id
+            prefilledAmount = parsed.amount,
+            prefilledNote = parsed.note.ifBlank { null }
         )
-    }
-
-    fun dismissPendingUpiReminder(upiId: String) {
-        val ctx = repository.appContext ?: return
-        PendingUpiStore.remove(ctx, upiId)
-        ExpenseWorkScheduler.cancelUpiReminders(ctx, upiId)
     }
 
     fun openBudgetDialog(isOpen: Boolean) {
@@ -758,10 +756,6 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
                 transactionId = finalId,
                 suppressOfflineToast = true
             )
-        }
-        val resolvedUpiId = _pendingUpiIdForTx.value
-        if (!resolvedUpiId.isNullOrBlank()) {
-            dismissPendingUpiReminder(resolvedUpiId)
         }
         notifyIfSavedOffline(if (hasFuel) "Transaction & Fuel Log" else "Transaction")
         closeTransactionSheet()
@@ -1268,6 +1262,232 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         repository.deleteSavingsGoal(id)
     }
 
+    // Bill & Warranty Vault CRUD + 15d/7d/1d/Expiry WorkManager Reminders
+    fun openWarrantyFromNotification(warrantyId: String) {
+        if (warrantyId.isNotBlank()) {
+            _highlightedWarrantyId.value = warrantyId
+            navigateTo("warranty_vault")
+        }
+    }
+
+    fun clearHighlightedWarrantyId() {
+        _highlightedWarrantyId.value = null
+    }
+
+    fun saveWarrantyItem(item: WarrantyItem) {
+        if (item.productName.isBlank() || item.expiryDate.isBlank()) return
+        val normalized = item.copy(
+            productName = item.productName.trim(),
+            category = item.category.trim().ifBlank { WarrantyVaultHelper.CATEGORY_ELECTRONICS },
+            brandOrStore = item.brandOrStore.trim(),
+            purchaseDate = item.purchaseDate.trim().ifBlank { WarrantyVaultHelper.todayIsoDate() },
+            purchasePrice = item.purchasePrice.coerceAtLeast(0.0),
+            warrantyDuration = item.warrantyDuration.trim().ifBlank { WarrantyVaultHelper.DURATION_1Y },
+            expiryDate = item.expiryDate.trim(),
+            serialNumber = item.serialNumber.trim(),
+            notes = item.notes.trim(),
+            localImageFileName = item.localImageFileName.trim()
+        )
+        repository.saveWarrantyItem(normalized)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleWarrantyReminders(ctx, normalized)
+        }
+        notifyIfSavedOffline("Warranty item")
+    }
+
+    fun extendWarrantyItem(
+        item: WarrantyItem,
+        newExpiryDate: String,
+        newDurationKey: String = WarrantyVaultHelper.DURATION_CUSTOM
+    ) {
+        if (newExpiryDate.isBlank()) return
+        val updated = item.copy(
+            expiryDate = newExpiryDate.trim(),
+            warrantyDuration = newDurationKey
+        )
+        repository.saveWarrantyItem(updated)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleWarrantyReminders(ctx, updated)
+        }
+        notifyIfSavedOffline("Extended warranty")
+    }
+
+    fun deleteWarrantyItem(item: WarrantyItem) {
+        repository.deleteWarrantyItem(item.id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelWarrantyReminders(ctx, item.id)
+            WarrantyVaultHelper.deleteBillImage(ctx, item.localImageFileName)
+        }
+    }
+
+    // Investments (SIP / FD / RD / LIC / PPF) CRUD + 15/7/3/1/0d WorkManager Reminders
+    fun saveInvestment(item: InvestmentItem) {
+        if (item.name.isBlank() || item.principalAmount <= 0.0 || item.maturityDate.isBlank()) return
+        val normalized = item.copy(
+            name = item.name.trim(),
+            type = item.type.trim().ifBlank { SmartFoldersHelper.INV_TYPE_SIP },
+            principalAmount = item.principalAmount.coerceAtLeast(0.0),
+            frequency = item.frequency.trim().ifBlank { SmartFoldersHelper.FREQ_MONTHLY },
+            startDate = item.startDate.trim().ifBlank { WarrantyVaultHelper.todayIsoDate() },
+            nextDueDate = item.nextDueDate.trim(),
+            maturityDate = item.maturityDate.trim(),
+            expectedReturnPercent = item.expectedReturnPercent.coerceIn(0.0, 100.0),
+            policyOrFolioNo = item.policyOrFolioNo.trim(),
+            manualCurrentValue = item.manualCurrentValue?.takeIf { it > 0.0 },
+            notes = item.notes.trim()
+        )
+        repository.saveInvestment(normalized)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleInvestmentReminders(ctx, normalized)
+        }
+        notifyIfSavedOffline("Investment")
+    }
+
+    fun updateInvestmentCurrentValue(item: InvestmentItem, manualValue: Double?) {
+        val updated = item.copy(manualCurrentValue = manualValue?.takeIf { it > 0.0 })
+        repository.saveInvestment(updated)
+        notifyIfSavedOffline("Investment value")
+    }
+
+    fun markInvestmentPaidOrRenewed(
+        item: InvestmentItem,
+        newNextDueDate: String,
+        newMaturityDate: String,
+        logInLedger: Boolean,
+        ledgerAmount: Double = item.principalAmount
+    ) {
+        val updated = item.copy(
+            nextDueDate = newNextDueDate.trim(),
+            maturityDate = newMaturityDate.trim().ifBlank { item.maturityDate }
+        )
+        repository.saveInvestment(updated)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleInvestmentReminders(ctx, updated)
+        }
+        if (logInLedger && ledgerAmount > 0.0) {
+            val today = WarrantyVaultHelper.todayIsoDate()
+            val tx = TransactionEntity(
+                id = "tx_inv_${System.currentTimeMillis()}",
+                amount = ledgerAmount,
+                type = "Expense",
+                category = "📈 Investment / SIP",
+                note = "${item.name} (${item.type})",
+                account = "Bank",
+                date = today,
+                timestamp = System.currentTimeMillis()
+            )
+            repository.insertTransaction(tx)
+        }
+        notifyIfSavedOffline("Investment")
+    }
+
+    fun deleteInvestment(id: String) {
+        repository.deleteInvestment(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelInvestmentReminders(ctx, id)
+        }
+    }
+
+    // Credit Card Bills CRUD + 7/3/1/0d WorkManager Reminders
+    fun saveCreditCardBill(bill: CreditCardBill) {
+        if (bill.cardName.isBlank() || bill.dueDate.isBlank()) return
+        val normalized = bill.copy(
+            cardName = bill.cardName.trim(),
+            last4Digits = bill.last4Digits.filter { it.isDigit() }.takeLast(4),
+            statementDate = bill.statementDate.trim(),
+            dueDate = bill.dueDate.trim(),
+            billAmount = bill.billAmount.coerceAtLeast(0.0),
+            minimumDue = bill.minimumDue.coerceAtLeast(0.0),
+            notes = bill.notes.trim(),
+            lastPaidDate = bill.lastPaidDate.trim()
+        )
+        repository.saveCreditCardBill(normalized)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleCreditCardReminders(ctx, normalized)
+        }
+        notifyIfSavedOffline("Credit card bill")
+    }
+
+    fun markCreditCardBillPaid(
+        bill: CreditCardBill,
+        paidAmount: Double,
+        logInLedger: Boolean
+    ) {
+        val today = WarrantyVaultHelper.todayIsoDate()
+        val nextDue = SmartFoldersHelper.advanceDateToFutureByMonths(bill.dueDate, 1)
+        val nextStmt = if (bill.statementDate.isNotBlank()) {
+            SmartFoldersHelper.advanceDateToFutureByMonths(bill.statementDate, 1)
+        } else ""
+        val updated = bill.copy(
+            dueDate = nextDue,
+            statementDate = nextStmt,
+            billAmount = 0.0,
+            minimumDue = 0.0,
+            lastPaidDate = today
+        )
+        repository.saveCreditCardBill(updated)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleCreditCardReminders(ctx, updated)
+        }
+        if (logInLedger && paidAmount > 0.0) {
+            val suffix = if (bill.last4Digits.isNotBlank()) " (••${bill.last4Digits})" else ""
+            val tx = TransactionEntity(
+                id = "tx_cc_${System.currentTimeMillis()}",
+                amount = paidAmount,
+                type = "Expense",
+                category = "💳 Credit Card Bill",
+                note = "${bill.cardName}$suffix Bill Paid",
+                account = "Bank",
+                date = today,
+                timestamp = System.currentTimeMillis()
+            )
+            repository.insertTransaction(tx)
+        }
+        notifyIfSavedOffline("Credit card payment")
+    }
+
+    fun deleteCreditCardBill(id: String) {
+        repository.deleteCreditCardBill(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelCreditCardReminders(ctx, id)
+        }
+    }
+
+    // Vehicle & Document Expiry CRUD + 15/7/3/1/0d WorkManager Reminders
+    fun saveVehicleDoc(doc: VehicleDocument) {
+        if (doc.title.isBlank() || doc.expiryDate.isBlank()) return
+        val normalized = doc.copy(
+            title = doc.title.trim(),
+            docType = doc.docType.trim().ifBlank { SmartFoldersHelper.DOC_TYPE_INSURANCE },
+            vehicleOrDocNumber = doc.vehicleOrDocNumber.trim().uppercase(Locale.US),
+            expiryDate = doc.expiryDate.trim(),
+            providerOrGarage = doc.providerOrGarage.trim(),
+            notes = doc.notes.trim()
+        )
+        repository.saveVehicleDoc(normalized)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleVehicleDocReminders(ctx, normalized)
+        }
+        notifyIfSavedOffline("Vehicle document")
+    }
+
+    fun markVehicleDocRenewed(doc: VehicleDocument, newExpiryDate: String) {
+        if (newExpiryDate.isBlank()) return
+        val updated = doc.copy(expiryDate = newExpiryDate.trim())
+        repository.saveVehicleDoc(updated)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleVehicleDocReminders(ctx, updated)
+        }
+        notifyIfSavedOffline("Renewed document")
+    }
+
+    fun deleteVehicleDoc(id: String) {
+        repository.deleteVehicleDoc(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelVehicleDocReminders(ctx, id)
+        }
+    }
+
     fun buildBackupBundle(): BackupDataBundle {
         return BackupDataBundle(
             transactions = transactions.value,
@@ -1279,7 +1499,11 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             subscriptions = subscriptions.value,
             loans = loans.value,
             upcomingPayments = upcoming.value,
-            recurringEntries = recurringEntries.value
+            recurringEntries = recurringEntries.value,
+            warrantyItems = warrantyItems.value,
+            investments = investments.value,
+            creditCardBills = creditCardBills.value,
+            vehicleDocs = vehicleDocs.value
         )
     }
 

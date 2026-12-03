@@ -59,7 +59,7 @@ fun SubscriptionsScreen(viewModel: ExpenseViewModel) {
             SubScreenHeader(
                 title = "Subscriptions",
                 subtitle = "Track active recurring bills",
-                onBack = { viewModel.navigateTo("home") }
+                onBack = { viewModel.navigateTo("smart_folder") }
             )
         }
 

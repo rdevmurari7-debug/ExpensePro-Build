@@ -145,3 +145,58 @@ data class FuelLog(
     val transactionId: String = "",
     val timestamp: Long = System.currentTimeMillis()
 )
+
+data class WarrantyItem(
+    val id: String,
+    val productName: String,
+    val category: String = "Electronics", // Electronics, Appliance, Vehicle Part, Furniture, Other
+    val brandOrStore: String = "",
+    val purchaseDate: String, // "yyyy-MM-dd"
+    val purchasePrice: Double = 0.0,
+    val warrantyDuration: String = "1Y", // 6M, 1Y, 2Y, 3Y, 5Y, CUSTOM
+    val expiryDate: String, // "yyyy-MM-dd"
+    val serialNumber: String = "",
+    val notes: String = "",
+    val localImageFileName: String = "", // stored in context.filesDir/warranty_bills/<fileName>
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class InvestmentItem(
+    val id: String,
+    val name: String,
+    val type: String = "SIP / Mutual Fund", // SIP / Mutual Fund, FD, RD, LIC / Insurance, PPF
+    val principalAmount: Double, // Principal (FD/One-time) or Installment amount
+    val frequency: String = "Monthly", // One-time, Monthly, Quarterly, Half-Yearly, Yearly
+    val startDate: String, // "yyyy-MM-dd"
+    val nextDueDate: String = "", // "yyyy-MM-dd"
+    val maturityDate: String, // "yyyy-MM-dd"
+    val expectedReturnPercent: Double = 10.0,
+    val policyOrFolioNo: String = "",
+    val manualCurrentValue: Double? = null,
+    val notes: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class CreditCardBill(
+    val id: String,
+    val cardName: String,
+    val last4Digits: String = "",
+    val statementDate: String = "", // "yyyy-MM-dd"
+    val dueDate: String, // "yyyy-MM-dd"
+    val billAmount: Double = 0.0,
+    val minimumDue: Double = 0.0,
+    val notes: String = "",
+    val lastPaidDate: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class VehicleDocument(
+    val id: String,
+    val title: String, // e.g., Swift Dzire / Activa 6G / Rahul DL
+    val docType: String = "Insurance", // Insurance, PUC, Service Due, RC, Driving License
+    val vehicleOrDocNumber: String = "",
+    val expiryDate: String, // "yyyy-MM-dd"
+    val providerOrGarage: String = "",
+    val notes: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)

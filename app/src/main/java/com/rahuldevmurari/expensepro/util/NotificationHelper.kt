@@ -41,7 +41,7 @@ object NotificationHelper {
     const val CHANNEL_SUMMARY = "summary_milestones"
 
     const val EXTRA_OPEN_SCREEN = "extra_open_screen"
-    const val EXTRA_PENDING_UPI_ID = "extra_pending_upi_id"
+    const val EXTRA_WARRANTY_ID = "extra_warranty_id"
     const val NOTIFICATION_ID_APP_UPDATE = 5501
     private const val PREFS_NAME = "expensepro_notif_prefs"
 
@@ -170,7 +170,8 @@ object NotificationHelper {
         title: String,
         body: String,
         openScreen: String = "home",
-        bypassMasterCheck: Boolean = false
+        bypassMasterCheck: Boolean = false,
+        extraWarrantyId: String? = null
     ): Boolean {
         val appCtx = context.applicationContext
         val settings = loadSettings(appCtx)
@@ -191,6 +192,9 @@ object NotificationHelper {
         val tapIntent = Intent(appCtx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_OPEN_SCREEN, openScreen)
+            if (!extraWarrantyId.isNullOrBlank()) {
+                putExtra(EXTRA_WARRANTY_ID, extraWarrantyId)
+            }
         }
 
         val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -491,6 +495,203 @@ object NotificationHelper {
         )
     }
 
+    fun notifyWarrantyExpiry(
+        context: Context,
+        warrantyId: String,
+        productName: String,
+        daysBefore: Int,
+        expiryDate: String
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled) return
+        val localizedCtx = try {
+            AppLanguageManager.wrapContext(context.applicationContext ?: context)
+        } catch (_: Throwable) {
+            context
+        }
+        val displayDate = WarrantyVaultHelper.formatDisplayDate(expiryDate)
+        val title = when (daysBefore) {
+            0 -> localizedCtx.getString(R.string.warranty_notif_title_today, productName)
+            1 -> localizedCtx.getString(R.string.warranty_notif_title_tomorrow, productName)
+            else -> localizedCtx.getString(R.string.warranty_notif_title_days, productName, daysBefore)
+        }
+        val body = when (daysBefore) {
+            0 -> localizedCtx.getString(R.string.warranty_notif_body_today, productName, displayDate)
+            1 -> localizedCtx.getString(R.string.warranty_notif_body_tomorrow, productName, displayDate)
+            else -> localizedCtx.getString(R.string.warranty_notif_body_days, productName, daysBefore, displayDate)
+        }
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = ("war_${warrantyId}_$daysBefore").hashCode(),
+            title = title,
+            body = body,
+            openScreen = "warranty_vault",
+            extraWarrantyId = warrantyId
+        )
+    }
+
+    fun cancelWarrantyReminderNotifications(context: Context, warrantyId: String) {
+        try {
+            val mgr = NotificationManagerCompat.from(context.applicationContext ?: context)
+            listOf(15, 7, 1, 0).forEach { d ->
+                mgr.cancel(("war_${warrantyId}_$d").hashCode())
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun notifyInvestmentAlert(
+        context: Context,
+        investmentId: String,
+        name: String,
+        daysBefore: Int,
+        targetDate: String,
+        isMaturity: Boolean
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled) return
+        val localizedCtx = try {
+            AppLanguageManager.wrapContext(context.applicationContext ?: context)
+        } catch (_: Throwable) {
+            context
+        }
+        val displayDate = WarrantyVaultHelper.formatDisplayDate(targetDate)
+        val title = if (isMaturity) {
+            when (daysBefore) {
+                0 -> localizedCtx.getString(R.string.inv_notif_mat_title_today, name)
+                1 -> localizedCtx.getString(R.string.inv_notif_mat_title_tomorrow, name)
+                else -> localizedCtx.getString(R.string.inv_notif_mat_title_days, name, daysBefore)
+            }
+        } else {
+            when (daysBefore) {
+                0 -> localizedCtx.getString(R.string.inv_notif_due_title_today, name)
+                1 -> localizedCtx.getString(R.string.inv_notif_due_title_tomorrow, name)
+                else -> localizedCtx.getString(R.string.inv_notif_due_title_days, name, daysBefore)
+            }
+        }
+        val body = if (isMaturity) {
+            localizedCtx.getString(R.string.inv_notif_mat_body, name, displayDate)
+        } else {
+            localizedCtx.getString(R.string.inv_notif_due_body, name, displayDate)
+        }
+        val kindTag = if (isMaturity) "mat" else "due"
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = ("inv_${investmentId}_${kindTag}_$daysBefore").hashCode(),
+            title = title,
+            body = body,
+            openScreen = "investments"
+        )
+    }
+
+    fun cancelInvestmentNotifications(context: Context, investmentId: String) {
+        try {
+            val mgr = NotificationManagerCompat.from(context.applicationContext ?: context)
+            listOf(15, 7, 3, 1, 0).forEach { d ->
+                mgr.cancel(("inv_${investmentId}_due_$d").hashCode())
+                mgr.cancel(("inv_${investmentId}_mat_$d").hashCode())
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun notifyCreditCardDue(
+        context: Context,
+        billId: String,
+        cardName: String,
+        last4: String,
+        daysBefore: Int,
+        dueDate: String,
+        billAmount: Double
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled) return
+        val localizedCtx = try {
+            AppLanguageManager.wrapContext(context.applicationContext ?: context)
+        } catch (_: Throwable) {
+            context
+        }
+        val cardLabel = if (last4.isNotBlank()) "$cardName (••$last4)" else cardName
+        val displayDate = WarrantyVaultHelper.formatDisplayDate(dueDate)
+        val title = when (daysBefore) {
+            0 -> localizedCtx.getString(R.string.cc_notif_title_today, cardLabel)
+            1 -> localizedCtx.getString(R.string.cc_notif_title_tomorrow, cardLabel)
+            else -> localizedCtx.getString(R.string.cc_notif_title_days, cardLabel, daysBefore)
+        }
+        val body = if (billAmount > 0.0) {
+            localizedCtx.getString(R.string.cc_notif_body_amount, cardLabel, fmtInr(billAmount), displayDate)
+        } else {
+            localizedCtx.getString(R.string.cc_notif_body_no_amount, cardLabel, displayDate)
+        }
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = ("cc_${billId}_$daysBefore").hashCode(),
+            title = title,
+            body = body,
+            openScreen = "credit_card_bills"
+        )
+    }
+
+    fun cancelCreditCardNotifications(context: Context, billId: String) {
+        try {
+            val mgr = NotificationManagerCompat.from(context.applicationContext ?: context)
+            listOf(7, 3, 1, 0).forEach { d ->
+                mgr.cancel(("cc_${billId}_$d").hashCode())
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun notifyVehicleDocExpiry(
+        context: Context,
+        docId: String,
+        titleText: String,
+        docType: String,
+        daysBefore: Int,
+        expiryDate: String
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled) return
+        val localizedCtx = try {
+            AppLanguageManager.wrapContext(context.applicationContext ?: context)
+        } catch (_: Throwable) {
+            context
+        }
+        val label = "$titleText ($docType)"
+        val displayDate = WarrantyVaultHelper.formatDisplayDate(expiryDate)
+        val title = when (daysBefore) {
+            0 -> localizedCtx.getString(R.string.vdoc_notif_title_today, label)
+            1 -> localizedCtx.getString(R.string.vdoc_notif_title_tomorrow, label)
+            else -> localizedCtx.getString(R.string.vdoc_notif_title_days, label, daysBefore)
+        }
+        val body = when (daysBefore) {
+            0 -> localizedCtx.getString(R.string.vdoc_notif_body_today, label, displayDate)
+            1 -> localizedCtx.getString(R.string.vdoc_notif_body_tomorrow, label, displayDate)
+            else -> localizedCtx.getString(R.string.vdoc_notif_body_days, label, daysBefore, displayDate)
+        }
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = ("vdoc_${docId}_$daysBefore").hashCode(),
+            title = title,
+            body = body,
+            openScreen = "vehicle_docs"
+        )
+    }
+
+    fun cancelVehicleDocNotifications(context: Context, docId: String) {
+        try {
+            val mgr = NotificationManagerCompat.from(context.applicationContext ?: context)
+            listOf(15, 7, 3, 1, 0).forEach { d ->
+                mgr.cancel(("vdoc_${docId}_$d").hashCode())
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     fun sendTestNotification(context: Context): Boolean {
         return showNotification(
             context = context,
@@ -514,81 +715,5 @@ object NotificationHelper {
             .edit()
             .putString("sent_$key", markerValue)
             .apply()
-    }
-
-    fun upiReminderNotificationId(upiId: String): Int {
-        return 7200 + (upiId.hashCode() and 0x0FFF)
-    }
-
-    /**
-     * Posts a standard reminder-only Android notification for a pending UPI payment
-     * (at +3h, +6h, +12h, or +24h). Tapping opens MainActivity with EXTRA_PENDING_UPI_ID
-     * so AddTransactionBottomSheet opens pre-filled for manual review & save.
-     */
-    fun notifyPendingUpiEntry(
-        context: Context,
-        item: PendingUpiReminder,
-        hoursElapsed: Int
-    ): Boolean {
-        return try {
-            val appCtx = context.applicationContext ?: context
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                if (ContextCompat.checkSelfPermission(
-                        appCtx,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    return false
-                }
-            }
-            ensureChannels(appCtx)
-
-            val notificationId = upiReminderNotificationId(item.id)
-            val tapIntent = Intent(appCtx, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra(EXTRA_OPEN_SCREEN, "home")
-                putExtra(EXTRA_PENDING_UPI_ID, item.id)
-            }
-            val pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val pendingIntent = PendingIntent.getActivity(appCtx, notificationId, tapIntent, pendingFlags)
-
-            val payeeLabel = item.payee.ifBlank { item.sourceApp.ifBlank { "UPI" } }
-            val title = appCtx.getString(R.string.upi_reminder_notif_title, fmtInr(item.amount))
-            val body = appCtx.getString(
-                R.string.upi_reminder_notif_body,
-                fmtInr(item.amount),
-                payeeLabel,
-                hoursElapsed
-            )
-
-            val builder = NotificationCompat.Builder(appCtx, CHANNEL_REMINDERS)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setAutoCancel(true)
-                .setContentIntent(pendingIntent)
-
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                builder.setPriority(NotificationCompat.PRIORITY_HIGH)
-                builder.setDefaults(NotificationCompat.DEFAULT_ALL)
-            } else {
-                builder.setPriority(NotificationCompat.PRIORITY_HIGH)
-            }
-
-            NotificationManagerCompat.from(appCtx).notify(notificationId, builder.build())
-            true
-        } catch (t: Throwable) {
-            StartupSafety.recordException("NotificationHelper", "Failed posting UPI reminder notification", t)
-            false
-        }
-    }
-
-    fun cancelUpiReminderNotification(context: Context, upiId: String) {
-        try {
-            val appCtx = context.applicationContext ?: context
-            NotificationManagerCompat.from(appCtx).cancel(upiReminderNotificationId(upiId))
-        } catch (_: Throwable) {
-        }
     }
 }

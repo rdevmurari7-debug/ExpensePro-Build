@@ -12,8 +12,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,16 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.ui.components.*
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -62,26 +54,11 @@ fun HomeScreen(
     val udhaarList by viewModel.udhaarList.collectAsState()
     val savingsGoals by viewModel.savingsGoals.collectAsState()
     val quickTemplates by viewModel.quickTemplates.collectAsState()
-    val pendingUpiReminders by viewModel.pendingUpiReminders.collectAsState()
 
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     var showManageTemplates by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        viewModel.refreshPendingUpiReminders()
-    }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshPendingUpiReminders()
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     val pendingUdhaarCount = udhaarList.count { !it.isSettled }
     val totalAlertsCount = upcoming.size + pendingSyncCount + subscriptions.size + pendingUdhaarCount
@@ -110,164 +87,6 @@ fun HomeScreen(
                 lastSyncTime = lastSyncTime,
                 onSyncNowClick = { viewModel.syncNow() }
             )
-        }
-
-        if (pendingUpiReminders.isNotEmpty()) {
-            item(key = "pending_upi_entry_card") {
-                val latest = pendingUpiReminders.first()
-                val timeLabel = remember(latest.timestamp) {
-                    SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(latest.timestamp))
-                }
-                val payeeTitle = latest.payee.ifBlank { latest.sourceApp.ifBlank { "UPI" } }
-
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .testTag("home_pending_upi_card")
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFF59E0B).copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.NotificationsActive,
-                                        contentDescription = stringResource(R.string.home_pending_upi_title),
-                                        tint = Color(0xFFF59E0B),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.home_pending_upi_title),
-                                            color = Color(0xFFF59E0B),
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.ExtraBold
-                                        )
-                                        if (pendingUpiReminders.size > 1) {
-                                            Surface(
-                                                color = Color(0xFFF59E0B).copy(alpha = 0.16f),
-                                                shape = RoundedCornerShape(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = stringResource(
-                                                        R.string.home_pending_upi_more_count,
-                                                        pendingUpiReminders.size - 1
-                                                    ),
-                                                    color = Color(0xFFF59E0B),
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Text(
-                                        text = payeeTitle,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            R.string.home_pending_upi_meta,
-                                            latest.sourceApp.ifBlank { "UPI" },
-                                            timeLabel
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Text(
-                                text = formatInr(latest.amount),
-                                color = Color(0xFFEF4444),
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { viewModel.dismissPendingUpiReminder(latest.id) },
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 40.dp)
-                                    .testTag("pending_upi_dismiss_btn")
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.home_pending_upi_dismiss_btn),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
-                            }
-                            Button(
-                                onClick = { viewModel.openAddTransactionFromPendingUpi(latest.id) },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                modifier = Modifier
-                                    .weight(1.3f)
-                                    .heightIn(min = 40.dp)
-                                    .testTag("pending_upi_save_btn")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AddCircleOutline,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.home_pending_upi_save_btn),
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
 
         item(key = "net_worth") {
@@ -320,6 +139,94 @@ fun HomeScreen(
             )
         }
 
+        // Quick 1-Tap Udhaar / Hisab-Kitab Access Card
+        item(key = "home_udhaar_quick_card") {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .clickable { viewModel.navigateTo("udhaar") }
+                    .testTag("home_udhaar_quick_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF10B981).copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Handshake,
+                                contentDescription = stringResource(R.string.settings_udhaar_title),
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_udhaar_title),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (pendingUdhaarCount > 0) {
+                                    stringResource(R.string.home_udhaar_pending_sub, pendingUdhaarCount)
+                                } else {
+                                    stringResource(R.string.settings_udhaar_sub)
+                                },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (pendingUdhaarCount > 0) {
+                            Surface(
+                                color = Color(0xFF10B981).copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    text = "$pendingUdhaarCount",
+                                    color = Color(0xFF10B981),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = Color(0xFF10B981)
+                        )
+                    }
+                }
+            }
+        }
+
         // Dashboard 2x2 Grid
         item(key = "dashboard_grid") {
             Column(
@@ -343,7 +250,7 @@ fun HomeScreen(
                     DashboardStatCard(
                         title = stringResource(R.string.home_smart_folder),
                         icon = Icons.Default.FolderSpecial,
-                        count = 9,
+                        count = 5,
                         subtitle = stringResource(R.string.home_smart_folder_sub),
                         onClick = { viewModel.navigateTo("smart_folder") },
                         modifier = Modifier.weight(1f)
@@ -385,11 +292,11 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f)
                     )
                     DashboardStatCard(
-                        title = stringResource(R.string.home_subscriptions),
-                        icon = Icons.Default.Sync,
-                        count = subscriptions.size,
-                        subtitle = stringResource(R.string.home_subscriptions_sub),
-                        onClick = { viewModel.navigateTo("subscriptions") },
+                        title = stringResource(R.string.home_accounts),
+                        icon = Icons.Default.AccountBalanceWallet,
+                        count = 3,
+                        subtitle = stringResource(R.string.home_accounts_sub),
+                        onClick = { viewModel.navigateTo("accounts") },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -398,19 +305,11 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    DashboardStatCard(
-                        title = stringResource(R.string.home_accounts),
-                        icon = Icons.Default.AccountBalanceWallet,
-                        count = 3,
-                        subtitle = stringResource(R.string.home_accounts_sub),
-                        onClick = { viewModel.navigateTo("accounts") },
-                        modifier = Modifier.weight(1f)
-                    )
                     TopExpenseCard(
                         category = metrics.topExpenseCategory,
                         amount = metrics.topExpenseAmount,
                         onClick = { viewModel.navigateTo("categories") },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }

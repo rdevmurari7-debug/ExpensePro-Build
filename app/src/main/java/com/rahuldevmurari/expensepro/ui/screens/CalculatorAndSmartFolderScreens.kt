@@ -516,19 +516,135 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
     val savingsGoals by viewModel.savingsGoals.collectAsState()
     val recurringList by viewModel.recurringEntries.collectAsState()
     val fuelLogs by viewModel.fuelLogs.collectAsState()
+    val subscriptions by viewModel.subscriptions.collectAsState()
+    val investments by viewModel.investments.collectAsState()
+    val warrantyItems by viewModel.warrantyItems.collectAsState()
+    val creditCardBills by viewModel.creditCardBills.collectAsState()
+    val vehicleDocs by viewModel.vehicleDocs.collectAsState()
     val pendingUdhaarCount = udhaarList.count { !it.isSettled }
     var showSplitBillModal by remember { mutableStateOf(false) }
 
+    val warrantyAlertCount = remember(warrantyItems) {
+        warrantyItems.count {
+            val st = com.rahuldevmurari.expensepro.util.WarrantyVaultHelper.getStatus(it.expiryDate)
+            st == com.rahuldevmurari.expensepro.util.WarrantyStatus.EXPIRING_SOON ||
+                st == com.rahuldevmurari.expensepro.util.WarrantyStatus.EXPIRED
+        }
+    }
+    val ccAlertCount = remember(creditCardBills) {
+        creditCardBills.count {
+            val st = com.rahuldevmurari.expensepro.util.SmartFoldersHelper.getExpiryBadgeStatus(it.dueDate, 7L)
+            st != com.rahuldevmurari.expensepro.util.ExpiryBadgeStatus.SAFE
+        }
+    }
+    val vdocAlertCount = remember(vehicleDocs) {
+        vehicleDocs.count {
+            val st = com.rahuldevmurari.expensepro.util.SmartFoldersHelper.getExpiryBadgeStatus(it.expiryDate, 30L)
+            st != com.rahuldevmurari.expensepro.util.ExpiryBadgeStatus.SAFE
+        }
+    }
+    val totalInvValue = remember(investments) {
+        investments.sumOf {
+            com.rahuldevmurari.expensepro.util.SmartFoldersHelper.calculateInvestmentProjection(it).currentValue
+        }
+    }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("smart_folder_screen"),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item(key = "folder_header") {
             SubScreenHeader(
-                title = "Smart Folder & Trends",
-                subtitle = "Daily Safe Spend, Passbook, Hisab, Calc & Year Trend",
+                title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.home_smart_folder),
+                subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_dedicated_folders_subtitle),
                 onBack = { viewModel.navigateTo("home") }
             )
+        }
+
+        // 0. FIVE DEDICATED SMART FOLDERS
+        item(key = "five_dedicated_folders") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_dedicated_folders_title),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_subscriptions),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_subscriptions_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, subscriptions.size),
+                    alertBadgeText = null,
+                    icon = Icons.Default.Sync,
+                    accent = Color(0xFF10B981),
+                    tag = "sf_folder_subscriptions",
+                    onClick = { viewModel.navigateTo("subscriptions") }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_investments),
+                    subtitle = if (investments.isNotEmpty()) {
+                        "${androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_investments_sub)} • ${formatInr(totalInvValue)}"
+                    } else {
+                        androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_investments_sub)
+                    },
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, investments.size),
+                    alertBadgeText = null,
+                    icon = Icons.Default.TrendingUp,
+                    accent = Color(0xFF0F766E),
+                    tag = "sf_folder_investments",
+                    onClick = { viewModel.navigateTo("investments") }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_warranty),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_warranty_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, warrantyItems.size),
+                    alertBadgeText = if (warrantyAlertCount > 0) {
+                        androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_due_soon_count, warrantyAlertCount)
+                    } else null,
+                    icon = Icons.Default.VerifiedUser,
+                    accent = Color(0xFF0EA5E9),
+                    tag = "sf_folder_warranty",
+                    onClick = { viewModel.navigateTo("warranty_vault") }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_credit_cards),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_credit_cards_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, creditCardBills.size),
+                    alertBadgeText = if (ccAlertCount > 0) {
+                        androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_due_soon_count, ccAlertCount)
+                    } else null,
+                    icon = Icons.Default.CreditCard,
+                    accent = Color(0xFF4F46E5),
+                    tag = "sf_folder_credit_cards",
+                    onClick = { viewModel.navigateTo("credit_card_bills") }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_vehicle_docs),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_vehicle_docs_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, vehicleDocs.size),
+                    alertBadgeText = if (vdocAlertCount > 0) {
+                        androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_due_soon_count, vdocAlertCount)
+                    } else null,
+                    icon = Icons.Default.DirectionsCar,
+                    accent = Color(0xFFD97706),
+                    tag = "sf_folder_vehicle_docs",
+                    onClick = { viewModel.navigateTo("vehicle_docs") }
+                )
+            }
         }
 
         // 1. Daily Safe-to-Spend Meter
@@ -586,7 +702,7 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                         title = "Mileage & Fuel",
                         icon = Icons.Default.LocalGasStation,
                         count = fuelLogs.size,
-                        subtitle = "km/L, CNG & Fuel Spend",
+                        subtitle = "km/L, CNG & Vehicle Docs",
                         onClick = { viewModel.navigateTo("fuel_mileage") },
                         modifier = Modifier.weight(1f)
                     )
@@ -653,4 +769,115 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
         )
     }
 }
+
+@Composable
+private fun SmartDedicatedFolderRowCard(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    alertBadgeText: String?,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = title,
+                        tint = accent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!alertBadgeText.isNullOrBlank()) {
+                            Surface(
+                                color = Color(0xFFF59E0B).copy(alpha = 0.18f),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = alertBadgeText,
+                                    color = Color(0xFFD97706),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = subtitle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    color = accent.copy(alpha = 0.12f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        color = accent,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.ChevronRight,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
 

@@ -698,22 +698,21 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
     val context = LocalContext.current
     val fuelLogs by viewModel.fuelLogs.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Fuel & Mileage, 1 = Vehicle & Doc Expiry
+    var addVehicleDocTrigger by remember { mutableIntStateOf(0) }
 
     val currentYm = remember { SimpleDateFormat("yyyy-MM", Locale.US).format(Date()) }
     val groupedByVehicle = remember(fuelLogs) {
         fuelLogs.groupBy { it.vehicleName.trim().ifBlank { "My Vehicle" } }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 28.dp)
-    ) {
-        item {
-            SubScreenHeader(
-                title = "Mileage & Fuel",
-                subtitle = "Live km/L or km/kg mileage & monthly fuel spend",
-                onBack = { viewModel.navigateTo("smart_folder") },
-                actionButton = {
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubScreenHeader(
+            title = if (activeTab == 0) "Mileage & Fuel" else androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.vdoc_title),
+            subtitle = if (activeTab == 0) "Live km/L or km/kg mileage & monthly fuel spend" else androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.vdoc_subtitle),
+            onBack = { viewModel.navigateTo("smart_folder") },
+            actionButton = {
+                if (activeTab == 0) {
                     Button(
                         onClick = { showAddDialog = true },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
@@ -725,9 +724,77 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Log", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
+                } else {
+                    Button(
+                        onClick = { addVehicleDocTrigger++ },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.wrapContentWidth().testTag("fuel_tab_add_vdoc_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.vdoc_add_btn),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
-            )
+            }
+        )
+
+        // 2-Tab Switcher: Fuel & Mileage | Vehicle & Doc Expiry
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf(
+                0 to androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.vdoc_tab_fuel_mileage),
+                1 to androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.vdoc_tab_vehicle_docs)
+            ).forEach { (idx, label) ->
+                val isSelected = activeTab == idx
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isSelected) Color(0xFFD97706) else Color.Transparent)
+                        .clickable { activeTab = idx }
+                        .padding(vertical = 9.dp, horizontal = 6.dp)
+                        .testTag("fuel_screen_tab_$idx"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
+
+        if (activeTab == 1) {
+            VehicleDocsListContent(
+                viewModel = viewModel,
+                externalAddTrigger = addVehicleDocTrigger,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 28.dp)
+            ) {
 
         if (groupedByVehicle.isEmpty()) {
             item {
@@ -885,6 +952,8 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                         }
                     }
                 }
+            }
+        }
             }
         }
     }
