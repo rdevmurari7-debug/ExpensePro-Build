@@ -176,7 +176,8 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     private val _isDarkTheme = MutableStateFlow(repository.isDarkTheme())
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
 
-    private val _isBalanceHidden = MutableStateFlow(false)
+    // Always start hidden on fresh app launch (never persisted to disk for privacy)
+    private val _isBalanceHidden = MutableStateFlow(true)
     val isBalanceHidden: StateFlow<Boolean> = _isBalanceHidden.asStateFlow()
 
     private val _filterCalendar = MutableStateFlow(Calendar.getInstance())
@@ -545,6 +546,10 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
     fun toggleBalanceVisibility() {
         _isBalanceHidden.value = !_isBalanceHidden.value
+    }
+
+    fun hideBalance() {
+        _isBalanceHidden.value = true
     }
 
     fun changeMonth(offset: Int) {

@@ -12,6 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,9 +31,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.ui.components.*
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -56,9 +62,32 @@ fun HomeScreen(
     val quickTemplates by viewModel.quickTemplates.collectAsState()
 
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var showManageTemplates by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+
+    // Reset balance visibility back to hidden whenever app moves to background or leaves Home
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.hideBalance()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.hideBalance()
+        }
+    }
+
+    // Auto-hide revealed balances after 10 seconds; cancels cleanly if toggled hidden early
+    LaunchedEffect(isBalanceHidden) {
+        if (!isBalanceHidden) {
+            delay(10_000L)
+            viewModel.hideBalance()
+        }
+    }
 
     val pendingUdhaarCount = udhaarList.count { !it.isSettled }
     val totalAlertsCount = upcoming.size + pendingSyncCount + subscriptions.size + pendingUdhaarCount
