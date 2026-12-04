@@ -860,4 +860,10 @@
     <string name="admin_qr_process_failed">QR फ़ोटो प्रोसेस नहीं हो सका।</string>
     <string name="admin_qr_uploaded_toast">एडमिन QR अपलोड और सिंक हो गया!</string>
     <string name="admin_uploading_qr">अपलोड हो रहा है…</string>
+
+    <!-- Settings Section Headers (v3.16) -->
+    <string name="settings_section_profile_access">प्रोफ़ाइल और एक्सेस</string>
+    <string name="settings_section_tools_reports">टूल्स और रिपोर्ट्स</string>
+    <string name="settings_section_preferences_security">प्राथमिकताएं और सुरक्षा</string>
+    <string name="settings_section_cloud_updates_support">क्लाउड, अपडेट और सहायता</string>
 </resources>

@@ -860,4 +860,10 @@
     <string name="admin_qr_process_failed">QR ફોટો પ્રોસેસ થઈ શક્યો નથી.</string>
     <string name="admin_qr_uploaded_toast">એડમિન QR અપલોડ અને સિંક થઈ ગયો!</string>
     <string name="admin_uploading_qr">અપલોડ થઈ રહ્યું છે…</string>
+
+    <!-- Settings Section Headers (v3.16) -->
+    <string name="settings_section_profile_access">પ્રોફાઇલ અને એક્સેસ</string>
+    <string name="settings_section_tools_reports">ટૂલ્સ અને રિપોર્ટ્સ</string>
+    <string name="settings_section_preferences_security">પસંદગીઓ અને સુરક્ષા</string>
+    <string name="settings_section_cloud_updates_support">ક્લાઉડ, અપડેટ્સ અને સપોર્ટ</string>
 </resources>

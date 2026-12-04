@@ -20,8 +20,8 @@ android {
     applicationId = "com.rahuldevmurari.expensepro"
     minSdk = 23
     targetSdk = 35
-    versionCode = 10
-    versionName = "3.15"
+    versionCode = 11
+    versionName = "3.16"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

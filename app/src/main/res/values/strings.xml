@@ -860,4 +860,10 @@
     <string name="admin_qr_process_failed">Failed to process QR photo.</string>
     <string name="admin_qr_uploaded_toast">Admin QR uploaded &amp; synced!</string>
     <string name="admin_uploading_qr">Uploading…</string>
+
+    <!-- Settings Section Headers (v3.16) -->
+    <string name="settings_section_profile_access">Profile &amp; Access</string>
+    <string name="settings_section_tools_reports">Tools &amp; Reports</string>
+    <string name="settings_section_preferences_security">Preferences &amp; Security</string>
+    <string name="settings_section_cloud_updates_support">Cloud, Updates &amp; Support</string>
 </resources>
