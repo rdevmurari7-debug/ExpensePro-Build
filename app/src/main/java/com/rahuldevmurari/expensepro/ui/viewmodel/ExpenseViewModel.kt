@@ -8,13 +8,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.rahuldevmurari.expensepro.BuildConfig
+import com.rahuldevmurari.expensepro.data.model.AdminConfig
+import com.rahuldevmurari.expensepro.data.model.AppSubscriptionConfig
+import com.rahuldevmurari.expensepro.data.model.BillSplitEntity
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
 import com.rahuldevmurari.expensepro.data.model.CategoryComparisonDiff
 import com.rahuldevmurari.expensepro.data.model.CreditCardBill
+import com.rahuldevmurari.expensepro.data.model.FamilyGroup
+import com.rahuldevmurari.expensepro.data.model.FamilyInvite
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
 import com.rahuldevmurari.expensepro.data.model.MonthComparisonPoint
+import com.rahuldevmurari.expensepro.data.model.PaymentRecord
+import com.rahuldevmurari.expensepro.data.model.PaymentRequest
 import com.rahuldevmurari.expensepro.data.model.QuickTemplate
 import com.rahuldevmurari.expensepro.data.model.RecurringEntry
 import com.rahuldevmurari.expensepro.data.model.SavingsGoal
@@ -23,6 +30,7 @@ import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UdhaarPaymentRecord
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
+import com.rahuldevmurari.expensepro.data.model.UserSubscriptionProfile
 import com.rahuldevmurari.expensepro.data.model.VehicleDocument
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.data.repository.ExpenseRepository
@@ -32,10 +40,13 @@ import com.rahuldevmurari.expensepro.util.ApkInstallerUtil
 import com.rahuldevmurari.expensepro.util.BackupDataBundle
 import com.rahuldevmurari.expensepro.util.ExpenseWorkScheduler
 import com.rahuldevmurari.expensepro.util.GithubReleaseInfo
+import com.rahuldevmurari.expensepro.util.ImageCompressorUtil
 import com.rahuldevmurari.expensepro.util.NotificationHelper
+import com.rahuldevmurari.expensepro.util.OfflineMediaSyncWorker
 import com.rahuldevmurari.expensepro.util.SharedPaymentTextParser
 import com.rahuldevmurari.expensepro.util.SmartFoldersHelper
 import com.rahuldevmurari.expensepro.util.WarrantyVaultHelper
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -112,10 +123,36 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     val investments: StateFlow<List<InvestmentItem>> = repository.investments
     val creditCardBills: StateFlow<List<CreditCardBill>> = repository.creditCardBills
     val vehicleDocs: StateFlow<List<VehicleDocument>> = repository.vehicleDocs
+    val billSplits: StateFlow<List<BillSplitEntity>> = repository.billSplits
+    val subscriptionConfig: StateFlow<AppSubscriptionConfig> = repository.subscriptionConfig
+    val currentUserProfile: StateFlow<UserSubscriptionProfile> = repository.currentUserProfile
+    val allUsersForAdmin: StateFlow<List<UserSubscriptionProfile>> = repository.allUsersForAdmin
+    val pendingFamilyInvites: StateFlow<List<FamilyInvite>> = repository.pendingFamilyInvites
+    val sentFamilyInvites: StateFlow<List<FamilyInvite>> = repository.sentFamilyInvites
+    val myPaymentRequests: StateFlow<List<PaymentRequest>> = repository.myPaymentRequests
+    val allPaymentRequestsForAdmin: StateFlow<List<PaymentRequest>> = repository.allPaymentRequestsForAdmin
+    val myPaymentRecords: StateFlow<List<PaymentRecord>> = repository.myPaymentRecords
+    val allPaymentRecordsForAdmin: StateFlow<List<PaymentRecord>> = repository.allPaymentRecordsForAdmin
+    val activeFamilyGroup: StateFlow<FamilyGroup?> = repository.activeFamilyGroup
     val familyMembers: StateFlow<List<String>> = repository.familyMembers
+
+    private val _pendingDeepLinkInvite = MutableStateFlow<FamilyInvite?>(null)
+    val pendingDeepLinkInvite: StateFlow<FamilyInvite?> = _pendingDeepLinkInvite.asStateFlow()
+
+    private val _deepLinkInviteMessage = MutableStateFlow<String?>(null)
+    val deepLinkInviteMessage: StateFlow<String?> = _deepLinkInviteMessage.asStateFlow()
+
+    private val _isFamilyActionLoading = MutableStateFlow(false)
+    val isFamilyActionLoading: StateFlow<Boolean> = _isFamilyActionLoading.asStateFlow()
 
     private val _highlightedWarrantyId = MutableStateFlow<String?>(null)
     val highlightedWarrantyId: StateFlow<String?> = _highlightedWarrantyId.asStateFlow()
+
+    private val _lockedFeaturePrompt = MutableStateFlow<String?>(null)
+    val lockedFeaturePrompt: StateFlow<String?> = _lockedFeaturePrompt.asStateFlow()
+
+    private val _editingSubscription = MutableStateFlow<SubscriptionEntity?>(null)
+    val editingSubscription: StateFlow<SubscriptionEntity?> = _editingSubscription.asStateFlow()
 
     // User Profile & Cloud Status State
     val userName: StateFlow<String> = repository.userDisplayName
@@ -607,8 +644,37 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         _isBudgetDialogOpen.value = isOpen
     }
 
-    fun openSubDialog(isOpen: Boolean) {
+    fun openSubDialog(isOpen: Boolean, existing: SubscriptionEntity? = null) {
+        _editingSubscription.value = if (isOpen) existing else null
         _isSubDialogOpen.value = isOpen
+    }
+
+    fun isCurrentUserAdmin(): Boolean {
+        val authEmail = runCatching {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.email
+        }.getOrNull()
+        return AdminConfig.isAdminEmail(authEmail) || currentUserProfile.value.isAdmin()
+    }
+
+    fun canAccessFeature(featureKey: String): Boolean {
+        if (isCurrentUserAdmin()) return true
+        return currentUserProfile.value.isFeatureAllowed(featureKey, subscriptionConfig.value)
+    }
+
+    fun requireFeatureOrShowUpgrade(featureKey: String, onAllowed: () -> Unit) {
+        if (canAccessFeature(featureKey)) {
+            onAllowed()
+        } else {
+            _lockedFeaturePrompt.value = featureKey
+        }
+    }
+
+    fun openUpgradePlanSheet(featureKey: String = "upgrade") {
+        _lockedFeaturePrompt.value = featureKey
+    }
+
+    fun dismissUpgradeSheet() {
+        _lockedFeaturePrompt.value = null
     }
 
     fun openLoanDialog(isOpen: Boolean) {
@@ -819,11 +885,18 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         repository.deleteBudget(id)
     }
 
-    fun saveSubscription(name: String, amount: Double, cycleMonths: Int, startDate: String, endDate: String) {
+    fun saveSubscription(
+        name: String,
+        amount: Double,
+        cycleMonths: Int,
+        startDate: String,
+        endDate: String,
+        existingId: String? = null
+    ) {
         val labels = mapOf(1 to "Monthly", 3 to "3 Months", 6 to "6 Months", 9 to "9 Months", 12 to "1 Year")
         val sub = SubscriptionEntity(
-            id = "sub_" + System.currentTimeMillis(),
-            name = name,
+            id = existingId ?: ("sub_" + System.currentTimeMillis()),
+            name = name.trim(),
             amount = amount,
             cycleMonths = cycleMonths,
             cycleLabel = labels[cycleMonths] ?: "Monthly",
@@ -831,6 +904,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             endDate = endDate
         )
         repository.insertSubscription(sub)
+        _editingSubscription.value = null
         _isSubDialogOpen.value = false
     }
 
@@ -1154,13 +1228,32 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         amount: Double,
         date: String,
         transactionId: String = "",
-        suppressOfflineToast: Boolean = false
+        suppressOfflineToast: Boolean = false,
+        existingId: String? = null,
+        fuelType: String = "Petrol",
+        previousOdometerKm: Double = 0.0
     ) {
         if (vehicleName.isBlank() || odometerKm <= 0.0 || fuelQuantity <= 0.0) return
         val normalizedVehicle = vehicleName.trim()
-        val normalizedUnit = if (unit.equals("kg", ignoreCase = true)) "kg" else "L"
+        val normalizedFuelType = fuelType.trim().ifBlank { if (unit.equals("kg", ignoreCase = true)) "CNG" else "Petrol" }
+        val normalizedUnit = if (normalizedFuelType.equals("CNG", ignoreCase = true) || unit.equals("kg", ignoreCase = true)) "kg" else "L"
+
+        val existingLogsForVehicle = fuelLogs.value
+            .filter { it.id != existingId && it.vehicleName.equals(normalizedVehicle, ignoreCase = true) }
+            .sortedByDescending { it.odometerKm }
+        val inferredPrevOdo = if (previousOdometerKm > 0.0) {
+            previousOdometerKm
+        } else {
+            existingLogsForVehicle.firstOrNull { it.odometerKm < odometerKm }?.odometerKm ?: 0.0
+        }
+        val preservedTs = if (existingId != null) {
+            fuelLogs.value.firstOrNull { it.id == existingId }?.timestamp ?: System.currentTimeMillis()
+        } else {
+            System.currentTimeMillis()
+        }
+
         val log = FuelLog(
-            id = "fuel_${System.currentTimeMillis()}",
+            id = existingId ?: "fuel_${System.currentTimeMillis()}",
             vehicleName = normalizedVehicle,
             odometerKm = odometerKm,
             fuelQuantity = fuelQuantity,
@@ -1168,29 +1261,28 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             amount = amount.coerceAtLeast(0.0),
             date = date.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) },
             transactionId = transactionId,
-            timestamp = System.currentTimeMillis()
+            timestamp = preservedTs,
+            fuelType = normalizedFuelType,
+            previousOdometerKm = inferredPrevOdo
         )
         repository.saveFuelLog(log)
         if (!suppressOfflineToast) {
             notifyIfSavedOffline("Fuel log")
         }
 
-        // Compute mileage against previous odometer reading for this vehicle
-        val existingVehicleLogs = fuelLogs.value
-            .filter { it.vehicleName.equals(normalizedVehicle, ignoreCase = true) }
-            .sortedByDescending { it.odometerKm }
-        val prevLog = existingVehicleLogs.firstOrNull { it.odometerKm < odometerKm }
-        val mileage = if (prevLog != null && odometerKm > prevLog.odometerKm) {
-            (odometerKm - prevLog.odometerKm) / fuelQuantity
+        val mileage = if (inferredPrevOdo > 0.0 && odometerKm > inferredPrevOdo) {
+            (odometerKm - inferredPrevOdo) / fuelQuantity
         } else null
 
         val currentYm = log.date.take(7)
         val monthlyFuelSpend = fuelLogs.value
-            .filter { it.vehicleName.equals(normalizedVehicle, ignoreCase = true) && it.date.startsWith(currentYm) }
+            .filter { it.id != log.id && it.vehicleName.equals(normalizedVehicle, ignoreCase = true) && it.date.startsWith(currentYm) }
             .sumOf { it.amount } + log.amount
 
-        repository.appContext?.let { ctx ->
-            NotificationHelper.notifyMileageUpdate(ctx, normalizedVehicle, mileage, normalizedUnit, monthlyFuelSpend)
+        if (existingId == null) {
+            repository.appContext?.let { ctx ->
+                NotificationHelper.notifyMileageUpdate(ctx, normalizedVehicle, mileage, normalizedUnit, monthlyFuelSpend)
+            }
         }
     }
 
@@ -1291,6 +1383,22 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         repository.saveWarrantyItem(normalized)
         repository.appContext?.let { ctx ->
             ExpenseWorkScheduler.scheduleWarrantyReminders(ctx, normalized)
+            if (normalized.localImageFileName.isNotBlank()) {
+                val localFile = ImageCompressorUtil.getAttachmentFile(
+                    ctx,
+                    OfflineMediaSyncWorker.MODULE_WARRANTY,
+                    normalized.localImageFileName
+                ) ?: WarrantyVaultHelper.getBillImageFile(ctx, normalized.localImageFileName)
+                if (localFile != null && localFile.exists()) {
+                    OfflineMediaSyncWorker.enqueueMediaUpload(
+                        ctx,
+                        OfflineMediaSyncWorker.MODULE_WARRANTY,
+                        normalized.id,
+                        localFile,
+                        "image/jpeg"
+                    )
+                }
+            }
         }
         notifyIfSavedOffline("Warranty item")
     }
@@ -1467,6 +1575,22 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         repository.saveVehicleDoc(normalized)
         repository.appContext?.let { ctx ->
             ExpenseWorkScheduler.scheduleVehicleDocReminders(ctx, normalized)
+            if (normalized.localFileName.isNotBlank()) {
+                val localFile = ImageCompressorUtil.getAttachmentFile(
+                    ctx,
+                    OfflineMediaSyncWorker.MODULE_VEHICLE_DOCS,
+                    normalized.localFileName
+                )
+                if (localFile != null && localFile.exists()) {
+                    OfflineMediaSyncWorker.enqueueMediaUpload(
+                        ctx,
+                        OfflineMediaSyncWorker.MODULE_VEHICLE_DOCS,
+                        normalized.id,
+                        localFile,
+                        normalized.mimeType.ifBlank { "image/jpeg" }
+                    )
+                }
+            }
         }
         notifyIfSavedOffline("Vehicle document")
     }
@@ -1482,9 +1606,315 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     }
 
     fun deleteVehicleDoc(id: String) {
+        val existing = vehicleDocs.value.firstOrNull { it.id == id }
         repository.deleteVehicleDoc(id)
         repository.appContext?.let { ctx ->
             ExpenseWorkScheduler.cancelVehicleDocReminders(ctx, id)
+            if (existing != null && existing.localFileName.isNotBlank()) {
+                ImageCompressorUtil.deleteAttachmentFile(
+                    ctx,
+                    OfflineMediaSyncWorker.MODULE_VEHICLE_DOCS,
+                    existing.localFileName
+                )
+            }
+        }
+    }
+
+    // Bill Split Calculator CRUD + 1-Tap Add All to Udhaar
+    fun saveBillSplit(split: BillSplitEntity) {
+        if (split.title.isBlank() || split.totalAmount <= 0.0 || split.participants.isEmpty()) return
+        repository.saveBillSplit(split)
+        notifyIfSavedOffline("Bill split")
+    }
+
+    fun deleteBillSplit(id: String) {
+        repository.deleteBillSplit(id)
+    }
+
+    fun addBillSplitToUdhaar(split: BillSplitEntity): Int {
+        val payerLower = split.paidBy.trim().lowercase(Locale.US)
+        val targets = split.participants.filter { p ->
+            p.name.isNotBlank() &&
+                p.shareAmount > 0.0 &&
+                !p.name.trim().equals("me", ignoreCase = true) &&
+                !p.name.trim().lowercase(Locale.US).equals(payerLower)
+        }
+        if (targets.isEmpty()) return 0
+        val triples = targets.map { Triple(it.name.trim(), it.phone.trim(), it.shareAmount) }
+        addGroupSplitUdhaar(
+            totalAmount = split.totalAmount,
+            note = "${split.title} (Paid by ${split.paidBy})",
+            personSplits = triples,
+            date = split.date.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
+        )
+        repository.saveBillSplit(split.copy(addedToUdhaar = true))
+        return targets.size
+    }
+
+    // Family / Partner Invites (Email + 6-Char WhatsApp Deep Link + Clickable Notifications)
+    fun createEmailFamilyInvite(
+        recipientEmail: String,
+        relation: String = "Partner",
+        customGroupName: String? = null,
+        onResult: (FamilyInvite?, String?) -> Unit
+    ) {
+        _isFamilyActionLoading.value = true
+        repository.createFamilyInvite(
+            toEmail = recipientEmail,
+            customGroupName = customGroupName,
+            relation = relation
+        ) { invite, error ->
+            _isFamilyActionLoading.value = false
+            if (invite != null) {
+                notifyIfSavedOffline("Family invite")
+            }
+            onResult(invite, error)
+        }
+    }
+
+    fun createWhatsAppFamilyInvite(
+        customGroupName: String? = null,
+        relation: String = "Partner",
+        onResult: (FamilyInvite?, String?) -> Unit
+    ) {
+        _isFamilyActionLoading.value = true
+        repository.createFamilyInvite(
+            toEmail = "",
+            customGroupName = customGroupName,
+            relation = relation
+        ) { invite, error ->
+            _isFamilyActionLoading.value = false
+            if (invite != null) {
+                notifyIfSavedOffline("WhatsApp family invite")
+            }
+            onResult(invite, error)
+        }
+    }
+
+    fun lookupFamilyInviteByCode(code: String, onResult: (FamilyInvite?, String?) -> Unit = { _, _ -> }) {
+        _isFamilyActionLoading.value = true
+        _deepLinkInviteMessage.value = null
+        repository.lookupPendingInviteByCode(code) { invite, error ->
+            _isFamilyActionLoading.value = false
+            if (invite != null) {
+                _pendingDeepLinkInvite.value = invite
+            } else if (!error.isNullOrBlank()) {
+                _deepLinkInviteMessage.value = error
+            }
+            onResult(invite, error)
+        }
+    }
+
+    fun openFamilyInviteFromDeepLinkOrNotification(inviteId: String? = null, inviteCode: String? = null) {
+        _currentScreen.value = "partner"
+        _deepLinkInviteMessage.value = null
+
+        val matchingLocal = pendingFamilyInvites.value.firstOrNull { inv ->
+            (!inviteId.isNullOrBlank() && inv.inviteId == inviteId) ||
+                (!inviteCode.isNullOrBlank() && inv.inviteCode.equals(inviteCode.trim(), ignoreCase = true))
+        }
+        if (matchingLocal != null) {
+            _pendingDeepLinkInvite.value = matchingLocal
+            return
+        }
+
+        if (!inviteId.isNullOrBlank()) {
+            _isFamilyActionLoading.value = true
+            repository.lookupPendingInviteById(inviteId) { invite, error ->
+                _isFamilyActionLoading.value = false
+                if (invite != null) {
+                    _pendingDeepLinkInvite.value = invite
+                } else if (!inviteCode.isNullOrBlank()) {
+                    lookupFamilyInviteByCode(inviteCode)
+                } else if (!error.isNullOrBlank()) {
+                    _deepLinkInviteMessage.value = error
+                }
+            }
+        } else if (!inviteCode.isNullOrBlank()) {
+            lookupFamilyInviteByCode(inviteCode)
+        }
+    }
+
+    fun dismissDeepLinkInviteDialog() {
+        _pendingDeepLinkInvite.value = null
+        _deepLinkInviteMessage.value = null
+    }
+
+    fun acceptFamilyInvite(invite: FamilyInvite, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        _isFamilyActionLoading.value = true
+        repository.acceptFamilyInviteAtomic(invite) { ok, msg ->
+            _isFamilyActionLoading.value = false
+            if (ok) {
+                _pendingDeepLinkInvite.value = null
+                _deepLinkInviteMessage.value = null
+            }
+            onResult(ok, msg)
+        }
+    }
+
+    fun declineFamilyInvite(invite: FamilyInvite, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        _isFamilyActionLoading.value = true
+        repository.declineFamilyInvite(invite) { ok, msg ->
+            _isFamilyActionLoading.value = false
+            if (_pendingDeepLinkInvite.value?.inviteId == invite.inviteId) {
+                _pendingDeepLinkInvite.value = null
+            }
+            onResult(ok, msg)
+        }
+    }
+
+    fun cancelSentFamilyInvite(inviteId: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        repository.cancelFamilyInvite(inviteId, onResult)
+    }
+
+    fun leaveFamilyGroup(onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        _isFamilyActionLoading.value = true
+        repository.leaveFamilyGroup { ok, msg ->
+            _isFamilyActionLoading.value = false
+            onResult(ok, msg)
+        }
+    }
+
+    fun removeFamilyMemberByUid(targetUid: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        _isFamilyActionLoading.value = true
+        repository.removeFamilyMemberByUid(targetUid) { ok, msg ->
+            _isFamilyActionLoading.value = false
+            onResult(ok, msg)
+        }
+    }
+
+    fun renameFamilyGroup(newName: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        repository.renameFamilyGroup(newName, onResult)
+    }
+
+    // User Upgrade Payment Submission & Admin Desk Controls (Dynamic Plans + Payment Ledger)
+    fun submitUserPaymentRecord(
+        planId: String,
+        planName: String,
+        billingCycle: String,
+        validityDays: Int,
+        amount: Double,
+        utrOrRef: String,
+        paymentMode: String = "UPI",
+        notes: String = "",
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        repository.submitPaymentRecord(
+            planId = planId,
+            planName = planName,
+            billingCycle = billingCycle,
+            validityDays = validityDays,
+            amount = amount,
+            utrOrRef = utrOrRef,
+            paymentMode = paymentMode,
+            notes = notes,
+            onResult = onResult
+        )
+        notifyIfSavedOffline("Payment submission")
+    }
+
+    fun approvePaymentRecordByAdmin(
+        record: PaymentRecord,
+        notes: String = "",
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        if (!isCurrentUserAdmin()) return
+        repository.approvePaymentRecordAtomicByAdmin(record, notes, onResult)
+    }
+
+    fun saveOrUpdatePaymentRecordByAdmin(
+        record: PaymentRecord,
+        activateUserPlan: Boolean = false,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        if (!isCurrentUserAdmin()) return
+        repository.saveOrUpdatePaymentRecordByAdmin(record, activateUserPlan, onResult)
+        notifyIfSavedOffline("Payment record")
+    }
+
+    fun rejectPaymentRecordByAdmin(
+        record: PaymentRecord,
+        notes: String = "Payment could not be verified",
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        if (!isCurrentUserAdmin()) return
+        repository.rejectPaymentRecordByAdmin(record, notes, onResult)
+    }
+
+    fun submitUpgradePaymentRequest(
+        requestedPlan: String,
+        billingCycle: String,
+        amount: Double,
+        utrOrRef: String
+    ) {
+        repository.submitPaymentRequest(requestedPlan, billingCycle, amount, utrOrRef)
+        notifyIfSavedOffline("Payment request")
+    }
+
+    fun approvePaymentRequestByAdmin(request: PaymentRequest, adminNote: String = "Approved via Admin Desk") {
+        if (!isCurrentUserAdmin()) return
+        val nowMs = System.currentTimeMillis()
+        val durationMs = if (request.billingCycle.equals("MONTHLY", ignoreCase = true)) {
+            30L * 24L * 60L * 60L * 1000L
+        } else {
+            365L * 24L * 60L * 60L * 1000L
+        }
+        val existingUser = allUsersForAdmin.value.firstOrNull { it.uid == request.userId }
+        val baseMs = existingUser?.expiryTimestamp?.takeIf { it > nowMs } ?: nowMs
+        val newExpiry = baseMs + durationMs
+        val planName = subscriptionConfig.value.findPlan(request.requestedPlan)?.name ?: request.requestedPlan
+
+        repository.updateUserSubscriptionByAdmin(
+            targetUid = request.userId,
+            planId = request.requestedPlan,
+            planName = planName,
+            expiryTimestamp = newExpiry,
+            featureOverrides = existingUser?.featureOverrides.orEmpty()
+        )
+        repository.updatePaymentRequestByAdmin(request, "APPROVED", adminNote)
+    }
+
+    fun rejectPaymentRequestByAdmin(request: PaymentRequest, adminNote: String = "Payment could not be verified") {
+        if (!isCurrentUserAdmin()) return
+        repository.updatePaymentRequestByAdmin(request, "REJECTED", adminNote)
+    }
+
+    fun saveAdminPlanConfig(config: AppSubscriptionConfig) {
+        if (!isCurrentUserAdmin()) return
+        repository.saveAppSubscriptionConfigByAdmin(config)
+        notifyIfSavedOffline("Plan settings")
+    }
+
+    fun updateUserSubscriptionByAdmin(
+        targetUid: String,
+        planId: String,
+        planName: String,
+        expiryTimestamp: Long?,
+        featureOverrides: Map<String, Boolean>
+    ) {
+        if (!isCurrentUserAdmin()) return
+        repository.updateUserSubscriptionByAdmin(targetUid, planId, planName, expiryTimestamp, featureOverrides)
+        notifyIfSavedOffline("User subscription")
+    }
+
+    fun uploadAdminQrImage(localFile: File, onComplete: (Boolean, String) -> Unit) {
+        if (!isCurrentUserAdmin()) {
+            onComplete(false, "Admin access required")
+            return
+        }
+        val ctx = repository.appContext ?: run {
+            onComplete(false, "Context unavailable")
+            return
+        }
+        viewModelScope.launch {
+            val res = OfflineMediaSyncWorker.uploadAdminQrImmediate(ctx, localFile)
+            res.onSuccess { url ->
+                val updated = subscriptionConfig.value.copy(adminQrCloudUrl = url)
+                repository.saveAppSubscriptionConfigByAdmin(updated)
+                onComplete(true, url)
+            }.onFailure { err ->
+                onComplete(false, err.message ?: "Queued for upload when online")
+            }
         }
     }
 
@@ -1503,7 +1933,8 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             warrantyItems = warrantyItems.value,
             investments = investments.value,
             creditCardBills = creditCardBills.value,
-            vehicleDocs = vehicleDocs.value
+            vehicleDocs = vehicleDocs.value,
+            billSplits = billSplits.value
         )
     }
 

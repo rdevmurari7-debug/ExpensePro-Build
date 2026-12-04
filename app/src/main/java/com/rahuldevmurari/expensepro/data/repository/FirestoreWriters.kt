@@ -368,6 +368,8 @@ fun FirestoreSyncManager.uploadFuelLog(log: FuelLog) {
         "id" to log.id,
         "userId" to uid,
         "vehicleName" to log.vehicleName.trim().ifBlank { "My Vehicle" }.take(80),
+        "fuelType" to log.fuelType.trim().ifBlank { "Petrol" }.take(20),
+        "previousOdometerKm" to log.previousOdometerKm.coerceAtLeast(0.0),
         "odometerKm" to log.odometerKm.coerceAtLeast(0.0),
         "fuelQuantity" to log.fuelQuantity.coerceAtLeast(0.01),
         "unit" to if (log.unit.equals("kg", ignoreCase = true)) "kg" else "L",
@@ -413,6 +415,7 @@ fun FirestoreSyncManager.uploadWarrantyItem(item: WarrantyItem) {
         "serialNumber" to item.serialNumber.trim().take(120),
         "notes" to item.notes.trim().take(500),
         "localImageFileName" to item.localImageFileName.trim().take(160),
+        "cloudUrl" to item.cloudUrl.trim().take(800),
         "timestamp" to item.timestamp,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
@@ -525,6 +528,9 @@ fun FirestoreSyncManager.uploadVehicleDoc(docItem: VehicleDocument) {
         "expiryDate" to docItem.expiryDate.trim().take(20),
         "providerOrGarage" to docItem.providerOrGarage.trim().take(120),
         "notes" to docItem.notes.trim().take(500),
+        "localFileName" to docItem.localFileName.trim().take(160),
+        "mimeType" to docItem.mimeType.trim().take(80),
+        "cloudUrl" to docItem.cloudUrl.trim().take(800),
         "timestamp" to docItem.timestamp,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
@@ -571,7 +577,8 @@ fun FirestoreSyncManager.clearAllUserData() {
             "warranty_vault" to warrantyItems.value.map { it.id },
             "investments" to investments.value.map { it.id },
             "credit_card_bills" to creditCardBills.value.map { it.id },
-            "vehicle_docs" to vehicleDocs.value.map { it.id }
+            "vehicle_docs" to vehicleDocs.value.map { it.id },
+            "bill_splits" to billSplits.value.map { it.id }
         )
 
         val knownRefs = knownCollections.flatMap { (colName, ids) ->

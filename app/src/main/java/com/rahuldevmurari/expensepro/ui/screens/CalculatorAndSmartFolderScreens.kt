@@ -521,6 +521,7 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
     val warrantyItems by viewModel.warrantyItems.collectAsState()
     val creditCardBills by viewModel.creditCardBills.collectAsState()
     val vehicleDocs by viewModel.vehicleDocs.collectAsState()
+    val billSplits by viewModel.billSplits.collectAsState()
     val pendingUdhaarCount = udhaarList.count { !it.isSettled }
     var showSplitBillModal by remember { mutableStateOf(false) }
 
@@ -603,7 +604,11 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                     icon = Icons.Default.TrendingUp,
                     accent = Color(0xFF0F766E),
                     tag = "sf_folder_investments",
-                    onClick = { viewModel.navigateTo("investments") }
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.INVESTMENTS) {
+                            viewModel.navigateTo("investments")
+                        }
+                    }
                 )
 
                 SmartDedicatedFolderRowCard(
@@ -616,7 +621,11 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                     icon = Icons.Default.VerifiedUser,
                     accent = Color(0xFF0EA5E9),
                     tag = "sf_folder_warranty",
-                    onClick = { viewModel.navigateTo("warranty_vault") }
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.WARRANTY_VAULT) {
+                            viewModel.navigateTo("warranty_vault")
+                        }
+                    }
                 )
 
                 SmartDedicatedFolderRowCard(
@@ -629,7 +638,11 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                     icon = Icons.Default.CreditCard,
                     accent = Color(0xFF4F46E5),
                     tag = "sf_folder_credit_cards",
-                    onClick = { viewModel.navigateTo("credit_card_bills") }
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.CREDIT_CARD_BILLS) {
+                            viewModel.navigateTo("credit_card_bills")
+                        }
+                    }
                 )
 
                 SmartDedicatedFolderRowCard(
@@ -642,7 +655,11 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                     icon = Icons.Default.DirectionsCar,
                     accent = Color(0xFFD97706),
                     tag = "sf_folder_vehicle_docs",
-                    onClick = { viewModel.navigateTo("vehicle_docs") }
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.VEHICLE_DOCS) {
+                            viewModel.navigateTo("vehicle_docs")
+                        }
+                    }
                 )
             }
         }
@@ -673,7 +690,11 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                         icon = Icons.Default.PictureAsPdf,
                         count = metrics.monthTransactions.size,
                         subtitle = "Download & WhatsApp Share",
-                        onClick = { viewModel.openPdfDialog() },
+                        onClick = {
+                            viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.EXPORT_REPORTS) {
+                                viewModel.openPdfDialog()
+                            }
+                        },
                         modifier = Modifier.weight(1f)
                     )
                     com.rahuldevmurari.expensepro.ui.components.DashboardStatCard(
@@ -681,7 +702,11 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                         icon = Icons.Default.Handshake,
                         count = pendingUdhaarCount,
                         subtitle = "Lena-Dena & UPI QR",
-                        onClick = { viewModel.navigateTo("udhaar") },
+                        onClick = {
+                            viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.UDHAAR) {
+                                viewModel.navigateTo("udhaar")
+                            }
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -703,7 +728,11 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                         icon = Icons.Default.LocalGasStation,
                         count = fuelLogs.size,
                         subtitle = "km/L, CNG & Vehicle Docs",
-                        onClick = { viewModel.navigateTo("fuel_mileage") },
+                        onClick = {
+                            viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.VEHICLE_DOCS) {
+                                viewModel.navigateTo("fuel_mileage")
+                            }
+                        },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -713,13 +742,35 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     com.rahuldevmurari.expensepro.ui.components.DashboardStatCard(
-                        title = "Group Split Bill",
+                        title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.bill_split_title),
                         icon = Icons.Default.GroupAdd,
-                        count = pendingUdhaarCount,
-                        subtitle = "Equal or Custom Split",
-                        onClick = { showSplitBillModal = true },
+                        count = billSplits.size,
+                        subtitle = "Equal/Custom & 1-Tap Udhaar",
+                        onClick = {
+                            viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.BILL_SPLIT) {
+                                viewModel.navigateTo("bill_split")
+                            }
+                        },
                         modifier = Modifier.weight(1f)
                     )
+                    com.rahuldevmurari.expensepro.ui.components.DashboardStatCard(
+                        title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.ca_report_short_title),
+                        icon = Icons.Default.Assessment,
+                        count = investments.size,
+                        subtitle = "FY PDF & Excel for CA",
+                        onClick = {
+                            viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.CA_TAX_REPORT) {
+                                viewModel.navigateTo("ca_tax_report")
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     com.rahuldevmurari.expensepro.ui.components.DashboardStatCard(
                         title = "Calculators",
                         icon = Icons.Default.Calculate,
@@ -728,20 +779,24 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                         onClick = { viewModel.navigateTo("calculator") },
                         modifier = Modifier.weight(1f)
                     )
+                    com.rahuldevmurari.expensepro.ui.components.DashboardStatCard(
+                        title = "Savings Gullak",
+                        icon = Icons.Default.Savings,
+                        count = savingsGoals.size,
+                        subtitle = "iPhone, Bike, Trip goals",
+                        onClick = {
+                            viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.GULLAK) {
+                                viewModel.navigateTo("goals")
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    com.rahuldevmurari.expensepro.ui.components.DashboardStatCard(
-                        title = "Savings Gullak",
-                        icon = Icons.Default.Savings,
-                        count = savingsGoals.size,
-                        subtitle = "iPhone, Bike, Trip goals",
-                        onClick = { viewModel.navigateTo("goals") },
-                        modifier = Modifier.weight(1f)
-                    )
                     com.rahuldevmurari.expensepro.ui.components.DashboardStatCard(
                         title = "Alerts & Rules",
                         icon = Icons.Default.NotificationsActive,
@@ -750,6 +805,7 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                         onClick = { viewModel.navigateTo("notif_settings") },
                         modifier = Modifier.weight(1f)
                     )
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }

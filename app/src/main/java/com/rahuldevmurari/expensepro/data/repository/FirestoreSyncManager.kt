@@ -60,6 +60,7 @@ class FirestoreSyncManager(
 
     private var userDocListener: ListenerRegistration? = null
     private var txListener: ListenerRegistration? = null
+    internal var familyGroupDocListener: ListenerRegistration? = null
     internal var familyTxListener: ListenerRegistration? = null
     internal var familyMembersListener: ListenerRegistration? = null
     private var budgetListener: ListenerRegistration? = null
@@ -75,9 +76,20 @@ class FirestoreSyncManager(
     private var investmentsListener: ListenerRegistration? = null
     private var creditCardBillsListener: ListenerRegistration? = null
     private var vehicleDocsListener: ListenerRegistration? = null
+    internal var billSplitsListener: ListenerRegistration? = null
+    internal var subscriptionConfigListener: ListenerRegistration? = null
+    internal var customPlansListener: ListenerRegistration? = null
+    internal var incomingFamilyInvitesListener: ListenerRegistration? = null
+    internal var sentFamilyInvitesListener: ListenerRegistration? = null
+    internal var myPaymentRequestsListener: ListenerRegistration? = null
+    internal var myPaymentRecordsListener: ListenerRegistration? = null
+    internal var adminUsersListener: ListenerRegistration? = null
+    internal var adminPaymentRequestsListener: ListenerRegistration? = null
+    internal var adminPaymentRecordsListener: ListenerRegistration? = null
 
     internal var activeFamilyListenerCode: String = ""
     internal var familyTxInitialLoaded: Boolean = false
+    internal var incomingInvitesInitialLoaded: Boolean = false
     private val autoPostedRecurringKeys = mutableSetOf<String>()
     private var networkCallbackRegistered = false
 
@@ -126,6 +138,39 @@ class FirestoreSyncManager(
 
     private val _vehicleDocs = MutableStateFlow<List<VehicleDocument>>(emptyList())
     val vehicleDocs: StateFlow<List<VehicleDocument>> = _vehicleDocs.asStateFlow()
+
+    internal val _billSplits = MutableStateFlow<List<BillSplitEntity>>(emptyList())
+    val billSplits: StateFlow<List<BillSplitEntity>> = _billSplits.asStateFlow()
+
+    internal val _subscriptionConfig = MutableStateFlow(AppSubscriptionConfig())
+    val subscriptionConfig: StateFlow<AppSubscriptionConfig> = _subscriptionConfig.asStateFlow()
+
+    internal val _currentUserProfile = MutableStateFlow(UserSubscriptionProfile())
+    val currentUserProfile: StateFlow<UserSubscriptionProfile> = _currentUserProfile.asStateFlow()
+
+    internal val _allUsersForAdmin = MutableStateFlow<List<UserSubscriptionProfile>>(emptyList())
+    val allUsersForAdmin: StateFlow<List<UserSubscriptionProfile>> = _allUsersForAdmin.asStateFlow()
+
+    internal val _pendingFamilyInvites = MutableStateFlow<List<FamilyInvite>>(emptyList())
+    val pendingFamilyInvites: StateFlow<List<FamilyInvite>> = _pendingFamilyInvites.asStateFlow()
+
+    internal val _sentFamilyInvites = MutableStateFlow<List<FamilyInvite>>(emptyList())
+    val sentFamilyInvites: StateFlow<List<FamilyInvite>> = _sentFamilyInvites.asStateFlow()
+
+    internal val _myPaymentRequests = MutableStateFlow<List<PaymentRequest>>(emptyList())
+    val myPaymentRequests: StateFlow<List<PaymentRequest>> = _myPaymentRequests.asStateFlow()
+
+    internal val _allPaymentRequestsForAdmin = MutableStateFlow<List<PaymentRequest>>(emptyList())
+    val allPaymentRequestsForAdmin: StateFlow<List<PaymentRequest>> = _allPaymentRequestsForAdmin.asStateFlow()
+
+    internal val _myPaymentRecords = MutableStateFlow<List<PaymentRecord>>(emptyList())
+    val myPaymentRecords: StateFlow<List<PaymentRecord>> = _myPaymentRecords.asStateFlow()
+
+    internal val _allPaymentRecordsForAdmin = MutableStateFlow<List<PaymentRecord>>(emptyList())
+    val allPaymentRecordsForAdmin: StateFlow<List<PaymentRecord>> = _allPaymentRecordsForAdmin.asStateFlow()
+
+    internal val _activeFamilyGroup = MutableStateFlow<FamilyGroup?>(null)
+    val activeFamilyGroup: StateFlow<FamilyGroup?> = _activeFamilyGroup.asStateFlow()
 
     internal val _familyMembers = MutableStateFlow<List<String>>(emptyList())
     val familyMembers: StateFlow<List<String>> = _familyMembers.asStateFlow()
@@ -363,6 +408,15 @@ class FirestoreSyncManager(
                 val cloudName = snapshot.getString("displayName")?.trim()
                 _userDisplayName.value = if (!cloudName.isNullOrBlank()) cloudName else defaultDisplayName()
 
+                parseUserSubscriptionProfile(snapshot)?.let { parsedProfile ->
+                    val resolvedEmail = parsedProfile.email.ifBlank { auth?.currentUser?.email.orEmpty() }
+                    _currentUserProfile.value = parsedProfile.copy(
+                        uid = uid,
+                        email = resolvedEmail,
+                        displayName = parsedProfile.displayName.ifBlank { _userDisplayName.value }
+                    )
+                }
+
                 val cloudLimit = (snapshot.get("monthlySpendLimit") as? Number)?.toDouble()
                 if (cloudLimit != null && cloudLimit > 0.0) {
                     _monthlySpendLimit.value = cloudLimit
@@ -370,11 +424,13 @@ class FirestoreSyncManager(
 
                 _myUpiId.value = snapshot.getString("my_upi_id")?.trim() ?: ""
 
-                val cloudFamilyCode = snapshot.getString("familyCode")
-                    ?.trim()
-                    ?.uppercase(Locale.getDefault())
-                    ?.replace(Regex("[^A-Z0-9-]"), "")
+                val rawFamilyGroup = snapshot.getString("familyGroupId")?.takeIf { it.isNotBlank() }
+                    ?: snapshot.getString("familyCode")
                     ?: ""
+                val cloudFamilyCode = rawFamilyGroup
+                    .trim()
+                    .uppercase(Locale.getDefault())
+                    .replace(Regex("[^A-Z0-9-]"), "")
                 _familyCode.value = cloudFamilyCode
                 if (cloudFamilyCode.isNotBlank()) {
                     if (activeFamilyListenerCode != cloudFamilyCode) {
@@ -387,8 +443,16 @@ class FirestoreSyncManager(
             } else if (snapshot != null && !snapshot.metadata.isFromCache) {
                 // Initialize user document with Google profile details only when confirmed absent on server
                 val initialName = defaultDisplayName()
+                val email = auth?.currentUser?.email.orEmpty().trim()
                 _userDisplayName.value = initialName
-                saveUserProfile(displayName = initialName)
+                _currentUserProfile.value = UserSubscriptionProfile(
+                    uid = uid,
+                    email = email,
+                    displayName = initialName,
+                    planId = AdminConfig.PLAN_FREE,
+                    planName = "Free"
+                )
+                saveUserProfile(displayName = initialName, isInitialCreate = true)
                 updatePendingWrites("user_profile", 0, false)
             }
         }
@@ -709,7 +773,9 @@ class FirestoreSyncManager(
                             amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0,
                             date = doc.getString("date") ?: "",
                             transactionId = doc.getString("transactionId") ?: "",
-                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis()
+                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis(),
+                            fuelType = doc.getString("fuelType") ?: if ((doc.getString("unit") ?: "L").equals("kg", ignoreCase = true)) "CNG" else "Petrol",
+                            previousOdometerKm = (doc.get("previousOdometerKm") as? Number)?.toDouble() ?: 0.0
                         )
                     } catch (_: Exception) {
                         null
@@ -742,7 +808,8 @@ class FirestoreSyncManager(
                             serialNumber = doc.getString("serialNumber") ?: "",
                             notes = doc.getString("notes") ?: "",
                             localImageFileName = doc.getString("localImageFileName") ?: "",
-                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis()
+                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis(),
+                            cloudUrl = doc.getString("cloudUrl") ?: ""
                         )
                     } catch (_: Exception) {
                         null
@@ -836,7 +903,10 @@ class FirestoreSyncManager(
                             expiryDate = doc.getString("expiryDate") ?: "",
                             providerOrGarage = doc.getString("providerOrGarage") ?: "",
                             notes = doc.getString("notes") ?: "",
-                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis()
+                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis(),
+                            localFileName = doc.getString("localFileName") ?: "",
+                            mimeType = doc.getString("mimeType") ?: "",
+                            cloudUrl = doc.getString("cloudUrl") ?: ""
                         )
                     } catch (_: Exception) {
                         null
@@ -846,6 +916,9 @@ class FirestoreSyncManager(
                 updatePendingWrites("vehicle_docs", pending, snapshot.metadata.isFromCache)
             }
         }
+
+        // 15. Bill Splits, Dynamic Plans Config, Family Invites, Payment Requests & Admin Desk Listeners
+        startEnterpriseAndFeatureListeners(uid)
         } catch (t: Throwable) {
             StartupSafety.recordException(TAG, "Failed while attaching Firestore snapshot listeners", t)
             _isCloudConnected.value = false
@@ -968,6 +1041,7 @@ class FirestoreSyncManager(
         creditCardBillsListener = null
         vehicleDocsListener?.remove()
         vehicleDocsListener = null
+        stopEnterpriseAndFeatureListeners()
     }
 
     fun stopSyncing() {
@@ -994,7 +1068,18 @@ class FirestoreSyncManager(
         _investments.value = emptyList()
         _creditCardBills.value = emptyList()
         _vehicleDocs.value = emptyList()
+        _billSplits.value = emptyList()
+        _currentUserProfile.value = UserSubscriptionProfile()
+        _allUsersForAdmin.value = emptyList()
+        _pendingFamilyInvites.value = emptyList()
+        _sentFamilyInvites.value = emptyList()
+        _myPaymentRequests.value = emptyList()
+        _allPaymentRequestsForAdmin.value = emptyList()
+        _myPaymentRecords.value = emptyList()
+        _allPaymentRecordsForAdmin.value = emptyList()
         _myUpiId.value = ""
+        _familyCode.value = ""
+        _activeFamilyGroup.value = null
         _familyMembers.value = emptyList()
         _isCloudConnected.value = false
         try {
@@ -1010,15 +1095,22 @@ class FirestoreSyncManager(
         displayName: String? = null,
         familyCode: String? = null,
         monthlySpendLimit: Double? = null,
-        myUpiId: String? = null
+        myUpiId: String? = null,
+        isInitialCreate: Boolean = false
     ) {
         val firestore = db ?: return
         val currentUser = auth?.currentUser ?: return
         val uid = currentUser.uid
         val payload = hashMapOf<String, Any>(
+            "uid" to uid,
             "updatedAt" to FieldValue.serverTimestamp()
         )
-        currentUser.email?.let { payload["email"] = it }
+        if (isInitialCreate) {
+            payload["plan"] = AdminConfig.PLAN_FREE
+            payload["planId"] = AdminConfig.PLAN_FREE
+            payload["planName"] = "Free"
+        }
+        currentUser.email?.let { payload["email"] = it.trim().lowercase(Locale.US) }
         if (displayName != null) {
             val cleaned = displayName.trim().take(100)
             if (cleaned.isNotEmpty()) {
@@ -1029,6 +1121,7 @@ class FirestoreSyncManager(
         if (familyCode != null) {
             val cleanCode = familyCode.trim().uppercase(Locale.getDefault()).replace(Regex("[^A-Z0-9-]"), "")
             payload["familyCode"] = cleanCode
+            payload["familyGroupId"] = cleanCode
             _familyCode.value = cleanCode
             if (cleanCode.isNotBlank()) {
                 startFamilyGroupListener(cleanCode)

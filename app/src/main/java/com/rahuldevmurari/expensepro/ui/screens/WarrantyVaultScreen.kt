@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.ui.components.formatInr
@@ -653,9 +654,10 @@ private fun WarrantyItemCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Bill Photo Thumbnail (or Category Icon Placeholder)
+            // Bill Photo Thumbnail (Local or Cloud Synced, else Category Icon Placeholder)
             WarrantyBillThumbnail(
                 billFile = billFile,
+                cloudUrl = item.cloudUrl,
                 category = item.category,
                 accentColor = statusColor,
                 imageVersion = imageVersion,
@@ -755,7 +757,8 @@ internal fun WarrantyBillThumbnail(
     category: String,
     accentColor: Color,
     imageVersion: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    cloudUrl: String = ""
 ) {
     var bitmap by remember(billFile?.absolutePath, imageVersion) { mutableStateOf<Bitmap?>(null) }
 
@@ -777,6 +780,13 @@ internal fun WarrantyBillThumbnail(
         if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
+                contentDescription = stringResource(R.string.warranty_field_bill_photo),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (cloudUrl.isNotBlank()) {
+            AsyncImage(
+                model = cloudUrl,
                 contentDescription = stringResource(R.string.warranty_field_bill_photo),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

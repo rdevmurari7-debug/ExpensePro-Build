@@ -143,7 +143,9 @@ data class FuelLog(
     val amount: Double,
     val date: String, // "yyyy-MM-dd"
     val transactionId: String = "",
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val fuelType: String = "Petrol", // "Petrol", "Diesel", "CNG"
+    val previousOdometerKm: Double = 0.0
 )
 
 data class WarrantyItem(
@@ -158,7 +160,8 @@ data class WarrantyItem(
     val serialNumber: String = "",
     val notes: String = "",
     val localImageFileName: String = "", // stored in context.filesDir/warranty_bills/<fileName>
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val cloudUrl: String = ""
 )
 
 data class InvestmentItem(
@@ -198,5 +201,101 @@ data class VehicleDocument(
     val expiryDate: String, // "yyyy-MM-dd"
     val providerOrGarage: String = "",
     val notes: String = "",
+    val timestamp: Long = System.currentTimeMillis(),
+    val localFileName: String = "",
+    val mimeType: String = "",
+    val cloudUrl: String = ""
+)
+
+data class BillSplitParticipant(
+    val name: String,
+    val phone: String = "",
+    val shareAmount: Double = 0.0
+)
+
+data class BillSplitEntity(
+    val id: String,
+    val title: String,
+    val totalAmount: Double,
+    val paidBy: String = "Me",
+    val splitMode: String = "EQUAL", // "EQUAL" or "CUSTOM"
+    val participants: List<BillSplitParticipant> = emptyList(),
+    val date: String = "",
+    val addedToUdhaar: Boolean = false,
     val timestamp: Long = System.currentTimeMillis()
 )
+
+data class FamilyGroupMember(
+    val uid: String = "",
+    val name: String = "",
+    val email: String = "",
+    val role: String = "Member", // "Owner" or "Member" / "Partner"
+    val joinedAt: Long = System.currentTimeMillis()
+)
+
+data class FamilyGroup(
+    val groupId: String = "",
+    val name: String = "My Family",
+    val ownerUid: String = "",
+    val ownerName: String = "",
+    val ownerEmail: String = "",
+    val memberUids: List<String> = emptyList(),
+    val members: List<FamilyGroupMember> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class FamilyInvite(
+    val inviteId: String,
+    val groupId: String,
+    val groupName: String = "My Family",
+    val fromUid: String,
+    val fromName: String,
+    val fromEmail: String = "",
+    val toEmail: String = "",
+    val inviteCode: String = "",
+    val status: String = "PENDING", // "PENDING", "ACCEPTED", "DECLINED", "CANCELLED"
+    val relation: String = "Partner",
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    // Backward-compatible aliases
+    val id: String get() = inviteId
+    val familyCode: String get() = groupId
+    val senderUid: String get() = fromUid
+    val senderName: String get() = fromName
+    val senderEmail: String get() = fromEmail
+    val recipientEmail: String get() = toEmail
+    val timestamp: Long get() = createdAt
+}
+
+data class PaymentRequest(
+    val id: String,
+    val userId: String,
+    val userEmail: String,
+    val userName: String,
+    val requestedPlan: String = AdminConfig.PLAN_GOLD,
+    val billingCycle: String = "YEARLY", // "MONTHLY" or "YEARLY"
+    val amount: Double = 0.0,
+    val utrOrRef: String = "",
+    val status: String = "PENDING", // "PENDING", "APPROVED", "REJECTED"
+    val adminNote: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class PaymentRecord(
+    val paymentId: String,
+    val userId: String,
+    val userEmail: String = "",
+    val userName: String = "",
+    val planId: String = AdminConfig.PLAN_GOLD,
+    val planName: String = "Gold",
+    val billingCycle: String = "YEARLY", // "MONTHLY", "YEARLY", "CUSTOM", "LIFETIME"
+    val validityDays: Int = 365, // -1 = Lifetime
+    val amount: Double = 0.0,
+    val paymentDate: Long = System.currentTimeMillis(),
+    val paymentMode: String = "UPI", // "UPI", "Cash", "Bank"
+    val utrOrRef: String = "",
+    val status: String = "PENDING", // "PENDING", "VERIFIED", "REJECTED"
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+

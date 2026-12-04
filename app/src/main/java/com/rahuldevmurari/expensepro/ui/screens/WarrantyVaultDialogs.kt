@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.ui.components.formatInr
@@ -549,6 +550,9 @@ internal fun AddEditWarrantyDialog(
                             if (oldFileName.isNotBlank() && oldFileName != attachedFileName) {
                                 WarrantyVaultHelper.deleteBillImage(context, oldFileName)
                             }
+                            val preservedCloudUrl = if (attachedFileName == editingItem?.localImageFileName) {
+                                editingItem?.cloudUrl.orEmpty()
+                            } else ""
                             val savedItem = WarrantyItem(
                                 id = itemId,
                                 productName = productName.trim(),
@@ -561,7 +565,8 @@ internal fun AddEditWarrantyDialog(
                                 serialNumber = serialNumber.trim(),
                                 notes = notes.trim(),
                                 localImageFileName = attachedFileName,
-                                timestamp = editingItem?.timestamp ?: System.currentTimeMillis()
+                                timestamp = editingItem?.timestamp ?: System.currentTimeMillis(),
+                                cloudUrl = preservedCloudUrl
                             )
                             onSave(savedItem)
                         },
@@ -686,24 +691,33 @@ internal fun WarrantyDetailDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Bill Photo Preview Box (Tap for Full-Screen Zoom)
+                    // Bill Photo Preview Box (Local or Cloud Synced; Tap for Full-Screen Zoom)
                     val bmp = previewBitmap
-                    if (bmp != null) {
+                    if (bmp != null || item.cloudUrl.isNotBlank()) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(210.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(Color.Black.copy(alpha = 0.08f))
-                                .clickable { onViewPhotoFullScreen() }
+                                .clickable { if (bmp != null) onViewPhotoFullScreen() }
                                 .testTag("warranty_detail_bill_photo")
                         ) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = stringResource(R.string.warranty_field_bill_photo),
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = stringResource(R.string.warranty_field_bill_photo),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                AsyncImage(
+                                    model = item.cloudUrl,
+                                    contentDescription = stringResource(R.string.warranty_field_bill_photo),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
                             Surface(
                                 color = Color.Black.copy(alpha = 0.6f),
                                 shape = RoundedCornerShape(10.dp),
@@ -716,9 +730,14 @@ internal fun WarrantyDetailDialog(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Default.ZoomIn, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        if (bmp != null) Icons.Default.ZoomIn else Icons.Default.CloudDone,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                     Text(
-                                        text = stringResource(R.string.warranty_detail_bill_tap_zoom),
+                                        text = if (bmp != null) stringResource(R.string.warranty_detail_bill_tap_zoom) else "Cloud Synced",
                                         color = Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Medium

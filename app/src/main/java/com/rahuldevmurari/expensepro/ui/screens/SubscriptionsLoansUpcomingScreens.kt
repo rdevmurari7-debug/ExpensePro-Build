@@ -123,9 +123,18 @@ fun SubscriptionsScreen(viewModel: ExpenseViewModel) {
                             }
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(formatInr(s.amount), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            IconButton(onClick = { viewModel.deleteSubscription(s.id) }, modifier = Modifier.size(28.dp)) {
+                            IconButton(
+                                onClick = { viewModel.openSubDialog(true, s) },
+                                modifier = Modifier.size(30.dp).testTag("sub_edit_${s.id}")
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = "Edit Subscription", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                            }
+                            IconButton(
+                                onClick = { viewModel.deleteSubscription(s.id) },
+                                modifier = Modifier.size(30.dp).testTag("sub_delete_${s.id}")
+                            ) {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
                             }
                         }

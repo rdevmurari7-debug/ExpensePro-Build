@@ -223,14 +223,95 @@
         "expiryDate": { "type": "string" },
         "providerOrGarage": { "type": "string" },
         "notes": { "type": "string" },
+        "localFileName": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "cloudUrl": { "type": "string" },
         "timestamp": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "userId", "title", "docType", "expiryDate", "createdAt", "updatedAt"]
+    },
+    "BillSplit": {
+      "title": "BillSplit",
+      "description": "Group bill split history with equal or custom participant shares",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "paidBy": { "type": "string" },
+        "splitMode": { "type": "string" },
+        "participants": { "type": "array" },
+        "date": { "type": "string" },
+        "addedToUdhaar": { "type": "boolean" },
+        "timestamp": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "totalAmount", "paidBy", "splitMode", "participants", "date", "createdAt", "updatedAt"]
+    },
+    "FamilyInvite": {
+      "title": "FamilyInvite",
+      "description": "In-app family/partner invitation with clickable notification support",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "familyCode": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderEmail": { "type": "string" },
+        "recipientEmail": { "type": "string" },
+        "recipientName": { "type": "string" },
+        "relation": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "familyCode", "senderUid", "senderName", "recipientEmail", "status"]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "User plan upgrade payment submission managed in Admin Desk",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userName": { "type": "string" },
+        "requestedPlan": { "type": "string" },
+        "billingCycle": { "type": "string" },
+        "amount": { "type": "number" },
+        "utrOrRef": { "type": "string" },
+        "status": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userEmail", "userName", "requestedPlan", "billingCycle", "amount", "status"]
     }
   },
   "firestore": {
+    "/app_config/{configId}": {
+      "description": "Dynamic editable subscription plans, feature matrix, and admin UPI/QR settings"
+    },
+    "/family_groups/{groupId}": {
+      "schema": { "$ref": "#/entities/FamilyMemberDoc" },
+      "description": "Top-level family group membership and shared ledger metadata"
+    },
+    "/family_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/FamilyInvite" },
+      "description": "Real-time family/partner invitation records with email + 6-char WhatsApp code"
+    },
+    "/payment_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Legacy user payment upgrade submissions"
+    },
+    "/payment_records/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Canonical payment ledger records (PENDING, VERIFIED, REJECTED) managed by Admin Desk"
+    },
     "/users/{userId}/transactions/{transactionId}": {
       "schema": { "$ref": "#/entities/Transaction" },
       "description": "User transactions collection"
@@ -286,6 +367,10 @@
     "/users/{userId}/vehicle_docs/{itemId}": {
       "schema": { "$ref": "#/entities/VehicleDocument" },
       "description": "User Vehicle & Document Expiry collection"
+    },
+    "/users/{userId}/bill_splits/{splitId}": {
+      "schema": { "$ref": "#/entities/BillSplit" },
+      "description": "User Bill Split Calculator history collection"
     }
   }
 }

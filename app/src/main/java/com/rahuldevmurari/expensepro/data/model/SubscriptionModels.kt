@@ -1,0 +1,309 @@
+package com.rahuldevmurari.expensepro.data.model
+
+object AdminConfig {
+    const val ADMIN_EMAIL = "rdevmurari7@gmail.com"
+    const val PLAN_FREE = "FREE"
+    const val PLAN_SILVER = "SILVER"
+    const val PLAN_GOLD = "GOLD"
+
+    fun isAdminEmail(email: String?): Boolean {
+        return !email.isNullOrBlank() && email.trim().equals(ADMIN_EMAIL, ignoreCase = true)
+    }
+}
+
+object FeatureKeys {
+    const val FAMILY_SYNC = "familySync"
+    const val GULLAK = "gullak"
+    const val UDHAAR = "udhaar"
+    const val BILL_SPLIT = "billSplit"
+    const val UNLIMITED_ACCOUNTS = "unlimitedAccounts"
+    const val EXPORT_REPORTS = "exportReports"
+    const val SMART_FOLDER = "smartFolder"
+    const val INVESTMENTS = "investments"
+    const val WARRANTY_VAULT = "warrantyVault"
+    const val CREDIT_CARD_BILLS = "creditCardBills"
+    const val VEHICLE_DOCS = "vehicleDocs"
+    const val CA_TAX_REPORT = "caTaxReport"
+
+    val ALL_ORDERED = listOf(
+        FAMILY_SYNC,
+        GULLAK,
+        UDHAAR,
+        BILL_SPLIT,
+        UNLIMITED_ACCOUNTS,
+        EXPORT_REPORTS,
+        SMART_FOLDER,
+        INVESTMENTS,
+        WARRANTY_VAULT,
+        CREDIT_CARD_BILLS,
+        VEHICLE_DOCS,
+        CA_TAX_REPORT
+    )
+
+    fun displayLabel(key: String): String = when (key) {
+        FAMILY_SYNC -> "Family & Partner Live Sync"
+        GULLAK -> "Savings Gullak & Target Plan"
+        UDHAAR -> "Udhaar Ledger & WhatsApp UPI"
+        BILL_SPLIT -> "Bill Split Calculator"
+        UNLIMITED_ACCOUNTS -> "Unlimited Accounts & Wallets"
+        EXPORT_REPORTS -> "PDF Passbook & Excel Export"
+        SMART_FOLDER -> "Smart Folder Hub"
+        INVESTMENTS -> "Investments (SIP/FD/RD/LIC/PPF)"
+        WARRANTY_VAULT -> "Bill & Warranty Vault"
+        CREDIT_CARD_BILLS -> "Credit Card Bill Tracker"
+        VEHICLE_DOCS -> "Vehicle Docs OCR & Mileage"
+        CA_TAX_REPORT -> "CA / Tax Financial Year Report"
+        else -> key
+    }
+}
+
+data class PlanTierConfig(
+    val name: String,
+    val monthlyPrice: Int,
+    val yearlyPrice: Int,
+    val tagline: String
+)
+
+/**
+ * Dynamic Custom Plan created/edited/reordered/deleted by Admin in `app_config/plans`.
+ */
+data class CustomPlan(
+    val planId: String,
+    val name: String,
+    val tagline: String = "",
+    val monthlyPrice: Int = 0,
+    val yearlyPrice: Int = 0,
+    val maxAccounts: Int = -1, // -1 = Unlimited
+    val isDefaultFree: Boolean = false,
+    val isActive: Boolean = true,
+    val orderIndex: Int = 0,
+    val features: Map<String, Boolean> = emptyMap()
+) {
+    fun hasFeature(featureKey: String): Boolean = features[featureKey] == true
+}
+
+data class AppSubscriptionConfig(
+    val plans: List<CustomPlan> = defaultCustomPlans(),
+    val free: PlanTierConfig = PlanTierConfig(
+        name = "Free",
+        monthlyPrice = 0,
+        yearlyPrice = 0,
+        tagline = "Essential daily expense & budget tracking"
+    ),
+    val silver: PlanTierConfig = PlanTierConfig(
+        name = "Silver",
+        monthlyPrice = 49,
+        yearlyPrice = 499,
+        tagline = "Family Sync, Udhaar, Gullak, Bill Split & Exports"
+    ),
+    val gold: PlanTierConfig = PlanTierConfig(
+        name = "Gold",
+        monthlyPrice = 99,
+        yearlyPrice = 899,
+        tagline = "Everything unlocked + Smart Folder & CA Tax Report"
+    ),
+    val freeMaxAccounts: Int = 2,
+    val featureMatrix: Map<String, List<String>> = defaultFeatureMatrix(),
+    val adminUpiId: String = "rdevmurari7@okaxis",
+    val adminWhatsAppNumber: String = "",
+    val adminQrCloudUrl: String = ""
+) {
+    fun orderedPlans(): List<CustomPlan> = plans.sortedBy { it.orderIndex }
+
+    fun activePlans(): List<CustomPlan> = orderedPlans().filter { it.isActive }
+
+    fun defaultFreePlan(): CustomPlan {
+        return plans.firstOrNull { it.isDefaultFree }
+            ?: plans.firstOrNull { it.planId.equals(AdminConfig.PLAN_FREE, ignoreCase = true) }
+            ?: defaultCustomPlans().first()
+    }
+
+    fun findPlan(planId: String?): CustomPlan? {
+        if (planId.isNullOrBlank()) return null
+        return plans.firstOrNull { it.planId.equals(planId.trim(), ignoreCase = true) }
+    }
+
+    fun tierConfig(planCode: String): PlanTierConfig {
+        val custom = findPlan(planCode)
+        if (custom != null) {
+            return PlanTierConfig(
+                name = custom.name,
+                monthlyPrice = custom.monthlyPrice,
+                yearlyPrice = custom.yearlyPrice,
+                tagline = custom.tagline
+            )
+        }
+        return when (planCode.uppercase()) {
+            AdminConfig.PLAN_GOLD -> gold
+            AdminConfig.PLAN_SILVER -> silver
+            else -> free
+        }
+    }
+
+    fun allowedPlansFor(featureKey: String): List<String> {
+        val fromCustom = plans.filter { it.isActive && it.hasFeature(featureKey) }.map { it.planId }
+        if (fromCustom.isNotEmpty()) return fromCustom
+        return featureMatrix[featureKey] ?: listOf(
+            AdminConfig.PLAN_FREE,
+            AdminConfig.PLAN_SILVER,
+            AdminConfig.PLAN_GOLD
+        )
+    }
+
+    companion object {
+        fun defaultCustomPlans(): List<CustomPlan> = listOf(
+            CustomPlan(
+                planId = AdminConfig.PLAN_FREE,
+                name = "Free",
+                tagline = "Essential daily expense & budget tracking",
+                monthlyPrice = 0,
+                yearlyPrice = 0,
+                maxAccounts = 2,
+                isDefaultFree = true,
+                isActive = true,
+                orderIndex = 0,
+                features = linkedMapOf(
+                    FeatureKeys.FAMILY_SYNC to false,
+                    FeatureKeys.GULLAK to true,
+                    FeatureKeys.UDHAAR to true,
+                    FeatureKeys.BILL_SPLIT to true,
+                    FeatureKeys.UNLIMITED_ACCOUNTS to false,
+                    FeatureKeys.EXPORT_REPORTS to false,
+                    FeatureKeys.SMART_FOLDER to true,
+                    FeatureKeys.INVESTMENTS to false,
+                    FeatureKeys.WARRANTY_VAULT to false,
+                    FeatureKeys.CREDIT_CARD_BILLS to false,
+                    FeatureKeys.VEHICLE_DOCS to false,
+                    FeatureKeys.CA_TAX_REPORT to false
+                )
+            ),
+            CustomPlan(
+                planId = AdminConfig.PLAN_SILVER,
+                name = "Silver",
+                tagline = "Family Sync, Udhaar, Gullak, Bill Split & Exports",
+                monthlyPrice = 49,
+                yearlyPrice = 499,
+                maxAccounts = -1,
+                isDefaultFree = false,
+                isActive = true,
+                orderIndex = 1,
+                features = linkedMapOf(
+                    FeatureKeys.FAMILY_SYNC to true,
+                    FeatureKeys.GULLAK to true,
+                    FeatureKeys.UDHAAR to true,
+                    FeatureKeys.BILL_SPLIT to true,
+                    FeatureKeys.UNLIMITED_ACCOUNTS to true,
+                    FeatureKeys.EXPORT_REPORTS to true,
+                    FeatureKeys.SMART_FOLDER to true,
+                    FeatureKeys.INVESTMENTS to false,
+                    FeatureKeys.WARRANTY_VAULT to false,
+                    FeatureKeys.CREDIT_CARD_BILLS to false,
+                    FeatureKeys.VEHICLE_DOCS to false,
+                    FeatureKeys.CA_TAX_REPORT to false
+                )
+            ),
+            CustomPlan(
+                planId = AdminConfig.PLAN_GOLD,
+                name = "Gold",
+                tagline = "Everything unlocked + Smart Folder & CA Tax Report",
+                monthlyPrice = 99,
+                yearlyPrice = 899,
+                maxAccounts = -1,
+                isDefaultFree = false,
+                isActive = true,
+                orderIndex = 2,
+                features = FeatureKeys.ALL_ORDERED.associateWith { true }
+            )
+        )
+
+        fun defaultFeatureMatrix(): Map<String, List<String>> = linkedMapOf(
+            FeatureKeys.FAMILY_SYNC to listOf(AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.GULLAK to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.UDHAAR to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.BILL_SPLIT to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.UNLIMITED_ACCOUNTS to listOf(AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.EXPORT_REPORTS to listOf(AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.SMART_FOLDER to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.INVESTMENTS to listOf(AdminConfig.PLAN_GOLD),
+            FeatureKeys.WARRANTY_VAULT to listOf(AdminConfig.PLAN_GOLD),
+            FeatureKeys.CREDIT_CARD_BILLS to listOf(AdminConfig.PLAN_GOLD),
+            FeatureKeys.VEHICLE_DOCS to listOf(AdminConfig.PLAN_GOLD),
+            FeatureKeys.CA_TAX_REPORT to listOf(AdminConfig.PLAN_GOLD)
+        )
+
+        fun deriveMatrixFromPlans(plans: List<CustomPlan>): Map<String, List<String>> {
+            return FeatureKeys.ALL_ORDERED.associateWith { fk ->
+                plans.filter { it.isActive && it.hasFeature(fk) }.map { it.planId }
+            }
+        }
+    }
+}
+
+data class UserSubscriptionProfile(
+    val uid: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val planId: String = AdminConfig.PLAN_FREE,
+    val planName: String = "Free",
+    val expiryTimestamp: Long? = null, // null = Lifetime when paid
+    val featureOverrides: Map<String, Boolean> = emptyMap(),
+    val lastPaymentDate: Long? = null,
+    val lastPaymentAmount: Double = 0.0,
+    val updatedAtMs: Long = 0L
+) {
+    // Backward-compatible alias
+    val plan: String get() = planId
+
+    fun isAdmin(): Boolean = AdminConfig.isAdminEmail(email)
+
+    fun isDefaultFreePlan(config: AppSubscriptionConfig? = null): Boolean {
+        val freeId = config?.defaultFreePlan()?.planId ?: AdminConfig.PLAN_FREE
+        return planId.isBlank() ||
+            planId.equals(AdminConfig.PLAN_FREE, ignoreCase = true) ||
+            planId.equals(freeId, ignoreCase = true)
+    }
+
+    fun isExpired(nowMs: Long = System.currentTimeMillis(), config: AppSubscriptionConfig? = null): Boolean {
+        if (isAdmin()) return false
+        if (isDefaultFreePlan(config)) return false
+        val exp = expiryTimestamp ?: return false
+        return exp < nowMs
+    }
+
+    fun isExpiringSoon(nowMs: Long = System.currentTimeMillis(), withinDays: Int = 7, config: AppSubscriptionConfig? = null): Boolean {
+        if (isAdmin() || isDefaultFreePlan(config)) return false
+        val exp = expiryTimestamp ?: return false
+        if (exp < nowMs) return false
+        return (exp - nowMs) <= withinDays.toLong() * 24L * 60L * 60L * 1000L
+    }
+
+    fun effectivePlan(nowMs: Long = System.currentTimeMillis(), config: AppSubscriptionConfig? = null): String {
+        if (isAdmin()) return AdminConfig.PLAN_GOLD
+        val freeId = config?.defaultFreePlan()?.planId ?: AdminConfig.PLAN_FREE
+        val normalized = planId.trim().ifBlank { freeId }
+        if (isDefaultFreePlan(config)) return freeId
+        return if (isExpired(nowMs, config)) freeId else normalized
+    }
+
+    fun effectivePlanName(nowMs: Long = System.currentTimeMillis(), config: AppSubscriptionConfig? = null): String {
+        if (isAdmin()) return "Admin"
+        val effId = effectivePlan(nowMs, config)
+        return config?.findPlan(effId)?.name
+            ?: if (effId.equals(planId, ignoreCase = true) && planName.isNotBlank()) planName else effId
+    }
+
+    fun isFeatureAllowed(
+        featureKey: String,
+        config: AppSubscriptionConfig,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (isAdmin()) return true
+        featureOverrides[featureKey]?.let { return it }
+        val activePlanId = effectivePlan(nowMs, config)
+        val matchedPlan = config.findPlan(activePlanId)
+        if (matchedPlan != null) {
+            return matchedPlan.hasFeature(featureKey)
+        }
+        return config.allowedPlansFor(featureKey).any { it.equals(activePlanId, ignoreCase = true) }
+    }
+}

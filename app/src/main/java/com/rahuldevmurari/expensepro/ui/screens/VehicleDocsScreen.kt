@@ -1,8 +1,13 @@
 package com.rahuldevmurari.expensepro.ui.screens
 
+import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -20,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -28,12 +34,22 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.VehicleDocument
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import com.rahuldevmurari.expensepro.util.DocumentOcrHelper
 import com.rahuldevmurari.expensepro.util.ExpiryBadgeStatus
+import com.rahuldevmurari.expensepro.util.ImageCompressorUtil
+import com.rahuldevmurari.expensepro.util.OfflineMediaSyncWorker
 import com.rahuldevmurari.expensepro.util.SmartFoldersHelper
 import com.rahuldevmurari.expensepro.util.WarrantyVaultHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlin.math.abs
 
 @Composable
@@ -112,7 +128,7 @@ fun VehicleDocsScreen(viewModel: ExpenseViewModel) {
 }
 
 /**
- * Reusable Vehicle & Document Expiry list & dialogs.
+ * Reusable Vehicle & Document Expiry list & dialogs with Photo/PDF attachment + on-device ML Kit OCR auto-fill.
  * Used both inside standalone VehicleDocsScreen and as Tab 2 inside FuelMileageScreen.
  */
 @Composable
@@ -129,6 +145,7 @@ fun VehicleDocsListContent(
     var editingDoc by remember { mutableStateOf<VehicleDocument?>(null) }
     var renewingDoc by remember { mutableStateOf<VehicleDocument?>(null) }
     var deletingDoc by remember { mutableStateOf<VehicleDocument?>(null) }
+    var viewingAttachmentDoc by remember { mutableStateOf<VehicleDocument?>(null) }
 
     LaunchedEffect(externalAddTrigger) {
         if (externalAddTrigger > 0) {
@@ -264,7 +281,33 @@ fun VehicleDocsListContent(
                         editingDoc = doc
                         showAddEditDialog = true
                     },
-                    onDelete = { deletingDoc = doc }
+                    onDelete = { deletingDoc = doc },
+                    onOpenAttachment = {
+                        val isPdf = doc.mimeType.equals("application/pdf", ignoreCase = true) ||
+                            doc.localFileName.endsWith(".pdf", ignoreCase = true)
+                        val localFile = ImageCompressorUtil.getAttachmentFile(
+                            context,
+                            OfflineMediaSyncWorker.MODULE_VEHICLE_DOCS,
+                            doc.localFileName
+                        )
+                        if (isPdf) {
+                            if (localFile != null && localFile.exists()) {
+                                openLocalPdfDocument(context, localFile)
+                            } else if (doc.cloudUrl.isNotBlank()) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(doc.cloudUrl))
+                                    )
+                                }.onFailure {
+                                    Toast.makeText(context, context.getString(R.string.vdoc_pdf_viewer_missing), Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                Toast.makeText(context, context.getString(R.string.vdoc_attachment_missing), Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            viewingAttachmentDoc = doc
+                        }
+                    }
                 )
             }
         }
@@ -294,6 +337,13 @@ fun VehicleDocsListContent(
         )
     }
 
+    viewingAttachmentDoc?.let { target ->
+        VehicleDocImagePreviewDialog(
+            doc = target,
+            onDismiss = { viewingAttachmentDoc = null }
+        )
+    }
+
     deletingDoc?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingDoc = null },
@@ -317,6 +367,87 @@ fun VehicleDocsListContent(
                 }
             }
         )
+    }
+}
+
+private fun openLocalPdfDocument(context: android.content.Context, pdfFile: File) {
+    try {
+        val uri = WarrantyVaultHelper.getFileProviderUri(context, pdfFile)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(Intent.createChooser(intent, context.getString(R.string.vdoc_view_pdf)))
+    } catch (_: Throwable) {
+        Toast.makeText(context, context.getString(R.string.vdoc_pdf_viewer_missing), Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+private fun VehicleDocImagePreviewDialog(
+    doc: VehicleDocument,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val localFile = remember(doc.localFileName) {
+        ImageCompressorUtil.getAttachmentFile(
+            context,
+            OfflineMediaSyncWorker.MODULE_VEHICLE_DOCS,
+            doc.localFileName
+        )
+    }
+    val model: Any? = localFile ?: doc.cloudUrl.takeIf { it.isNotBlank() }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = Color.Black.copy(alpha = 0.94f),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (model != null) {
+                    AsyncImage(
+                        model = model,
+                        contentDescription = doc.title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.vdoc_attachment_missing),
+                        color = Color.White,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.TopCenter)
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = doc.title,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.action_close), tint = Color.White)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -360,8 +491,10 @@ private fun VehicleDocCard(
     doc: VehicleDocument,
     onMarkRenewed: () -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onOpenAttachment: () -> Unit
 ) {
+    val context = LocalContext.current
     val daysLeft = WarrantyVaultHelper.daysUntilExpiry(doc.expiryDate)
     val status = SmartFoldersHelper.getExpiryBadgeStatus(doc.expiryDate, 30L)
     val badgeColor = when (status) {
@@ -378,6 +511,16 @@ private fun VehicleDocCard(
         daysLeft < 0L -> stringResource(R.string.vdoc_expired_days_ago, abs(daysLeft).toInt())
         daysLeft == 0L -> stringResource(R.string.vdoc_expires_today)
         else -> stringResource(R.string.vdoc_expires_in_days, daysLeft.toInt())
+    }
+    val hasAttachment = doc.localFileName.isNotBlank() || doc.cloudUrl.isNotBlank()
+    val isPdf = doc.mimeType.equals("application/pdf", ignoreCase = true) ||
+        doc.localFileName.endsWith(".pdf", ignoreCase = true)
+    val localFile = remember(doc.localFileName) {
+        ImageCompressorUtil.getAttachmentFile(
+            context,
+            OfflineMediaSyncWorker.MODULE_VEHICLE_DOCS,
+            doc.localFileName
+        )
     }
 
     Card(
@@ -450,7 +593,23 @@ private fun VehicleDocCard(
                         )
                     }
                 }
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (hasAttachment && !isPdf) {
+                        val thumbModel: Any? = localFile ?: doc.cloudUrl.takeIf { it.isNotBlank() }
+                        if (thumbModel != null) {
+                            AsyncImage(
+                                model = thumbModel,
+                                contentDescription = doc.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onOpenAttachment() }
+                                    .testTag("vdoc_thumb_${doc.id}")
+                            )
+                            Spacer(Modifier.width(4.dp))
+                        }
+                    }
                     IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
                         Icon(
                             Icons.Default.Edit,
@@ -466,6 +625,53 @@ private fun VehicleDocCard(
                             tint = Color(0xFFDC2626),
                             modifier = Modifier.size(18.dp)
                         )
+                    }
+                }
+            }
+
+            if (hasAttachment) {
+                Surface(
+                    color = Color(0xFF2563EB).copy(alpha = 0.10f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenAttachment() }
+                        .testTag("vdoc_attachment_chip_${doc.id}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = if (isPdf) Icons.Default.PictureAsPdf else Icons.Default.Image,
+                                contentDescription = null,
+                                tint = if (isPdf) Color(0xFFEF4444) else Color(0xFF2563EB),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (isPdf) stringResource(R.string.vdoc_view_pdf) else stringResource(R.string.vdoc_view_photo),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (doc.cloudUrl.isNotBlank()) {
+                            Icon(
+                                imageVector = Icons.Default.CloudDone,
+                                contentDescription = "Cloud Synced",
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -511,7 +717,9 @@ private fun AddEditVehicleDocDialog(
     onSave: (VehicleDocument) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val today = remember { WarrantyVaultHelper.todayIsoDate() }
+    val docId = remember(initialDoc?.id) { initialDoc?.id ?: "vdoc_${System.currentTimeMillis()}" }
 
     var title by remember { mutableStateOf(initialDoc?.title ?: "") }
     var docType by remember { mutableStateOf(initialDoc?.docType ?: SmartFoldersHelper.DOC_TYPE_INSURANCE) }
@@ -526,9 +734,92 @@ private fun AddEditVehicleDocDialog(
     }
     var provider by remember { mutableStateOf(initialDoc?.providerOrGarage ?: "") }
     var notes by remember { mutableStateOf(initialDoc?.notes ?: "") }
+    var localFileName by remember { mutableStateOf(initialDoc?.localFileName ?: "") }
+    var mimeType by remember { mutableStateOf(initialDoc?.mimeType ?: "") }
+    var cloudUrl by remember { mutableStateOf(initialDoc?.cloudUrl ?: "") }
+    var attachedSizeKb by remember { mutableStateOf<Long?>(null) }
+    var isScanningOcr by remember { mutableStateOf(false) }
+    var ocrStatusNote by remember { mutableStateOf<String?>(null) }
+
+    fun runOcrOnSavedFile(file: File, fileMime: String, overwriteNonEmpty: Boolean) {
+        scope.launch {
+            isScanningOcr = true
+            ocrStatusNote = null
+            val extracted = DocumentOcrHelper.extractFromLocalFile(context, file, fileMime)
+            isScanningOcr = false
+            var fieldsFilled = 0
+            if (extracted.detectedDocType.isNotBlank() && (overwriteNonEmpty || initialDoc == null)) {
+                docType = extracted.detectedDocType
+                fieldsFilled++
+            }
+            if (extracted.detectedNumber.isNotBlank() && (overwriteNonEmpty || number.isBlank())) {
+                number = extracted.detectedNumber
+                fieldsFilled++
+            }
+            if (extracted.detectedExpiryDateIso.isNotBlank()) {
+                expiryDate = extracted.detectedExpiryDateIso
+                fieldsFilled++
+            }
+            if (extracted.detectedProvider.isNotBlank() && (overwriteNonEmpty || provider.isBlank())) {
+                provider = extracted.detectedProvider
+                fieldsFilled++
+            }
+            if (extracted.detectedTitle.isNotBlank() && (overwriteNonEmpty || title.isBlank())) {
+                title = extracted.detectedTitle
+                fieldsFilled++
+            }
+            if (extracted.detectedNotes.isNotBlank() && notes.isBlank()) {
+                notes = extracted.detectedNotes
+            }
+            ocrStatusNote = if (fieldsFilled > 0) {
+                context.getString(R.string.vdoc_ocr_autofilled, fieldsFilled)
+            } else {
+                context.getString(R.string.vdoc_ocr_no_fields)
+            }
+        }
+    }
+
+    fun handlePickedUri(uri: android.net.Uri) {
+        scope.launch {
+            isScanningOcr = true
+            val result = withContext(Dispatchers.IO) {
+                ImageCompressorUtil.saveImageOrPdfUri(
+                    context = context,
+                    sourceUri = uri,
+                    module = OfflineMediaSyncWorker.MODULE_VEHICLE_DOCS,
+                    targetBaseName = docId
+                )
+            }
+            if (result == null) {
+                isScanningOcr = false
+                Toast.makeText(context, context.getString(R.string.vdoc_attach_failed), Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (localFileName.isNotBlank() && localFileName != initialDoc?.localFileName) {
+                ImageCompressorUtil.deleteAttachmentFile(context, OfflineMediaSyncWorker.MODULE_VEHICLE_DOCS, localFileName)
+            }
+            localFileName = result.fileName
+            mimeType = result.mimeType
+            cloudUrl = ""
+            attachedSizeKb = (result.sizeBytes / 1024L).coerceAtLeast(1L)
+            runOcrOnSavedFile(result.file, result.mimeType, overwriteNonEmpty = false)
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) handlePickedUri(uri)
+    }
+
+    val pdfPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) handlePickedUri(uri)
+    }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isScanningOcr) onDismiss() },
         title = {
             Text(
                 text = stringResource(if (initialDoc == null) R.string.vdoc_dialog_add_title else R.string.vdoc_dialog_edit_title),
@@ -542,6 +833,165 @@ private fun AddEditVehicleDocDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Attach Photo / PDF + On-device OCR Auto-Fill Banner
+                Surface(
+                    color = Color(0xFF2563EB).copy(alpha = 0.08f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DocumentScanner,
+                                contentDescription = null,
+                                tint = Color(0xFF2563EB),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.vdoc_ocr_banner_title),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF2563EB)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                enabled = !isScanningOcr,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                                    .testTag("vdoc_attach_photo_btn")
+                            ) {
+                                Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.vdoc_btn_attach_photo), fontSize = 11.sp, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    pdfPickerLauncher.launch(arrayOf("application/pdf"))
+                                },
+                                enabled = !isScanningOcr,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                                    .testTag("vdoc_attach_pdf_btn")
+                            ) {
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.vdoc_btn_attach_pdf), fontSize = 11.sp, maxLines = 1)
+                            }
+                        }
+
+                        if (isScanningOcr) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text(
+                                    text = stringResource(R.string.vdoc_ocr_scanning),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (localFileName.isNotBlank() || cloudUrl.isNotBlank()) {
+                            val isPdfFile = mimeType.equals("application/pdf", ignoreCase = true) ||
+                                localFileName.endsWith(".pdf", ignoreCase = true)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPdfFile) Icons.Default.PictureAsPdf else Icons.Default.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF10B981),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(if (isPdfFile) "PDF" else "Photo")
+                                            attachedSizeKb?.let { append(" (${it} KB)") }
+                                        },
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF10B981),
+                                        maxLines = 1
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    val savedFile = ImageCompressorUtil.getAttachmentFile(
+                                        context,
+                                        OfflineMediaSyncWorker.MODULE_VEHICLE_DOCS,
+                                        localFileName
+                                    )
+                                    if (savedFile != null && !isScanningOcr) {
+                                        TextButton(
+                                            onClick = { runOcrOnSavedFile(savedFile, mimeType, overwriteNonEmpty = true) },
+                                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                        ) {
+                                            Text(stringResource(R.string.vdoc_ocr_rescan), fontSize = 11.sp)
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            if (localFileName != initialDoc?.localFileName) {
+                                                ImageCompressorUtil.deleteAttachmentFile(
+                                                    context,
+                                                    OfflineMediaSyncWorker.MODULE_VEHICLE_DOCS,
+                                                    localFileName
+                                                )
+                                            }
+                                            localFileName = ""
+                                            mimeType = ""
+                                            cloudUrl = ""
+                                            attachedSizeKb = null
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(stringResource(R.string.warranty_remove_photo), color = Color(0xFFEF4444), fontSize = 11.sp)
+                                    }
+                                }
+                            }
+                        }
+
+                        ocrStatusNote?.let { noteText ->
+                            Text(
+                                text = noteText,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF059669)
+                            )
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
@@ -605,27 +1055,31 @@ private fun AddEditVehicleDocDialog(
         },
         confirmButton = {
             Button(
-                enabled = title.isNotBlank() && expiryDate.isNotBlank(),
+                enabled = title.isNotBlank() && expiryDate.isNotBlank() && !isScanningOcr,
                 onClick = {
                     val saved = VehicleDocument(
-                        id = initialDoc?.id ?: "vdoc_${System.currentTimeMillis()}",
+                        id = docId,
                         title = title.trim(),
                         docType = docType,
                         vehicleOrDocNumber = number.trim(),
                         expiryDate = expiryDate.trim(),
                         providerOrGarage = provider.trim(),
                         notes = notes.trim(),
-                        timestamp = initialDoc?.timestamp ?: System.currentTimeMillis()
+                        timestamp = initialDoc?.timestamp ?: System.currentTimeMillis(),
+                        localFileName = localFileName,
+                        mimeType = mimeType,
+                        cloudUrl = cloudUrl
                     )
                     onSave(saved)
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706))
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                modifier = Modifier.testTag("vdoc_save_btn")
             ) {
                 Text(stringResource(R.string.sf_action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = { if (!isScanningOcr) onDismiss() }) {
                 Text(stringResource(R.string.sf_action_cancel))
             }
         }

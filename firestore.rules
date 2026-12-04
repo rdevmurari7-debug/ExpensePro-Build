@@ -17,6 +17,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email != null &&
+             request.auth.token.email.lower() == 'rdevmurari7@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -148,6 +154,8 @@ service cloud.firestore {
     function isValidFuelLog(data) {
       return data.userId is string && data.userId.size() <= 128 &&
              data.vehicleName is string && data.vehicleName.size() >= 1 && data.vehicleName.size() <= 80 &&
+             (!('fuelType' in data) || (data.fuelType is string && data.fuelType.size() <= 20)) &&
+             (!('previousOdometerKm' in data) || (data.previousOdometerKm is number && data.previousOdometerKm >= 0)) &&
              data.odometerKm is number && data.odometerKm >= 0 &&
              data.fuelQuantity is number && data.fuelQuantity > 0 &&
              (!('unit' in data) || (data.unit is string && data.unit.size() <= 10)) &&
@@ -171,6 +179,7 @@ service cloud.firestore {
              (!('serialNumber' in data) || (data.serialNumber is string && data.serialNumber.size() <= 120)) &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
              (!('localImageFileName' in data) || (data.localImageFileName is string && data.localImageFileName.size() <= 160)) &&
+             (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -217,9 +226,83 @@ service cloud.firestore {
              data.expiryDate is string && data.expiryDate.size() <= 20 &&
              (!('providerOrGarage' in data) || (data.providerOrGarage is string && data.providerOrGarage.size() <= 120)) &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('localFileName' in data) || (data.localFileName is string && data.localFileName.size() <= 160)) &&
+             (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 80)) &&
+             (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBillSplit(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.totalAmount is number && data.totalAmount > 0 &&
+             data.paidBy is string && data.paidBy.size() >= 1 && data.paidBy.size() <= 100 &&
+             data.splitMode is string && (data.splitMode == 'EQUAL' || data.splitMode == 'CUSTOM') &&
+             data.participants is list &&
+             data.date is string && data.date.size() <= 20 &&
+             (!('addedToUdhaar' in data) || data.addedToUdhaar is bool) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidFamilyGroup(data) {
+      return data.groupId is string && data.groupId.size() >= 3 && data.groupId.size() <= 80 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             (!('ownerName' in data) || (data.ownerName is string && data.ownerName.size() <= 100)) &&
+             (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 150)) &&
+             data.memberUids is list && data.memberUids.size() <= 25 &&
+             data.members is list && data.members.size() <= 25 &&
+             (!('createdAt' in data) || data.createdAt is timestamp || data.createdAt is number) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp || data.updatedAt is number);
+    }
+
+    function isValidFamilyInvite(data) {
+      return data.inviteId is string && data.inviteId.size() >= 3 && data.inviteId.size() <= 128 &&
+             data.groupId is string && data.groupId.size() >= 3 && data.groupId.size() <= 80 &&
+             data.groupName is string && data.groupName.size() >= 1 && data.groupName.size() <= 100 &&
+             data.fromUid is string && data.fromUid.size() >= 1 && data.fromUid.size() <= 128 &&
+             data.fromName is string && data.fromName.size() >= 1 && data.fromName.size() <= 100 &&
+             (!('fromEmail' in data) || (data.fromEmail is string && data.fromEmail.size() <= 150)) &&
+             (!('toEmail' in data) || (data.toEmail is string && data.toEmail.size() <= 150)) &&
+             data.inviteCode is string && data.inviteCode.size() == 6 &&
+             data.status is string && (data.status == 'PENDING' || data.status == 'ACCEPTED' || data.status == 'DECLINED' || data.status == 'CANCELLED') &&
+             (!('relation' in data) || (data.relation is string && data.relation.size() <= 60)) &&
+             (!('acceptedByUid' in data) || (data.acceptedByUid is string && data.acceptedByUid.size() <= 128)) &&
+             (!('createdAt' in data) || data.createdAt is timestamp || data.createdAt is number) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp || data.updatedAt is number);
+    }
+
+    function isValidPaymentRequest(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.userEmail is string && data.userEmail.size() <= 150 &&
+             data.userName is string && data.userName.size() <= 120 &&
+             data.requestedPlan is string && data.requestedPlan.size() >= 1 && data.requestedPlan.size() <= 60 &&
+             data.billingCycle is string && (data.billingCycle == 'MONTHLY' || data.billingCycle == 'YEARLY' || data.billingCycle == 'CUSTOM') &&
+             data.amount is number && data.amount >= 0 &&
+             (!('utrOrRef' in data) || (data.utrOrRef is string && data.utrOrRef.size() <= 120)) &&
+             data.status is string && (data.status == 'PENDING' || data.status == 'APPROVED' || data.status == 'VERIFIED' || data.status == 'REJECTED') &&
+             (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300));
+    }
+
+    function isValidPaymentRecord(data) {
+      return data.paymentId is string && data.paymentId.size() >= 3 && data.paymentId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 150)) &&
+             (!('userName' in data) || (data.userName is string && data.userName.size() <= 120)) &&
+             data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 60 &&
+             (!('planName' in data) || (data.planName is string && data.planName.size() <= 100)) &&
+             (!('billingCycle' in data) || (data.billingCycle is string && data.billingCycle.size() <= 30)) &&
+             (!('validityDays' in data) || data.validityDays is number) &&
+             data.amount is number && data.amount >= 0 &&
+             (!('paymentDate' in data) || data.paymentDate is number || data.paymentDate is timestamp) &&
+             (!('paymentMode' in data) || (data.paymentMode is string && (data.paymentMode == 'UPI' || data.paymentMode == 'Cash' || data.paymentMode == 'Bank'))) &&
+             (!('utrOrRef' in data) || (data.utrOrRef is string && data.utrOrRef.size() <= 120)) &&
+             data.status is string && (data.status == 'PENDING' || data.status == 'VERIFIED' || data.status == 'REJECTED') &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500));
     }
 
     function isValidFamilyMember(data) {
@@ -230,16 +313,96 @@ service cloud.firestore {
              (!('relation' in data) || (data.relation is string && data.relation.size() <= 60)) &&
              (!('role' in data) || (data.role is string && data.role.size() <= 60)) &&
              (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 150)) &&
              (!('entry' in data) || (data.entry is string && data.entry.size() <= 200)) &&
              (!('updatedAt' in data) || data.updatedAt is timestamp) &&
              (!('joinedAt' in data) || data.joinedAt is timestamp);
     }
 
+    // Dynamic App Config (Subscription plans, pricing, admin UPI/QR, feature matrix)
+    match /app_config/{configId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Family / Partner Invites (Email alerts + 6-char WhatsApp deep link codes)
+    match /family_invites/{inviteId} {
+      allow get, list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.fromUid == request.auth.uid ||
+        (request.auth.token.email != null && resource.data.toEmail == request.auth.token.email.lower()) ||
+        resource.data.status == 'PENDING'
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       incoming().inviteId == inviteId &&
+                       incoming().fromUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       isValidFamilyInvite(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(inviteId) &&
+                       incoming().inviteId == existing().inviteId &&
+                       incoming().fromUid == existing().fromUid &&
+                       incoming().groupId == existing().groupId &&
+                       incoming().inviteCode == existing().inviteCode &&
+                       isValidFamilyInvite(incoming()) && (
+        isAdmin() ||
+        existing().fromUid == request.auth.uid ||
+        (existing().status == 'PENDING' &&
+          (incoming().status == 'ACCEPTED' || incoming().status == 'DECLINED') &&
+          (existing().toEmail == '' ||
+            (request.auth.token.email != null && existing().toEmail == request.auth.token.email.lower())))
+      );
+      allow delete: if isSignedIn() && (
+        isAdmin() ||
+        existing().fromUid == request.auth.uid
+      );
+    }
+
+    // Legacy Admin Payment Management (kept for backward compatibility)
+    match /payment_requests/{requestId} {
+      allow get, list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       isValidPaymentRequest(incoming());
+      allow update: if isAdmin() && isValidId(requestId) && isValidPaymentRequest(incoming());
+      allow delete: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid && existing().status == 'PENDING');
+    }
+
+    // Canonical Payment Records (User UPI submission + Admin verification/manual entry/edit)
+    match /payment_records/{paymentId} {
+      allow get, list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isValidId(paymentId) &&
+                       incoming().paymentId == paymentId &&
+                       isValidPaymentRecord(incoming()) && (
+        isAdmin() ||
+        (isSignedIn() &&
+          incoming().userId == request.auth.uid &&
+          incoming().status == 'PENDING')
+      );
+      allow update: if isAdmin() && isValidId(paymentId) && isValidPaymentRecord(incoming());
+      allow delete: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid && existing().status == 'PENDING');
+    }
+
     // Collection Rules: Users and nested subcollections
     match /users/{userId} {
-      allow get, list: if isOwner(userId);
-      allow create, update: if isOwner(userId) && isValidId(userId);
-      allow delete: if isOwner(userId);
+      allow get, list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) && isValidId(userId) &&
+                        (!('plan' in incoming()) || incoming().plan == 'FREE') &&
+                        (!('planId' in incoming()) || incoming().planId == 'FREE') &&
+                        !('featureOverrides' in incoming()) &&
+                        !('lastPaymentDate' in incoming()) &&
+                        !('lastPaymentAmount' in incoming())) ||
+                       (isAdmin() && isValidId(userId));
+      allow update: if isAdmin() ||
+                       (isOwner(userId) && isValidId(userId) &&
+                        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                          'plan', 'planId', 'planName', 'expiryTimestamp',
+                          'featureOverrides', 'lastPaymentDate', 'lastPaymentAmount'
+                        ]));
+      allow delete: if isOwner(userId) || isAdmin();
 
       // Transactions Subcollection
       match /transactions/{transactionId} {
@@ -495,38 +658,97 @@ service cloud.firestore {
 
         allow delete: if isOwner(userId) && isValidId(itemId);
       }
+
+      // Bill Split Calculator Subcollection
+      match /bill_splits/{splitId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(splitId) &&
+                         incoming().userId == userId &&
+                         isValidBillSplit(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(splitId) &&
+                         incoming().userId == existing().userId &&
+                         isValidBillSplit(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(splitId);
+      }
+
+      // Mileage Tracker Subcollection (canonical alias alongside fuel_logs)
+      match /mileage/{logId} {
+        allow get, list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == userId &&
+                         isValidFuelLog(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == existing().userId &&
+                         isValidFuelLog(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
     }
 
-    // Shared Family Groups Collection (for Partner / Family multi-device sync via Invite Code)
-    match /family_groups/{familyCode} {
-      allow get, list: if isSignedIn() && isValidId(familyCode);
-      allow create, update: if isSignedIn() && isValidId(familyCode);
+    // Shared Family Groups Collection (Owner + MemberUids + Members + Shared Transactions)
+    match /family_groups/{groupId} {
+      allow get: if isSignedIn() && isValidId(groupId);
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.ownerUid == request.auth.uid ||
+        request.auth.uid in resource.data.memberUids
+      );
+      allow create: if isSignedIn() &&
+                       isValidId(groupId) &&
+                       incoming().groupId == groupId &&
+                       incoming().ownerUid == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       isValidFamilyGroup(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(groupId) &&
+                       incoming().groupId == existing().groupId &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       isValidFamilyGroup(incoming()) && (
+        isAdmin() ||
+        existing().ownerUid == request.auth.uid ||
+        (request.auth.uid in existing().memberUids &&
+         !(request.auth.uid in incoming().memberUids) &&
+         existing().memberUids.hasAll(incoming().memberUids)) ||
+        (!(request.auth.uid in existing().memberUids) &&
+         request.auth.uid in incoming().memberUids &&
+         incoming().memberUids.hasAll(existing().memberUids))
+      );
+      allow delete: if isSignedIn() && (isAdmin() || existing().ownerUid == request.auth.uid);
 
       match /shared_transactions/{transactionId} {
-        allow get, list: if isSignedIn() && isValidId(familyCode);
+        allow get, list: if isSignedIn() && isValidId(groupId);
         allow create, update: if isSignedIn() &&
-                                 isValidId(familyCode) &&
+                                 isValidId(groupId) &&
                                  isValidId(transactionId) &&
                                  isValidTransaction(incoming());
-        allow delete: if isSignedIn() && isValidId(familyCode) && isValidId(transactionId);
+        allow delete: if isSignedIn() && isValidId(groupId) && isValidId(transactionId);
       }
 
       match /transactions/{transactionId} {
-        allow get, list: if isSignedIn() && isValidId(familyCode);
+        allow get, list: if isSignedIn() && isValidId(groupId);
         allow create, update: if isSignedIn() &&
-                                 isValidId(familyCode) &&
+                                 isValidId(groupId) &&
                                  isValidId(transactionId) &&
                                  isValidTransaction(incoming());
-        allow delete: if isSignedIn() && isValidId(familyCode) && isValidId(transactionId);
+        allow delete: if isSignedIn() && isValidId(groupId) && isValidId(transactionId);
       }
 
       match /members/{memberId} {
-        allow get, list: if isSignedIn() && isValidId(familyCode);
+        allow get, list: if isSignedIn() && isValidId(groupId);
         allow create, update: if isSignedIn() &&
-                                 isValidId(familyCode) &&
+                                 isValidId(groupId) &&
                                  isValidId(memberId) &&
                                  isValidFamilyMember(incoming());
-        allow delete: if isSignedIn() && isValidId(familyCode) && isValidId(memberId);
+        allow delete: if isSignedIn() && isValidId(groupId) && isValidId(memberId);
       }
     }
   }

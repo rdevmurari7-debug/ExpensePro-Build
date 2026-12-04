@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -486,15 +487,22 @@ fun BudgetDialog(
 
 @Composable
 fun SubscriptionDialog(
+    editingSub: SubscriptionEntity? = null,
     onDismiss: () -> Unit,
     onSave: (name: String, amount: Double, cycleMonths: Int, startDate: String, endDate: String) -> Unit
 ) {
     val today = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) }
 
-    var nameText by remember { mutableStateOf("") }
-    var amountText by remember { mutableStateOf("") }
-    var selectedCycle by remember { mutableStateOf(1) }
-    var startDateText by remember { mutableStateOf(today) }
+    var nameText by remember(editingSub) { mutableStateOf(editingSub?.name ?: "") }
+    var amountText by remember(editingSub) {
+        mutableStateOf(
+            if (editingSub != null && editingSub.amount > 0.0) {
+                if (editingSub.amount % 1.0 == 0.0) editingSub.amount.toLong().toString() else editingSub.amount.toString()
+            } else ""
+        )
+    }
+    var selectedCycle by remember(editingSub) { mutableStateOf(editingSub?.cycleMonths ?: 1) }
+    var startDateText by remember(editingSub) { mutableStateOf(editingSub?.startDate?.ifBlank { null } ?: today) }
 
     val calculatedEndDate = remember(startDateText, selectedCycle) {
         try {
@@ -520,7 +528,12 @@ fun SubscriptionDialog(
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
-                Text("Add Subscription", color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    if (editingSub == null) "Add Subscription" else "Edit Subscription",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
                 Text("Track recurring payment", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(bottom = 14.dp))
 
                 Row(

@@ -58,6 +58,8 @@ class MainActivity : FragmentActivity() {
     private val openAddTxTrigger = mutableStateOf(false)
     private val pendingRouteFromIntent = mutableStateOf<String?>(null)
     private val pendingWarrantyIdFromIntent = mutableStateOf<String?>(null)
+    private val pendingInviteIdFromIntent = mutableStateOf<String?>(null)
+    private val pendingInviteCodeFromIntent = mutableStateOf<String?>(null)
     private val sharedPaymentTextFromIntent = mutableStateOf<String?>(null)
 
     override fun attachBaseContext(newBase: Context) {
@@ -86,6 +88,30 @@ class MainActivity : FragmentActivity() {
             if (!targetWarrantyId.isNullOrBlank()) {
                 pendingWarrantyIdFromIntent.value = targetWarrantyId
                 intent.removeExtra(NotificationHelper.EXTRA_WARRANTY_ID)
+            }
+            val targetInviteId = intent.getStringExtra(NotificationHelper.EXTRA_INVITE_ID)
+            if (!targetInviteId.isNullOrBlank()) {
+                pendingInviteIdFromIntent.value = targetInviteId
+                intent.removeExtra(NotificationHelper.EXTRA_INVITE_ID)
+            }
+            val targetInviteCode = intent.getStringExtra(NotificationHelper.EXTRA_INVITE_CODE)
+            if (!targetInviteCode.isNullOrBlank()) {
+                pendingInviteCodeFromIntent.value = targetInviteCode.trim().uppercase(Locale.US)
+                intent.removeExtra(NotificationHelper.EXTRA_INVITE_CODE)
+            }
+            if (intent.action == Intent.ACTION_VIEW) {
+                val data = intent.data
+                if (data != null &&
+                    data.scheme.equals("expensepro", ignoreCase = true) &&
+                    data.host.equals("join", ignoreCase = true)
+                ) {
+                    val codeParam = data.getQueryParameter("code")?.trim()?.uppercase(Locale.US)
+                    if (!codeParam.isNullOrBlank()) {
+                        pendingInviteCodeFromIntent.value = codeParam
+                        pendingRouteFromIntent.value = "partner"
+                    }
+                    intent.data = null
+                }
             }
             if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
                 val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -244,6 +270,12 @@ class MainActivity : FragmentActivity() {
                             onConsumedIntentRoute = { pendingRouteFromIntent.value = null },
                             pendingWarrantyId = pendingWarrantyIdFromIntent.value,
                             onConsumedWarrantyId = { pendingWarrantyIdFromIntent.value = null },
+                            pendingInviteId = pendingInviteIdFromIntent.value,
+                            pendingInviteCode = pendingInviteCodeFromIntent.value,
+                            onConsumedInviteDeepLink = {
+                                pendingInviteIdFromIntent.value = null
+                                pendingInviteCodeFromIntent.value = null
+                            },
                             sharedPaymentText = sharedPaymentTextFromIntent.value,
                             onConsumedSharedPaymentText = { sharedPaymentTextFromIntent.value = null }
                         )
@@ -270,6 +302,9 @@ fun ExpenseProMainApp(
     onConsumedIntentRoute: () -> Unit = {},
     pendingWarrantyId: String? = null,
     onConsumedWarrantyId: () -> Unit = {},
+    pendingInviteId: String? = null,
+    pendingInviteCode: String? = null,
+    onConsumedInviteDeepLink: () -> Unit = {},
     sharedPaymentText: String? = null,
     onConsumedSharedPaymentText: () -> Unit = {}
 ) {
@@ -280,6 +315,8 @@ fun ExpenseProMainApp(
     val editingTx by viewModel.editingTransaction.collectAsState()
     val isBudgetDialogOpen by viewModel.isBudgetDialogOpen.collectAsState()
     val isSubDialogOpen by viewModel.isSubDialogOpen.collectAsState()
+    val editingSub by viewModel.editingSubscription.collectAsState()
+    val lockedFeaturePrompt by viewModel.lockedFeaturePrompt.collectAsState()
     val isLoanDialogOpen by viewModel.isLoanDialogOpen.collectAsState()
     val isUpcomingDialogOpen by viewModel.isUpcomingDialogOpen.collectAsState()
     val isExportDialogOpen by viewModel.isExportDialogOpen.collectAsState()
@@ -347,6 +384,16 @@ fun ExpenseProMainApp(
         if (!pendingWarrantyId.isNullOrBlank()) {
             viewModel.openWarrantyFromNotification(pendingWarrantyId)
             onConsumedWarrantyId()
+        }
+    }
+
+    LaunchedEffect(pendingInviteId, pendingInviteCode) {
+        if (!pendingInviteId.isNullOrBlank() || !pendingInviteCode.isNullOrBlank()) {
+            viewModel.openFamilyInviteFromDeepLinkOrNotification(
+                inviteId = pendingInviteId,
+                inviteCode = pendingInviteCode
+            )
+            onConsumedInviteDeepLink()
         }
     }
 
@@ -472,6 +519,9 @@ fun ExpenseProMainApp(
                     "investments" -> InvestmentsScreen(viewModel = viewModel)
                     "credit_card_bills" -> CreditCardBillsScreen(viewModel = viewModel)
                     "vehicle_docs" -> VehicleDocsScreen(viewModel = viewModel)
+                    "bill_split" -> BillSplitScreen(viewModel = viewModel)
+                    "ca_tax_report" -> CaTaxReportScreen(viewModel = viewModel)
+                    "admin_desk" -> AdminDeskScreen(viewModel = viewModel)
                     "notif_settings" -> NotificationSettingsScreen(viewModel = viewModel)
                     "more" -> MoreScreen(viewModel = viewModel)
                     else -> HomeScreen(viewModel = viewModel)
@@ -525,9 +575,10 @@ fun ExpenseProMainApp(
             // 3. Subscription Dialog
             if (isSubDialogOpen) {
                 SubscriptionDialog(
+                    editingSub = editingSub,
                     onDismiss = { viewModel.openSubDialog(false) },
                     onSave = { name, amt, cy, start, end ->
-                        viewModel.saveSubscription(name, amt, cy, start, end)
+                        viewModel.saveSubscription(name, amt, cy, start, end, existingId = editingSub?.id)
                     }
                 )
             }
@@ -622,6 +673,15 @@ fun ExpenseProMainApp(
                         }
                     },
                     onDismiss = { viewModel.closeInstallApkDialog() }
+                )
+            }
+
+            // 10. Dynamic Plan Upgrade Sheet
+            lockedFeaturePrompt?.let { lockedKey ->
+                UpgradePlanSheet(
+                    viewModel = viewModel,
+                    lockedFeatureKey = lockedKey,
+                    onDismiss = { viewModel.dismissUpgradeSheet() }
                 )
             }
         }

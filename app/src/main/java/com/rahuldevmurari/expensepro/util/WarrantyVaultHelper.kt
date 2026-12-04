@@ -198,79 +198,22 @@ object WarrantyVaultHelper {
 
     fun saveCompressedBillFromUri(context: Context, sourceUri: Uri, targetFileName: String): String? {
         val appCtx = context.applicationContext ?: context
-        return try {
-            val cr = appCtx.contentResolver
-            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            cr.openInputStream(sourceUri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, boundsOpts)
-            }
-            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
-
-            val sampleSize = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, MAX_SAVED_EDGE_PX)
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.RGB_565
-            }
-            val rawBitmap = cr.openInputStream(sourceUri)?.use { input ->
-                BitmapFactory.decodeStream(input, null, decodeOpts)
-            } ?: return null
-
-            val rotation = readExifRotationFromUri(appCtx, sourceUri)
-            val finalBitmap = transformAndScaleBitmap(rawBitmap, rotation, MAX_SAVED_EDGE_PX)
-
-            val safeName = File(targetFileName).name
-            val outFile = File(getBillsDir(appCtx), safeName)
-            FileOutputStream(outFile).use { fos ->
-                finalBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, fos)
-                fos.flush()
-            }
-            if (finalBitmap !== rawBitmap) {
-                rawBitmap.recycle()
-            }
-            finalBitmap.recycle()
-            if (outFile.exists() && outFile.length() > 0L) safeName else null
-        } catch (t: Throwable) {
-            StartupSafety.recordException("WarrantyVaultHelper", "Failed to save compressed bill from gallery URI", t)
-            null
-        }
+        val baseName = File(targetFileName).nameWithoutExtension.ifBlank { "war_bill" }
+        val result = ImageCompressorUtil.compressAndSaveImageUri(
+            context = appCtx,
+            sourceUri = sourceUri,
+            module = OfflineMediaSyncWorker.MODULE_WARRANTY,
+            targetBaseName = baseName
+        )
+        return result?.fileName
     }
 
     fun saveCompressedBillFromFile(context: Context, sourceFile: File, targetFileName: String): String? {
         val appCtx = context.applicationContext ?: context
         if (!sourceFile.exists() || sourceFile.length() <= 0L) return null
-        return try {
-            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(sourceFile.absolutePath, boundsOpts)
-            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
-
-            val sampleSize = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, MAX_SAVED_EDGE_PX)
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.RGB_565
-            }
-            val rawBitmap = BitmapFactory.decodeFile(sourceFile.absolutePath, decodeOpts) ?: return null
-            val rotation = readExifRotationFromFile(sourceFile)
-            val finalBitmap = transformAndScaleBitmap(rawBitmap, rotation, MAX_SAVED_EDGE_PX)
-
-            val safeName = File(targetFileName).name
-            val outFile = File(getBillsDir(appCtx), safeName)
-            FileOutputStream(outFile).use { fos ->
-                finalBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, fos)
-                fos.flush()
-            }
-            if (finalBitmap !== rawBitmap) {
-                rawBitmap.recycle()
-            }
-            finalBitmap.recycle()
-            try {
-                sourceFile.delete()
-            } catch (_: Exception) {
-            }
-            if (outFile.exists() && outFile.length() > 0L) safeName else null
-        } catch (t: Throwable) {
-            StartupSafety.recordException("WarrantyVaultHelper", "Failed to save compressed bill from camera file", t)
-            null
-        }
+        val saved = saveCompressedBillFromUri(appCtx, Uri.fromFile(sourceFile), targetFileName)
+        runCatching { sourceFile.delete() }
+        return saved
     }
 
     fun decodeScaledBitmap(file: File, maxDimensionPx: Int): Bitmap? {

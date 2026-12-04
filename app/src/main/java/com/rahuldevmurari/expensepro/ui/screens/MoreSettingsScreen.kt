@@ -68,6 +68,9 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
     val isNetworkAvailable by viewModel.isNetworkAvailable.collectAsState()
     val pendingSyncCount by viewModel.pendingSyncCount.collectAsState()
     val lastSyncTime by viewModel.lastSyncTime.collectAsState()
+    val currentUserProfile by viewModel.currentUserProfile.collectAsState()
+    val allPaymentsForAdmin by viewModel.allPaymentRequestsForAdmin.collectAsState()
+    val isCurrentUserAdmin = viewModel.isCurrentUserAdmin()
     var showEditNameDialog by remember { mutableStateOf(false) }
     var draftName by remember(userName) { mutableStateOf(userName) }
     var showEditUpiDialog by remember { mutableStateOf(false) }
@@ -246,6 +249,192 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             }
                         }
                         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF10B981))
+                    }
+                }
+
+                // 2b. My Plan & Subscription Upgrade Card
+                val activePlanCode = currentUserProfile?.effectivePlan() ?: com.rahuldevmurari.expensepro.data.model.AdminConfig.PLAN_FREE
+                val planBadgeColor = when (activePlanCode) {
+                    com.rahuldevmurari.expensepro.data.model.AdminConfig.PLAN_GOLD -> Color(0xFFD97706)
+                    com.rahuldevmurari.expensepro.data.model.AdminConfig.PLAN_SILVER -> Color(0xFF2563EB)
+                    else -> Color(0xFF64748B)
+                }
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, planBadgeColor.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.openUpgradePlanSheet("upgrade") }
+                        .testTag("settings_my_plan_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(planBadgeColor.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.WorkspacePremium, contentDescription = null, tint = planBadgeColor)
+                            }
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_my_plan_title),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Surface(
+                                        color = planBadgeColor.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isCurrentUserAdmin) "ADMIN" else activePlanCode,
+                                            color = planBadgeColor,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stringResource(R.string.settings_my_plan_sub),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = planBadgeColor)
+                    }
+                }
+
+                // 2c. Admin Desk Card (STRICTLY Admin-Only: rdevmurari7@gmail.com)
+                if (isCurrentUserAdmin) {
+                    val pendingReqCount = allPaymentsForAdmin.count { it.status.equals("PENDING", ignoreCase = true) }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.2.dp, Color(0xFF7C3AED).copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { viewModel.navigateTo("admin_desk") }
+                            .testTag("settings_admin_desk_card")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF7C3AED).copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = Color(0xFF7C3AED))
+                                }
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            text = stringResource(R.string.admin_desk_title),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (pendingReqCount > 0) {
+                                            Surface(
+                                                color = Color(0xFFEF4444).copy(alpha = 0.16f),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "$pendingReqCount Pending",
+                                                    color = Color(0xFFEF4444),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.admin_desk_subtitle),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF7C3AED))
+                        }
+                    }
+                }
+
+                // 2d. Unified Smart Folder Shortcut Card
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color(0xFF0EA5E9).copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.navigateTo("smart_folder") }
+                        .testTag("settings_smart_folder_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF0EA5E9).copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.FolderSpecial, contentDescription = null, tint = Color(0xFF0EA5E9))
+                            }
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.home_smart_folder),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = stringResource(R.string.sf_dedicated_folders_subtitle),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF0EA5E9))
                     }
                 }
 

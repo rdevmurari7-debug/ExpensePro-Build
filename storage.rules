@@ -1,0 +1,36 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email != null &&
+        request.auth.token.email.lower() == 'rdevmurari7@gmail.com';
+    }
+
+    // Admin QR & shared app configuration assets (signed-in read, admin-only write <= 2 MB)
+    match /app_config/{fileName} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() &&
+        request.resource != null &&
+        request.resource.size <= 2 * 1024 * 1024;
+    }
+
+    // User-owned compressed bill/warranty/vehicle attachments (owner or admin read/delete, owner write <= 5 MB)
+    match /users/{userId}/attachments/{module}/{fileName} {
+      allow read, delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow write: if isSignedIn() &&
+        request.auth.uid == userId &&
+        request.resource != null &&
+        request.resource.size <= 5 * 1024 * 1024;
+    }
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

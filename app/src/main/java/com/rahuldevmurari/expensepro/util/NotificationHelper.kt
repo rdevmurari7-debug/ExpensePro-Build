@@ -39,9 +39,12 @@ object NotificationHelper {
     const val CHANNEL_INSTANT = "instant_alerts"
     const val CHANNEL_REMINDERS = "reminders_channel"
     const val CHANNEL_SUMMARY = "summary_milestones"
+    const val CHANNEL_FAMILY_INVITES = "family_invites_channel"
 
     const val EXTRA_OPEN_SCREEN = "extra_open_screen"
     const val EXTRA_WARRANTY_ID = "extra_warranty_id"
+    const val EXTRA_INVITE_ID = "extra_invite_id"
+    const val EXTRA_INVITE_CODE = "extra_invite_code"
     const val NOTIFICATION_ID_APP_UPDATE = 5501
     private const val PREFS_NAME = "expensepro_notif_prefs"
 
@@ -154,9 +157,19 @@ object NotificationHelper {
                     description = "Gullak milestones, mileage updates, weekly & monthly PDF summaries"
                 }
 
+                val familyInvitesChannel = NotificationChannel(
+                    CHANNEL_FAMILY_INVITES,
+                    "Family Invites",
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "High-priority alerts when a partner or family member invites you"
+                    enableVibration(true)
+                }
+
                 nm.createNotificationChannel(instantChannel)
                 nm.createNotificationChannel(remindersChannel)
                 nm.createNotificationChannel(summaryChannel)
+                nm.createNotificationChannel(familyInvitesChannel)
             } catch (t: Throwable) {
                 StartupSafety.recordException("NotificationHelper", "Failed to create notification channels", t)
             }
@@ -171,7 +184,9 @@ object NotificationHelper {
         body: String,
         openScreen: String = "home",
         bypassMasterCheck: Boolean = false,
-        extraWarrantyId: String? = null
+        extraWarrantyId: String? = null,
+        extraInviteId: String? = null,
+        extraInviteCode: String? = null
     ): Boolean {
         val appCtx = context.applicationContext
         val settings = loadSettings(appCtx)
@@ -194,6 +209,12 @@ object NotificationHelper {
             putExtra(EXTRA_OPEN_SCREEN, openScreen)
             if (!extraWarrantyId.isNullOrBlank()) {
                 putExtra(EXTRA_WARRANTY_ID, extraWarrantyId)
+            }
+            if (!extraInviteId.isNullOrBlank()) {
+                putExtra(EXTRA_INVITE_ID, extraInviteId)
+            }
+            if (!extraInviteCode.isNullOrBlank()) {
+                putExtra(EXTRA_INVITE_CODE, extraInviteCode)
             }
         }
 
@@ -493,6 +514,41 @@ object NotificationHelper {
             body = "$addedBy added ${fmtInr(amount)} for ${note.ifBlank { category }}.",
             openScreen = "partner"
         )
+    }
+
+    fun notifyFamilyInvite(
+        context: Context,
+        fromName: String,
+        groupName: String,
+        inviteCode: String,
+        inviteId: String
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled) return
+        val markerKey = "fam_inv_notified_$inviteId"
+        if (hasSentMarker(context, markerKey, "1")) return
+        val localizedCtx = try {
+            AppLanguageManager.wrapContext(context.applicationContext ?: context)
+        } catch (_: Throwable) {
+            context
+        }
+        val safeName = fromName.ifBlank { "Family Member" }
+        val safeGroup = groupName.ifBlank { "Family Group" }
+        val title = localizedCtx.getString(R.string.family_notif_invite_title, safeName)
+        val body = localizedCtx.getString(R.string.family_notif_invite_body, safeName, safeGroup, inviteCode)
+        val shown = showNotification(
+            context = context,
+            channelId = CHANNEL_FAMILY_INVITES,
+            notificationId = ("fam_inv_$inviteId").hashCode(),
+            title = title,
+            body = body,
+            openScreen = "partner",
+            extraInviteId = inviteId,
+            extraInviteCode = inviteCode
+        )
+        if (shown) {
+            markSent(context, markerKey, "1")
+        }
     }
 
     fun notifyWarrantyExpiry(

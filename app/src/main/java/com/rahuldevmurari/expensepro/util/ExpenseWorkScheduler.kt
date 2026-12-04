@@ -4,9 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -420,8 +422,50 @@ class SmartFolderReminderWorker(
     }
 }
 
+class FamilyInviteCheckWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
+        NotificationHelper.ensureChannels(ctx)
+        if (!StartupSafety.ensureFirebaseInitialized(ctx)) return Result.success()
+        val user = AuthManager.getCurrentUserSafely(ctx) ?: return Result.success()
+        val emailLower = user.email?.trim()?.lowercase(Locale.US).orEmpty()
+        if (emailLower.isBlank()) return Result.success()
+        val db = StartupSafety.getConfiguredFirestore(ctx) ?: return Result.retry()
+
+        return try {
+            val snap = db.collection("family_invites")
+                .whereEqualTo("toEmail", emailLower)
+                .whereEqualTo("status", "PENDING")
+                .get()
+                .await()
+            for (doc in snap.documents) {
+                val inviteId = doc.getString("inviteId")?.takeIf { it.isNotBlank() } ?: doc.id
+                val fromName = doc.getString("fromName")?.takeIf { it.isNotBlank() } ?: "Family Member"
+                val groupName = doc.getString("groupName")?.takeIf { it.isNotBlank() } ?: "Family Group"
+                val inviteCode = doc.getString("inviteCode").orEmpty()
+                NotificationHelper.notifyFamilyInvite(
+                    context = ctx,
+                    fromName = fromName,
+                    groupName = groupName,
+                    inviteCode = inviteCode,
+                    inviteId = inviteId
+                )
+            }
+            Result.success()
+        } catch (e: Exception) {
+            Log.w("FamilyInviteWorker", "Background invite check skipped: ${e.message}")
+            Result.success()
+        }
+    }
+}
+
 object ExpenseWorkScheduler {
     private const val PERIODIC_WORK_NAME = "expensepro_recurring_and_alerts_periodic"
+    private const val FAMILY_INVITE_WORK_NAME = "expensepro_family_invite_check_periodic"
     private const val IMMEDIATE_WORK_NAME = "expensepro_recurring_and_alerts_now"
 
     const val KEY_WARRANTY_ID = "warranty_id"
@@ -682,6 +726,20 @@ object ExpenseWorkScheduler {
                 PERIODIC_WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
                 periodicRequest
+            )
+
+            val familyInviteConstraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+            val familyInviteRequest = PeriodicWorkRequestBuilder<FamilyInviteCheckWorker>(
+                15, TimeUnit.MINUTES
+            )
+                .setConstraints(familyInviteConstraints)
+                .build()
+            WorkManager.getInstance(appCtx).enqueueUniquePeriodicWork(
+                FAMILY_INVITE_WORK_NAME,
+                ExistingPeriodicWorkPolicy.KEEP,
+                familyInviteRequest
             )
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseWorkScheduler", "Could not enqueue periodic work", t)

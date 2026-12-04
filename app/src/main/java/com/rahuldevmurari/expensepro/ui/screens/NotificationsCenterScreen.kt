@@ -3,6 +3,7 @@ package com.rahuldevmurari.expensepro.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import java.net.URLEncoder
@@ -43,6 +45,10 @@ fun NotificationsScreen(viewModel: ExpenseViewModel) {
     val pendingSyncCount by viewModel.pendingSyncCount.collectAsState()
     val lastSyncTime by viewModel.lastSyncTime.collectAsState()
     val isSyncingNow by viewModel.isSyncingNow.collectAsState()
+    val pendingFamilyInvites by viewModel.pendingFamilyInvites.collectAsState()
+    val isFamilyActionLoading by viewModel.isFamilyActionLoading.collectAsState()
+
+    BackHandler { viewModel.navigateTo("home") }
 
     // Calculate budget alerts (>= 80% used)
     val budgetAlerts = remember(budgets, metrics.categoryTotals) {
@@ -142,6 +148,31 @@ fun NotificationsScreen(viewModel: ExpenseViewModel) {
                         }
                     }
                 }
+            }
+        }
+
+        // Pending Incoming Family Invites Banner (Unmissable, 1-Tap Accept / Decline in place)
+        if (pendingFamilyInvites.isNotEmpty()) {
+            item(key = "notif_family_invites_banner") {
+                PendingFamilyInvitesBanner(
+                    invites = pendingFamilyInvites,
+                    isLoading = isFamilyActionLoading,
+                    onAccept = { invite ->
+                        viewModel.acceptFamilyInvite(invite) { ok, msg ->
+                            Toast.makeText(
+                                context,
+                                if (ok) context.getString(R.string.family_toast_joined, invite.groupName) else msg,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onDecline = { invite ->
+                        viewModel.declineFamilyInvite(invite) { _, _ ->
+                            Toast.makeText(context, context.getString(R.string.family_toast_declined), Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onOpenPartner = { viewModel.navigateTo("partner") }
+                )
             }
         }
 

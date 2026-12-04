@@ -698,6 +698,7 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
     val context = LocalContext.current
     val fuelLogs by viewModel.fuelLogs.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingLog by remember { mutableStateOf<FuelLog?>(null) }
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Fuel & Mileage, 1 = Vehicle & Doc Expiry
     var addVehicleDocTrigger by remember { mutableIntStateOf(0) }
 
@@ -709,12 +710,15 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
     Column(modifier = Modifier.fillMaxSize()) {
         SubScreenHeader(
             title = if (activeTab == 0) "Mileage & Fuel" else androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.vdoc_title),
-            subtitle = if (activeTab == 0) "Live km/L or km/kg mileage & monthly fuel spend" else androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.vdoc_subtitle),
+            subtitle = if (activeTab == 0) "Live km/L or km/kg, Cost/km & monthly fuel spend" else androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.vdoc_subtitle),
             onBack = { viewModel.navigateTo("smart_folder") },
             actionButton = {
                 if (activeTab == 0) {
                     Button(
-                        onClick = { showAddDialog = true },
+                        onClick = {
+                            editingLog = null
+                            showAddDialog = true
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
@@ -796,176 +800,302 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
 
-        if (groupedByVehicle.isEmpty()) {
-            item {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth().padding(16.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Default.LocalGasStation, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(42.dp))
-                        Text("No Fuel / Mileage logs yet", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                if (groupedByVehicle.isEmpty()) {
+                    item {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.LocalGasStation, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(42.dp))
+                                Text("No Fuel / Mileage logs yet", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text(
+                                    "Log your Petrol, Diesel, or CNG refills with Previous & Current Odometer to see exact km/L (or km/kg) and Cost/km!",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Vehicle Summary Cards
+                    groupedByVehicle.forEach { (vehicleName, logs) ->
+                        item(key = "veh_summary_$vehicleName") {
+                            val sortedByOdo = logs.sortedBy { it.odometerKm }
+                            val lastLog = sortedByOdo.last()
+                            val prevOdoForLast = when {
+                                lastLog.previousOdometerKm > 0.0 && lastLog.previousOdometerKm < lastLog.odometerKm -> lastLog.previousOdometerKm
+                                sortedByOdo.size >= 2 -> sortedByOdo[sortedByOdo.size - 2].odometerKm
+                                else -> 0.0
+                            }
+                            val latestDist = if (prevOdoForLast > 0.0) (lastLog.odometerKm - prevOdoForLast) else 0.0
+                            val latestMileage: Double? = if (latestDist > 0.0 && lastLog.fuelQuantity > 0.0) {
+                                latestDist / lastLog.fuelQuantity
+                            } else null
+                            val latestCostPerKm: Double? = if (latestDist > 0.0 && lastLog.amount > 0.0) {
+                                lastLog.amount / latestDist
+                            } else null
+
+                            // Aggregate distance across logs that have a valid span
+                            var totalSpanDist = 0.0
+                            var totalSpanFuel = 0.0
+                            var totalSpanAmt = 0.0
+                            sortedByOdo.forEachIndexed { i, entry ->
+                                val prev = when {
+                                    entry.previousOdometerKm > 0.0 && entry.previousOdometerKm < entry.odometerKm -> entry.previousOdometerKm
+                                    i > 0 -> sortedByOdo[i - 1].odometerKm
+                                    else -> 0.0
+                                }
+                                val d = if (prev > 0.0) (entry.odometerKm - prev) else 0.0
+                                if (d > 0.0 && entry.fuelQuantity > 0.0) {
+                                    totalSpanDist += d
+                                    totalSpanFuel += entry.fuelQuantity
+                                    totalSpanAmt += entry.amount
+                                }
+                            }
+                            val avgMileage: Double? = if (totalSpanDist > 0.0 && totalSpanFuel > 0.0) totalSpanDist / totalSpanFuel else null
+                            val avgCostPerKm: Double? = if (totalSpanDist > 0.0 && totalSpanAmt > 0.0) totalSpanAmt / totalSpanDist else latestCostPerKm
+
+                            val monthlySpend = logs.filter { it.date.startsWith(currentYm) }.sumOf { it.amount }
+                            val unit = lastLog.unit.ifBlank { if (lastLog.fuelType.equals("CNG", ignoreCase = true)) "kg" else "L" }
+
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                                            Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = Color(0xFFF59E0B))
+                                            Text(vehicleName, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Surface(
+                                                color = Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = lastLog.fuelType.ifBlank { if (unit == "kg") "CNG" else "Petrol" },
+                                                    color = Color(0xFFD97706),
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "${logs.size} refills",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Surface(
+                                            color = Color(0xFF10B981).copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp)) {
+                                                Text("LIVE MILEAGE", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+                                                Text(
+                                                    text = if (latestMileage != null) "${String.format(Locale.US, "%.1f", latestMileage)} km/$unit" else "Need prev odo",
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color(0xFF10B981),
+                                                    maxLines = 1
+                                                )
+                                                if (avgMileage != null) {
+                                                    Text("Avg: ${String.format(Locale.US, "%.1f", avgMileage)} km/$unit", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        }
+                                        Surface(
+                                            color = Color(0xFF2563EB).copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp)) {
+                                                Text("COST / KM", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                                                Text(
+                                                    text = if (avgCostPerKm != null) "₹${String.format(Locale.US, "%.2f", avgCostPerKm)}/km" else "—",
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color(0xFF2563EB),
+                                                    maxLines = 1
+                                                )
+                                                Text("Month: ${formatInr(monthlySpend)}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = "Latest Odo: ${lastLog.odometerKm.toLong()} km" +
+                                            if (latestDist > 0.0) " • Last trip: ${latestDist.toLong()} km" else "",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    item {
                         Text(
-                            "Log your Petrol, Diesel, or CNG refills here or directly from '+ Add Expense' under Petrol/Fuel to track live vehicle mileage!",
+                            text = "REFILL HISTORY",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 12.sp
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                         )
                     }
-                }
-            }
-        } else {
-            // Vehicle Summary Cards
-            groupedByVehicle.forEach { (vehicleName, logs) ->
-                item(key = "veh_summary_$vehicleName") {
-                    val sortedByOdo = logs.sortedBy { it.odometerKm }
-                    val latestMileage: Double? = if (sortedByOdo.size >= 2) {
-                        val last = sortedByOdo.last()
-                        val prev = sortedByOdo[sortedByOdo.size - 2]
-                        val dist = last.odometerKm - prev.odometerKm
-                        if (dist > 0.0 && last.fuelQuantity > 0.0) dist / last.fuelQuantity else null
-                    } else null
 
-                    val avgMileage: Double? = if (sortedByOdo.size >= 2) {
-                        val totalDist = sortedByOdo.last().odometerKm - sortedByOdo.first().odometerKm
-                        val totalFuelAfterFirst = sortedByOdo.drop(1).sumOf { it.fuelQuantity }
-                        if (totalDist > 0.0 && totalFuelAfterFirst > 0.0) totalDist / totalFuelAfterFirst else null
-                    } else null
+                    items(fuelLogs, key = { it.id }) { log ->
+                        val spanKm = if (log.previousOdometerKm > 0.0 && log.odometerKm > log.previousOdometerKm) {
+                            log.odometerKm - log.previousOdometerKm
+                        } else 0.0
+                        val logMileage = if (spanKm > 0.0 && log.fuelQuantity > 0.0) spanKm / log.fuelQuantity else null
+                        val logCostPerKm = if (spanKm > 0.0 && log.amount > 0.0) log.amount / spanKm else null
 
-                    val monthlySpend = logs.filter { it.date.startsWith(currentYm) }.sumOf { it.amount }
-                    val unit = sortedByOdo.lastOrNull()?.unit ?: "L"
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = Color(0xFFF59E0B))
-                                    Text(vehicleName, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                Text(
-                                    text = "${logs.size} refills",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.sp
-                                )
-                            }
-
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(
-                                    color = Color(0xFF10B981).copy(alpha = 0.12f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("LIVE MILEAGE", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         Text(
-                                            text = if (latestMileage != null) "${String.format(Locale.US, "%.1f", latestMileage)} km/$unit" else "Need 2 logs",
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color(0xFF10B981),
-                                            maxLines = 1
+                                            text = "${log.vehicleName} • ${log.fuelQuantity} ${log.unit}",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
-                                        if (avgMileage != null) {
-                                            Text("Avg: ${String.format(Locale.US, "%.1f", avgMileage)} km/$unit", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Surface(
+                                            color = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = log.fuelType.ifBlank { if (log.unit == "kg") "CNG" else "Petrol" },
+                                                color = Color(0xFFD97706),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
                                         }
                                     }
-                                }
-                                Surface(
-                                    color = Color(0xFFF59E0B).copy(alpha = 0.12f),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Text("THIS MONTH FUEL", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD97706))
+                                    Text(
+                                        text = buildString {
+                                            append(log.date)
+                                            if (log.previousOdometerKm > 0.0) {
+                                                append(" • ${log.previousOdometerKm.toLong()}→${log.odometerKm.toLong()} km")
+                                            } else {
+                                                append(" • Odo: ${log.odometerKm.toLong()} km")
+                                            }
+                                        },
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp
+                                    )
+                                    if (logMileage != null) {
                                         Text(
-                                            text = formatInr(monthlySpend),
-                                            fontSize = 15.sp,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1
+                                            text = buildString {
+                                                append("${String.format(Locale.US, "%.1f", logMileage)} km/${log.unit}")
+                                                if (logCostPerKm != null) {
+                                                    append(" • ₹${String.format(Locale.US, "%.2f", logCostPerKm)}/km")
+                                                }
+                                            },
+                                            color = Color(0xFF10B981),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
                                         )
-                                        Text("Odo: ${sortedByOdo.last().odometerKm.toLong()} km", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(formatInr(log.amount), color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
+                                    IconButton(
+                                        onClick = {
+                                            editingLog = log
+                                            showAddDialog = true
+                                        },
+                                        modifier = Modifier.size(32.dp).testTag("fuel_edit_${log.id}")
+                                    ) {
+                                        Icon(Icons.Default.Edit, contentDescription = "Edit Fuel Log", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.deleteFuelLog(log.id) },
+                                        modifier = Modifier.size(32.dp).testTag("fuel_delete_${log.id}")
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
-
-            item {
-                Text(
-                    text = "REFILL HISTORY",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-                )
-            }
-
-            items(fuelLogs, key = { it.id }) { log ->
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "${log.vehicleName} • ${log.fuelQuantity} ${log.unit}",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${log.date} • Odo: ${log.odometerKm.toLong()} km",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(formatInr(log.amount), color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
-                            IconButton(onClick = { viewModel.deleteFuelLog(log.id) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-                }
-            }
-        }
             }
         }
     }
 
     if (showAddDialog) {
-        var vehicle by remember { mutableStateOf(fuelLogs.firstOrNull()?.vehicleName ?: "My Bike / Car") }
-        var odoStr by remember { mutableStateOf("") }
-        var qtyStr by remember { mutableStateOf("") }
-        var amtStr by remember { mutableStateOf("") }
-        var unit by remember { mutableStateOf("L") }
+        val initialVehicle = editingLog?.vehicleName ?: fuelLogs.firstOrNull()?.vehicleName ?: "My Bike / Car"
+        var vehicle by remember(editingLog) { mutableStateOf(initialVehicle) }
+        var fuelType by remember(editingLog) {
+            mutableStateOf(
+                editingLog?.fuelType?.ifBlank { null }
+                    ?: if (editingLog?.unit == "kg") "CNG" else "Petrol"
+            )
+        }
+        val inferredPrevOdo = remember(vehicle, editingLog, fuelLogs) {
+            if (editingLog != null) {
+                editingLog?.previousOdometerKm?.takeIf { it > 0.0 }?.toLong()?.toString().orEmpty()
+            } else {
+                fuelLogs.filter { it.vehicleName.equals(vehicle.trim(), ignoreCase = true) }
+                    .maxByOrNull { it.odometerKm }
+                    ?.odometerKm?.toLong()?.toString().orEmpty()
+            }
+        }
+        var prevOdoStr by remember(editingLog, inferredPrevOdo) { mutableStateOf(inferredPrevOdo) }
+        var odoStr by remember(editingLog) {
+            mutableStateOf(editingLog?.odometerKm?.takeIf { it > 0.0 }?.toLong()?.toString().orEmpty())
+        }
+        var qtyStr by remember(editingLog) {
+            mutableStateOf(editingLog?.fuelQuantity?.takeIf { it > 0.0 }?.toString().orEmpty())
+        }
+        var amtStr by remember(editingLog) {
+            mutableStateOf(editingLog?.amount?.takeIf { it > 0.0 }?.toLong()?.toString().orEmpty())
+        }
+        var dateStr by remember(editingLog) {
+            mutableStateOf(editingLog?.date?.ifBlank { null } ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
+        }
+        val unit = if (fuelType == "CNG") "kg" else "L"
 
-        Dialog(onDismissRequest = { showAddDialog = false }) {
+        val livePrev = prevOdoStr.toDoubleOrNull() ?: 0.0
+        val liveCur = odoStr.toDoubleOrNull() ?: 0.0
+        val liveQty = qtyStr.toDoubleOrNull() ?: 0.0
+        val liveAmt = amtStr.toDoubleOrNull() ?: 0.0
+        val liveDist = if (livePrev > 0.0 && liveCur > livePrev) liveCur - livePrev else 0.0
+        val liveMileage = if (liveDist > 0.0 && liveQty > 0.0) liveDist / liveQty else null
+        val liveCostKm = if (liveDist > 0.0 && liveAmt > 0.0) liveAmt / liveDist else null
+
+        Dialog(onDismissRequest = { showAddDialog = false; editingLog = null }) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(22.dp),
@@ -979,7 +1109,11 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Add Fuel & Mileage Log", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        text = if (editingLog == null) "Add Fuel & Mileage Log" else "Edit Fuel & Mileage Log",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                     OutlinedTextField(
                         value = vehicle,
                         onValueChange = { vehicle = it },
@@ -987,14 +1121,45 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = odoStr,
-                        onValueChange = { odoStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text("Current Odometer Reading (km)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+
+                    // Fuel Type Selector: Petrol / Diesel / CNG
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Petrol", "Diesel", "CNG").forEach { ft ->
+                            FilterChip(
+                                selected = fuelType == ft,
+                                onClick = { fuelType = ft },
+                                label = {
+                                    Text(
+                                        text = if (ft == "CNG") "CNG (kg)" else "$ft (L)",
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                },
+                                modifier = Modifier.weight(1f).testTag("fuel_type_chip_$ft")
+                            )
+                        }
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = prevOdoStr,
+                            onValueChange = { prevOdoStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            label = { Text("Previous Odo (km)", fontSize = 11.sp) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("fuel_prev_odo_input")
+                        )
+                        OutlinedTextField(
+                            value = odoStr,
+                            onValueChange = { odoStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            label = { Text("Current Odo (km)", fontSize = 11.sp) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("fuel_curr_odo_input")
+                        )
+                    }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = qtyStr,
@@ -1013,24 +1178,40 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = unit == "L",
-                            onClick = { unit = "L" },
-                            label = { Text("Petrol/Diesel (L)", fontSize = 11.sp, maxLines = 1, softWrap = false) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = unit == "kg",
-                            onClick = { unit = "kg" },
-                            label = { Text("CNG (kg)", fontSize = 11.sp, maxLines = 1, softWrap = false) },
-                            modifier = Modifier.weight(1f)
-                        )
+
+                    if (liveMileage != null) {
+                        Surface(
+                            color = Color(0xFF10B981).copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Trip: ${liveDist.toLong()} km • ${String.format(Locale.US, "%.1f", liveMileage)} km/$unit",
+                                    color = Color(0xFF10B981),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (liveCostKm != null) {
+                                    Text(
+                                        text = "₹${String.format(Locale.US, "%.2f", liveCostKm)}/km",
+                                        color = Color(0xFF2563EB),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
-                            onClick = { showAddDialog = false },
+                            onClick = { showAddDialog = false; editingLog = null },
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f).heightIn(min = 46.dp)
                         ) {
@@ -1038,6 +1219,7 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                         }
                         Button(
                             onClick = {
+                                val prevOdo = prevOdoStr.toDoubleOrNull() ?: 0.0
                                 val odo = odoStr.toDoubleOrNull() ?: 0.0
                                 val qty = qtyStr.toDoubleOrNull() ?: 0.0
                                 val amt = amtStr.toDoubleOrNull() ?: 0.0
@@ -1045,14 +1227,28 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                                     Toast.makeText(context, "Enter valid vehicle, odometer & fuel qty", Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
-                                val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                                viewModel.saveFuelLog(vehicle, odo, qty, unit, amt, today)
+                                if (prevOdo > 0.0 && prevOdo >= odo) {
+                                    Toast.makeText(context, "Current odometer must be greater than previous odometer", Toast.LENGTH_SHORT).show()
+                                    return@Button
+                                }
+                                viewModel.saveFuelLog(
+                                    vehicleName = vehicle,
+                                    odometerKm = odo,
+                                    fuelQuantity = qty,
+                                    unit = unit,
+                                    amount = amt,
+                                    date = dateStr,
+                                    existingId = editingLog?.id,
+                                    fuelType = fuelType,
+                                    previousOdometerKm = prevOdo
+                                )
                                 showAddDialog = false
+                                editingLog = null
                                 Toast.makeText(context, "Fuel log saved!", Toast.LENGTH_SHORT).show()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("fuel_save_btn")
                         ) {
                             Text("Save Log", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }

@@ -1,9 +1,15 @@
 package com.rahuldevmurari.expensepro.data.repository
 
 import android.content.Context
+import com.rahuldevmurari.expensepro.data.model.AppSubscriptionConfig
+import com.rahuldevmurari.expensepro.data.model.BillSplitEntity
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
+import com.rahuldevmurari.expensepro.data.model.FamilyGroup
+import com.rahuldevmurari.expensepro.data.model.FamilyInvite
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
+import com.rahuldevmurari.expensepro.data.model.PaymentRecord
+import com.rahuldevmurari.expensepro.data.model.PaymentRequest
 import com.rahuldevmurari.expensepro.data.model.QuickTemplate
 import com.rahuldevmurari.expensepro.data.model.RecurringEntry
 import com.rahuldevmurari.expensepro.data.model.SavingsGoal
@@ -13,6 +19,7 @@ import com.rahuldevmurari.expensepro.data.model.CreditCardBill
 import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
+import com.rahuldevmurari.expensepro.data.model.UserSubscriptionProfile
 import com.rahuldevmurari.expensepro.data.model.VehicleDocument
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.util.StartupSafety
@@ -53,6 +60,17 @@ class ExpenseRepository(
     val investments: StateFlow<List<InvestmentItem>> = firestoreSyncManager.investments
     val creditCardBills: StateFlow<List<CreditCardBill>> = firestoreSyncManager.creditCardBills
     val vehicleDocs: StateFlow<List<VehicleDocument>> = firestoreSyncManager.vehicleDocs
+    val billSplits: StateFlow<List<BillSplitEntity>> = firestoreSyncManager.billSplits
+    val subscriptionConfig: StateFlow<AppSubscriptionConfig> = firestoreSyncManager.subscriptionConfig
+    val currentUserProfile: StateFlow<UserSubscriptionProfile> = firestoreSyncManager.currentUserProfile
+    val allUsersForAdmin: StateFlow<List<UserSubscriptionProfile>> = firestoreSyncManager.allUsersForAdmin
+    val pendingFamilyInvites: StateFlow<List<FamilyInvite>> = firestoreSyncManager.pendingFamilyInvites
+    val sentFamilyInvites: StateFlow<List<FamilyInvite>> = firestoreSyncManager.sentFamilyInvites
+    val myPaymentRequests: StateFlow<List<PaymentRequest>> = firestoreSyncManager.myPaymentRequests
+    val allPaymentRequestsForAdmin: StateFlow<List<PaymentRequest>> = firestoreSyncManager.allPaymentRequestsForAdmin
+    val myPaymentRecords: StateFlow<List<PaymentRecord>> = firestoreSyncManager.myPaymentRecords
+    val allPaymentRecordsForAdmin: StateFlow<List<PaymentRecord>> = firestoreSyncManager.allPaymentRecordsForAdmin
+    val activeFamilyGroup: StateFlow<FamilyGroup?> = firestoreSyncManager.activeFamilyGroup
     val familyMembers: StateFlow<List<String>> = firestoreSyncManager.familyMembers
 
     val userDisplayName: StateFlow<String> = firestoreSyncManager.userDisplayName
@@ -260,6 +278,125 @@ class ExpenseRepository(
         firestoreSyncManager.deleteVehicleDocFromCloud(id)
     }
 
+    fun saveBillSplit(split: BillSplitEntity) {
+        firestoreSyncManager.uploadBillSplit(split)
+    }
+
+    fun deleteBillSplit(id: String) {
+        firestoreSyncManager.deleteBillSplitFromCloud(id)
+    }
+
+    fun createFamilyInvite(
+        toEmail: String = "",
+        customGroupName: String? = null,
+        relation: String = "Partner",
+        onResult: (FamilyInvite?, String?) -> Unit
+    ) {
+        firestoreSyncManager.createFamilyInviteInCloud(toEmail, customGroupName, relation, onResult)
+    }
+
+    fun lookupPendingInviteByCode(code: String, onResult: (FamilyInvite?, String?) -> Unit) {
+        firestoreSyncManager.lookupPendingInviteByCode(code, onResult)
+    }
+
+    fun lookupPendingInviteById(inviteId: String, onResult: (FamilyInvite?, String?) -> Unit) {
+        firestoreSyncManager.lookupPendingInviteById(inviteId, onResult)
+    }
+
+    fun acceptFamilyInviteAtomic(invite: FamilyInvite, onResult: (Boolean, String) -> Unit) {
+        firestoreSyncManager.acceptFamilyInviteAtomic(invite, onResult)
+    }
+
+    fun declineFamilyInvite(invite: FamilyInvite, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        firestoreSyncManager.declineFamilyInviteInCloud(invite, onResult)
+    }
+
+    fun cancelFamilyInvite(inviteId: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        firestoreSyncManager.cancelFamilyInviteInCloud(inviteId, onResult)
+    }
+
+    fun leaveFamilyGroup(onResult: (Boolean, String) -> Unit) {
+        firestoreSyncManager.leaveCurrentFamilyGroup(onResult)
+    }
+
+    fun removeFamilyMemberByUid(targetUid: String, onResult: (Boolean, String) -> Unit) {
+        firestoreSyncManager.removeMemberFromFamilyGroupByUid(targetUid, onResult)
+    }
+
+    fun renameFamilyGroup(newName: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        firestoreSyncManager.renameFamilyGroupInCloud(newName, onResult)
+    }
+
+    fun submitPaymentRequest(requestedPlan: String, billingCycle: String, amount: Double, utrOrRef: String) {
+        firestoreSyncManager.submitPaymentRequestToCloud(requestedPlan, billingCycle, amount, utrOrRef)
+    }
+
+    fun submitPaymentRecord(
+        planId: String,
+        planName: String,
+        billingCycle: String,
+        validityDays: Int,
+        amount: Double,
+        utrOrRef: String,
+        paymentMode: String = "UPI",
+        notes: String = "",
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        firestoreSyncManager.submitPaymentRecordToCloud(
+            planId = planId,
+            planName = planName,
+            billingCycle = billingCycle,
+            validityDays = validityDays,
+            amount = amount,
+            utrOrRef = utrOrRef,
+            paymentMode = paymentMode,
+            notes = notes,
+            onResult = onResult
+        )
+    }
+
+    fun approvePaymentRecordAtomicByAdmin(
+        record: PaymentRecord,
+        notes: String = "",
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        firestoreSyncManager.approvePaymentRecordAtomicByAdmin(record, notes, onResult)
+    }
+
+    fun saveOrUpdatePaymentRecordByAdmin(
+        record: PaymentRecord,
+        activateUserPlan: Boolean = false,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        firestoreSyncManager.saveOrUpdatePaymentRecordByAdmin(record, activateUserPlan, onResult)
+    }
+
+    fun rejectPaymentRecordByAdmin(
+        record: PaymentRecord,
+        notes: String,
+        onResult: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        firestoreSyncManager.rejectPaymentRecordByAdmin(record, notes, onResult)
+    }
+
+    fun updatePaymentRequestByAdmin(request: PaymentRequest, newStatus: String, adminNote: String) {
+        firestoreSyncManager.updatePaymentRequestByAdmin(request, newStatus, adminNote)
+    }
+
+    fun saveAppSubscriptionConfigByAdmin(config: AppSubscriptionConfig) {
+        firestoreSyncManager.saveAppSubscriptionConfigByAdmin(config)
+    }
+
+    fun updateUserSubscriptionByAdmin(
+        targetUid: String,
+        planId: String,
+        planName: String,
+        expiryTimestamp: Long?,
+        featureOverrides: Map<String, Boolean>
+    ) {
+        firestoreSyncManager.updateUserSubscriptionByAdmin(targetUid, planId, planName, expiryTimestamp, featureOverrides)
+    }
+
     fun clearAllDataToZero() {
         firestoreSyncManager.clearAllUserData()
     }
@@ -285,6 +422,7 @@ class ExpenseRepository(
         bundle.investments.forEach { firestoreSyncManager.uploadInvestment(it) }
         bundle.creditCardBills.forEach { firestoreSyncManager.uploadCreditCardBill(it) }
         bundle.vehicleDocs.forEach { firestoreSyncManager.uploadVehicleDoc(it) }
+        bundle.billSplits.forEach { firestoreSyncManager.uploadBillSplit(it) }
     }
 
     fun reloadSampleData() {

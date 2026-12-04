@@ -3,6 +3,8 @@ package com.rahuldevmurari.expensepro.util
 import android.content.Context
 import android.net.Uri
 import com.rahuldevmurari.expensepro.BuildConfig
+import com.rahuldevmurari.expensepro.data.model.BillSplitEntity
+import com.rahuldevmurari.expensepro.data.model.BillSplitParticipant
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
 import com.rahuldevmurari.expensepro.data.model.CreditCardBill
 import com.rahuldevmurari.expensepro.data.model.FuelLog
@@ -43,13 +45,15 @@ data class BackupDataBundle(
     val warrantyItems: List<WarrantyItem> = emptyList(),
     val investments: List<InvestmentItem> = emptyList(),
     val creditCardBills: List<CreditCardBill> = emptyList(),
-    val vehicleDocs: List<VehicleDocument> = emptyList()
+    val vehicleDocs: List<VehicleDocument> = emptyList(),
+    val billSplits: List<BillSplitEntity> = emptyList()
 ) {
     val totalItemCount: Int
         get() = transactions.size + udhaarEntries.size + quickTemplates.size +
                 savingsGoals.size + fuelLogs.size + budgets.size +
                 subscriptions.size + loans.size + upcomingPayments.size + recurringEntries.size +
-                warrantyItems.size + investments.size + creditCardBills.size + vehicleDocs.size
+                warrantyItems.size + investments.size + creditCardBills.size + vehicleDocs.size +
+                billSplits.size
 }
 
 object BackupRestoreManager {
@@ -144,6 +148,8 @@ object BackupRestoreManager {
                         put(JSONObject().apply {
                             put("id", f.id)
                             put("vehicleName", f.vehicleName)
+                            put("fuelType", f.fuelType)
+                            put("previousOdometerKm", f.previousOdometerKm)
                             put("odometerKm", f.odometerKm)
                             put("fuelQuantity", f.fuelQuantity)
                             put("unit", f.unit)
@@ -236,6 +242,7 @@ object BackupRestoreManager {
                             put("serialNumber", w.serialNumber)
                             put("notes", w.notes)
                             put("localImageFileName", w.localImageFileName)
+                            put("cloudUrl", w.cloudUrl)
                             put("timestamp", w.timestamp)
                         })
                     }
@@ -290,7 +297,34 @@ object BackupRestoreManager {
                             put("expiryDate", v.expiryDate)
                             put("providerOrGarage", v.providerOrGarage)
                             put("notes", v.notes)
+                            put("localFileName", v.localFileName)
+                            put("mimeType", v.mimeType)
+                            put("cloudUrl", v.cloudUrl)
                             put("timestamp", v.timestamp)
+                        })
+                    }
+                })
+
+                put("bill_splits", JSONArray().apply {
+                    bundle.billSplits.forEach { sp ->
+                        put(JSONObject().apply {
+                            put("id", sp.id)
+                            put("title", sp.title)
+                            put("totalAmount", sp.totalAmount)
+                            put("paidBy", sp.paidBy)
+                            put("splitMode", sp.splitMode)
+                            put("date", sp.date)
+                            put("addedToUdhaar", sp.addedToUdhaar)
+                            put("timestamp", sp.timestamp)
+                            put("participants", JSONArray().apply {
+                                sp.participants.forEach { p ->
+                                    put(JSONObject().apply {
+                                        put("name", p.name)
+                                        put("phone", p.phone)
+                                        put("shareAmount", p.shareAmount)
+                                    })
+                                }
+                            })
                         })
                     }
                 })
@@ -341,6 +375,7 @@ object BackupRestoreManager {
             val investmentList = parseInvestments(root.optJSONArray("investments"))
             val creditCardList = parseCreditCardBills(root.optJSONArray("credit_card_bills"))
             val vehicleDocList = parseVehicleDocs(root.optJSONArray("vehicle_docs"))
+            val billSplitList = parseBillSplits(root.optJSONArray("bill_splits"))
 
             val bundle = BackupDataBundle(
                 exportedAt = root.optString("exportedAt", ""),
@@ -358,7 +393,8 @@ object BackupRestoreManager {
                 warrantyItems = warrantyList,
                 investments = investmentList,
                 creditCardBills = creditCardList,
-                vehicleDocs = vehicleDocList
+                vehicleDocs = vehicleDocList,
+                billSplits = billSplitList
             )
 
             if (bundle.totalItemCount == 0 && !root.has("transactions") && !root.has("udhaar_entries")) {
@@ -497,7 +533,9 @@ object BackupRestoreManager {
                 amount = o.optDouble("amount", 0.0).coerceAtLeast(0.0),
                 date = o.optString("date", ""),
                 transactionId = o.optString("transactionId", ""),
-                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+                timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                fuelType = o.optString("fuelType", "Petrol").ifBlank { "Petrol" },
+                previousOdometerKm = o.optDouble("previousOdometerKm", 0.0).coerceAtLeast(0.0)
             )
         }
         return seen.values.toList()
@@ -616,7 +654,8 @@ object BackupRestoreManager {
                 serialNumber = o.optString("serialNumber", ""),
                 notes = o.optString("notes", ""),
                 localImageFileName = o.optString("localImageFileName", ""),
-                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+                timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                cloudUrl = o.optString("cloudUrl", "")
             )
         }
         return seen.values.toList()
@@ -694,6 +733,49 @@ object BackupRestoreManager {
                 expiryDate = expiryDate,
                 providerOrGarage = o.optString("providerOrGarage", ""),
                 notes = o.optString("notes", ""),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                localFileName = o.optString("localFileName", ""),
+                mimeType = o.optString("mimeType", ""),
+                cloudUrl = o.optString("cloudUrl", "")
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseBillSplits(arr: JSONArray?): List<BillSplitEntity> {
+        if (arr == null) return emptyList()
+        val seen = LinkedHashMap<String, BillSplitEntity>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim().ifBlank { "split_imp_${System.currentTimeMillis()}_$i" }
+            val title = o.optString("title", "").trim()
+            if (title.isBlank()) continue
+            val partsArr = o.optJSONArray("participants")
+            val parts = mutableListOf<BillSplitParticipant>()
+            if (partsArr != null) {
+                for (j in 0 until partsArr.length()) {
+                    val p = partsArr.optJSONObject(j) ?: continue
+                    val pName = p.optString("name", "").trim()
+                    if (pName.isNotBlank()) {
+                        parts.add(
+                            BillSplitParticipant(
+                                name = pName,
+                                phone = p.optString("phone", ""),
+                                shareAmount = p.optDouble("shareAmount", 0.0).coerceAtLeast(0.0)
+                            )
+                        )
+                    }
+                }
+            }
+            seen[id] = BillSplitEntity(
+                id = id,
+                title = title,
+                totalAmount = o.optDouble("totalAmount", 0.0).coerceAtLeast(0.0),
+                paidBy = o.optString("paidBy", "Me"),
+                splitMode = o.optString("splitMode", "EQUAL"),
+                participants = parts,
+                date = o.optString("date", ""),
+                addedToUdhaar = o.optBoolean("addedToUdhaar", false),
                 timestamp = o.optLong("timestamp", System.currentTimeMillis())
             )
         }
