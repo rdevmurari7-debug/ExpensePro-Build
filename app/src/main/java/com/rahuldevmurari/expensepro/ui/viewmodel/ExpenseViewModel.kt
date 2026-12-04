@@ -352,13 +352,13 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
                 }
             }
 
-            if (tx.type == "Expense" && tx.date == todayStr) {
+            val parsedDate = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.parseDateParts(tx.date)
+            val txYear = parsedDate?.year
+            val txMonth1 = parsedDate?.month
+
+            if (tx.type == "Expense" && (parsedDate?.toIsoString() == todayStr || tx.date == todayStr)) {
                 todayOut += amt
             }
-
-            val parts = tx.date.split("-")
-            val txYear = if (parts.size >= 2) parts[0].toIntOrNull() else null
-            val txMonth1 = if (parts.size >= 2) parts[1].toIntOrNull() else null
 
             if (txYear != null && txMonth1 != null) {
                 val ymKey = String.format(Locale.US, "%04d-%02d", txYear, txMonth1)
@@ -373,18 +373,13 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
                 }
             }
 
-            val matchesMonth = if (txYear != null && txMonth1 != null) {
-                txYear == targetYear && txMonth1 == (targetMonth + 1)
-            } else {
-                val txCal = Calendar.getInstance().apply { timeInMillis = tx.timestamp }
-                txCal.get(Calendar.MONTH) == targetMonth && txCal.get(Calendar.YEAR) == targetYear
-            }
+            val matchesMonth = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.matchesYearMonth(
+                tx.date, targetYear, targetMonth + 1, tx.timestamp
+            )
 
-            val matchesPrevMonth = if (txYear != null && txMonth1 != null) {
-                txYear == prevYear && txMonth1 == (prevMonth + 1)
-            } else {
-                false
-            }
+            val matchesPrevMonth = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.matchesYearMonth(
+                tx.date, prevYear, prevMonth + 1, 0L
+            )
 
             if (matchesPrevMonth) {
                 if (tx.type == "Income") prevMonthIn += amt
@@ -473,7 +468,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             merchantTotals = merchantMap,
             topExpenseCategory = topCat,
             topExpenseAmount = topAmt,
-            monthTransactions = monthTxs,
+            monthTransactions = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(monthTxs),
             prevMonthIncome = prevMonthIn,
             prevMonthExpense = prevMonthOut,
             todaySpend = todayOut,

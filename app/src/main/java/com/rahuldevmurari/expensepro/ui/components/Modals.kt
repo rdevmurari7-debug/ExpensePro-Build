@@ -20,12 +20,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -440,9 +443,16 @@ fun BudgetDialog(
 
                 OutlinedTextField(
                     value = limitText,
-                    onValueChange = { limitText = it.filter { c -> c.isDigit() } },
+                    onValueChange = { limitText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
                     label = { Text("Budget Limit (₹)", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     placeholder = { Text("e.g. 5000", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)) },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                    ),
+                    singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = MaterialTheme.colorScheme.onSurface,
                         unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -568,8 +578,15 @@ fun SubscriptionDialog(
 
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' } },
+                    onValueChange = { amountText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
                     label = { Text("Amount (₹)", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                    ),
+                    singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = MaterialTheme.colorScheme.onSurface,
                         unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -731,8 +748,15 @@ fun LoanDialog(
                 ) {
                     OutlinedTextField(
                         value = amountText,
-                        onValueChange = { amountText = it.filter { c -> c.isDigit() } },
+                        onValueChange = { amountText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
                         label = { Text("Total Amount", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
+                        singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = MaterialTheme.colorScheme.onSurface,
                             unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -744,8 +768,15 @@ fun LoanDialog(
                     )
                     OutlinedTextField(
                         value = emiText,
-                        onValueChange = { emiText = it.filter { c -> c.isDigit() } },
+                        onValueChange = { emiText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
                         label = { Text("Monthly EMI", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                        ),
+                        singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = MaterialTheme.colorScheme.onSurface,
                             unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
@@ -832,8 +863,15 @@ fun UpcomingDialog(
 
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it.filter { c -> c.isDigit() || c == '.' } },
+                    onValueChange = { amountText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
                     label = { Text("Amount (₹)", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                    ),
+                    singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = MaterialTheme.colorScheme.onSurface,
                         unfocusedTextColor = MaterialTheme.colorScheme.onSurface,

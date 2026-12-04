@@ -139,9 +139,14 @@ fun PartPayUdhaarDialog(
 
                 OutlinedTextField(
                     value = amountStr,
-                    onValueChange = { amountStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { amountStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                     label = { Text("Amount Paid Now (₹)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                    ),
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -318,9 +323,14 @@ fun LaunchUpiPayDialog(
 
                 OutlinedTextField(
                     value = amountInput,
-                    onValueChange = { amountInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { amountInput = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                     label = { Text("Amount to Pay (₹)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1146,9 +1156,14 @@ fun EnhancedSplitBillDialog(
 
                 OutlinedTextField(
                     value = totalBillStr,
-                    onValueChange = { totalBillStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { totalBillStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                     label = { Text("Total Bill Amount (₹)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("split_total_bill_input")
                 )
@@ -1302,13 +1317,18 @@ fun EnhancedSplitBillDialog(
                                     OutlinedTextField(
                                         value = person.customAmountStr,
                                         onValueChange = { next ->
-                                            val clean = next.filter { ch -> ch.isDigit() || ch == '.' }
+                                            val clean = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(next)
                                             people = people.toMutableList().also {
                                                 it[idx] = person.copy(customAmountStr = clean)
                                             }
                                         },
                                         placeholder = { Text("₹0", fontSize = 11.sp) },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                            autoCorrectEnabled = false,
+                                            keyboardType = KeyboardType.Decimal,
+                                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                                        ),
                                         singleLine = true,
                                         modifier = Modifier.width(96.dp)
                                     )

@@ -36,11 +36,15 @@ data class CaTaxSummary(
     val netSavings: Double,
     val totalTaxInvestments: Double,
     val taxInvestmentBuckets: List<TaxInvestmentBucket>,
-    val categoryRows: List<CaCategoryRow>
+    val categoryRows: List<CaCategoryRow>,
+    val openingBalance: Double = 0.0,
+    val closingBalance: Double = 0.0,
+    val fyTransactions: List<TransactionEntity> = emptyList()
 )
 
 /**
  * Indian Financial Year (01 April – 31 March) CA / Tax Report calculator and PDF/Excel exporter.
+ * Transactions are strictly sorted in date-ascending order before computing Opening, Running, and Closing Balances.
  */
 object CaTaxReportExporter {
 
@@ -70,21 +74,27 @@ object CaTaxReportExporter {
         val endDate = String.format(Locale.US, "%04d-03-31", startYear + 1)
         val fyLabel = String.format(Locale.US, "FY %d-%02d", startYear, (startYear + 1) % 100)
 
-        val fyTxs = transactions.filter { tx ->
-            tx.date.length >= 10 && tx.date >= startDate && tx.date <= endDate
-        }
+        val fyTxs = MoneyAndDateUtils.sortTransactionsAscending(
+            transactions.filter { tx ->
+                MoneyAndDateUtils.isDateInRange(tx.date, startDate, endDate, tx.timestamp)
+            }
+        )
 
-        val totalIncome = fyTxs.filter { it.type.equals("Income", ignoreCase = true) }.sumOf { it.amount }
-        val totalExpense = fyTxs.filter { it.type.equals("Expense", ignoreCase = true) }.sumOf { it.amount }
-        val netSavings = totalIncome - totalExpense
+        val fyStartEpochDay = MoneyAndDateUtils.toEpochDay(startYear, 4, 1)
+        val openingBalance = MoneyAndDateUtils.computeOpeningBalance(transactions, fyStartEpochDay)
+
+        val totalIncome = MoneyAndDateUtils.roundTo2(fyTxs.filter { it.type.equals("Income", ignoreCase = true) }.sumOf { it.amount })
+        val totalExpense = MoneyAndDateUtils.roundTo2(fyTxs.filter { it.type.equals("Expense", ignoreCase = true) }.sumOf { it.amount })
+        val netSavings = MoneyAndDateUtils.roundTo2(totalIncome - totalExpense)
+        val closingBalance = MoneyAndDateUtils.roundTo2(openingBalance + netSavings)
 
         val catGrouped = fyTxs.groupBy { it.category.ifBlank { "Uncategorized" } }
         val categoryRows = catGrouped.map { (cat, list) ->
             CaCategoryRow(
                 category = cat,
                 entryCount = list.size,
-                expenseTotal = list.filter { it.type.equals("Expense", ignoreCase = true) }.sumOf { it.amount },
-                incomeTotal = list.filter { it.type.equals("Income", ignoreCase = true) }.sumOf { it.amount }
+                expenseTotal = MoneyAndDateUtils.roundTo2(list.filter { it.type.equals("Expense", ignoreCase = true) }.sumOf { it.amount }),
+                incomeTotal = MoneyAndDateUtils.roundTo2(list.filter { it.type.equals("Income", ignoreCase = true) }.sumOf { it.amount })
             )
         }.sortedByDescending { it.expenseTotal + it.incomeTotal }
 
@@ -120,20 +130,20 @@ object CaTaxReportExporter {
             TaxInvestmentBucket(
                 label = "Section 80C Investments (PPF / LIC / SIP / FD)",
                 count = sec80cInv.size,
-                totalAmount = sec80cInv.sumOf { annualInvestmentAmount(it) }
+                totalAmount = MoneyAndDateUtils.roundTo2(sec80cInv.sumOf { annualInvestmentAmount(it) })
             ),
             TaxInvestmentBucket(
                 label = "Section 80D Health & Medical Insurance",
                 count = healthInsTxs.size,
-                totalAmount = healthInsTxs.sumOf { it.amount }
+                totalAmount = MoneyAndDateUtils.roundTo2(healthInsTxs.sumOf { it.amount })
             ),
             TaxInvestmentBucket(
                 label = "Other Investments (RD / Gold / Mutual Funds)",
                 count = otherInv.size,
-                totalAmount = otherInv.sumOf { annualInvestmentAmount(it) }
+                totalAmount = MoneyAndDateUtils.roundTo2(otherInv.sumOf { annualInvestmentAmount(it) })
             )
         )
-        val totalTaxInv = buckets.sumOf { it.totalAmount }
+        val totalTaxInv = MoneyAndDateUtils.roundTo2(buckets.sumOf { it.totalAmount })
 
         return CaTaxSummary(
             fyLabel = fyLabel,
@@ -145,7 +155,10 @@ object CaTaxReportExporter {
             netSavings = netSavings,
             totalTaxInvestments = totalTaxInv,
             taxInvestmentBuckets = buckets,
-            categoryRows = categoryRows
+            categoryRows = categoryRows,
+            openingBalance = openingBalance,
+            closingBalance = closingBalance,
+            fyTransactions = fyTxs
         )
     }
 
@@ -155,9 +168,10 @@ object CaTaxReportExporter {
         summary: CaTaxSummary
     ): Result<SavedExportResult> {
         return runCatching {
+            val sortedTxs = MoneyAndDateUtils.sortTransactionsAscending(summary.fyTransactions)
             val doc = PdfDocument()
-            val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-            var page = doc.startPage(pageInfo)
+            var pageNum = 1
+            var page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNum).create())
             var canvas = page.canvas
 
             val titlePaint = Paint().apply {
@@ -167,53 +181,111 @@ object CaTaxReportExporter {
             }
             val headerPaint = Paint().apply {
                 color = Color.BLACK
-                textSize = 13f
+                textSize = 12.5f
                 isFakeBoldText = true
             }
             val bodyPaint = Paint().apply {
                 color = Color.DKGRAY
-                textSize = 11f
+                textSize = 10f
+            }
+            val ledgerPaint = Paint().apply {
+                color = Color.rgb(30, 41, 59)
+                textSize = 8.5f
+            }
+            val ledgerBoldPaint = Paint().apply {
+                color = Color.BLACK
+                textSize = 8.5f
+                isFakeBoldText = true
             }
 
             var y = 44f
-            canvas.drawText("ExpensePro — CA / Tax Financial Year Summary", 36f, y, titlePaint)
-            y += 22f
-            canvas.drawText("Taxpayer: ${userName.ifBlank { "ExpensePro User" }}   |   Period: ${summary.fyLabel} (${summary.startDateIso} to ${summary.endDateIso})", 36f, y, bodyPaint)
-            y += 28f
 
-            canvas.drawText("ANNUAL OVERVIEW", 36f, y, headerPaint)
-            y += 18f
-            canvas.drawText("Total Annual Income: Rs. ${String.format(Locale.US, "%,.2f", summary.totalIncome)}", 36f, y, bodyPaint)
-            y += 16f
-            canvas.drawText("Total Annual Expense: Rs. ${String.format(Locale.US, "%,.2f", summary.totalExpense)}", 36f, y, bodyPaint)
-            y += 16f
-            canvas.drawText("Net Savings: Rs. ${String.format(Locale.US, "%,.2f", summary.netSavings)}", 36f, y, bodyPaint)
-            y += 16f
-            canvas.drawText("Tax & Investments Total: Rs. ${String.format(Locale.US, "%,.2f", summary.totalTaxInvestments)}", 36f, y, bodyPaint)
-            y += 26f
-
-            canvas.drawText("TAX & INVESTMENT BUCKETS (80C / 80D)", 36f, y, headerPaint)
-            y += 18f
-            summary.taxInvestmentBuckets.forEach { b ->
-                canvas.drawText("• ${b.label} (${b.count}): Rs. ${String.format(Locale.US, "%,.2f", b.totalAmount)}", 36f, y, bodyPaint)
-                y += 16f
-            }
-            y += 18f
-
-            canvas.drawText("CATEGORY-WISE ANNUAL BREAKDOWN", 36f, y, headerPaint)
-            y += 18f
-            var pageNum = 1
-            summary.categoryRows.forEach { row ->
-                if (y > 790f) {
+            fun ensureSpace(needed: Float) {
+                if (y + needed > 800f) {
                     doc.finishPage(page)
                     pageNum++
                     page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNum).create())
                     canvas = page.canvas
                     y = 44f
                 }
-                val line = "${row.category} (${row.entryCount})  |  Exp: Rs. ${String.format(Locale.US, "%,.2f", row.expenseTotal)}  |  Inc: Rs. ${String.format(Locale.US, "%,.2f", row.incomeTotal)}"
+            }
+
+            canvas.drawText("ExpensePro — CA / Tax Financial Year Summary", 36f, y, titlePaint)
+            y += 22f
+            canvas.drawText("Taxpayer: ${userName.ifBlank { "ExpensePro User" }}   |   Period: ${summary.fyLabel} (${summary.startDateIso} to ${summary.endDateIso})", 36f, y, bodyPaint)
+            y += 26f
+
+            canvas.drawText("ANNUAL OVERVIEW", 36f, y, headerPaint)
+            y += 18f
+            canvas.drawText("Opening Balance (B/F): ${MoneyAndDateUtils.formatInrBankCrDr(summary.openingBalance)}", 36f, y, bodyPaint)
+            y += 15f
+            canvas.drawText("Total Annual Income: ${MoneyAndDateUtils.formatInrSmart(summary.totalIncome)}", 36f, y, bodyPaint)
+            y += 15f
+            canvas.drawText("Total Annual Expense: ${MoneyAndDateUtils.formatInrSmart(summary.totalExpense)}", 36f, y, bodyPaint)
+            y += 15f
+            canvas.drawText("Net Savings: ${MoneyAndDateUtils.formatInrSmart(summary.netSavings)}", 36f, y, bodyPaint)
+            y += 15f
+            canvas.drawText("Closing Balance (C/F): ${MoneyAndDateUtils.formatInrBankCrDr(summary.closingBalance)}", 36f, y, bodyPaint)
+            y += 15f
+            canvas.drawText("Tax & Investments Total: ${MoneyAndDateUtils.formatInrSmart(summary.totalTaxInvestments)}", 36f, y, bodyPaint)
+            y += 24f
+
+            canvas.drawText("TAX & INVESTMENT BUCKETS (80C / 80D)", 36f, y, headerPaint)
+            y += 18f
+            summary.taxInvestmentBuckets.forEach { b ->
+                ensureSpace(16f)
+                canvas.drawText("• ${b.label} (${b.count}): ${MoneyAndDateUtils.formatInrSmart(b.totalAmount)}", 36f, y, bodyPaint)
+                y += 15f
+            }
+            y += 16f
+
+            ensureSpace(34f)
+            canvas.drawText("CATEGORY-WISE ANNUAL BREAKDOWN", 36f, y, headerPaint)
+            y += 18f
+            summary.categoryRows.forEach { row ->
+                ensureSpace(16f)
+                val line = "${row.category} (${row.entryCount})  |  Exp: ${MoneyAndDateUtils.formatInrSmart(row.expenseTotal)}  |  Inc: ${MoneyAndDateUtils.formatInrSmart(row.incomeTotal)}"
                 canvas.drawText(line, 36f, y, bodyPaint)
+                y += 15f
+            }
+
+            if (sortedTxs.isNotEmpty()) {
+                y += 18f
+                ensureSpace(40f)
+                canvas.drawText("ITEMIZED LEDGER (${sortedTxs.size} Entries • Date Ascending)", 36f, y, headerPaint)
                 y += 16f
+                canvas.drawText("DATE", 36f, y, ledgerBoldPaint)
+                canvas.drawText("PARTICULARS", 100f, y, ledgerBoldPaint)
+                canvas.drawText("TYPE", 316f, y, ledgerBoldPaint)
+                canvas.drawText("AMOUNT", 366f, y, ledgerBoldPaint)
+                canvas.drawText("RUNNING BAL", 458f, y, ledgerBoldPaint)
+                y += 14f
+
+                var running = MoneyAndDateUtils.roundTo2(summary.openingBalance)
+                canvas.drawText("Opening Balance (B/F)", 100f, y, ledgerBoldPaint)
+                canvas.drawText(MoneyAndDateUtils.formatInrBankCrDr(running), 458f, y, ledgerBoldPaint)
+                y += 14f
+
+                sortedTxs.forEach { tx ->
+                    ensureSpace(16f)
+                    running = MoneyAndDateUtils.roundTo2(running + MoneyAndDateUtils.signedImpact(tx))
+                    val particulars = if (tx.note.isNotBlank()) "${tx.category} - ${tx.note}" else tx.category
+                    val sign = when (tx.type) {
+                        "Income" -> "+"
+                        "Expense" -> "-"
+                        else -> ""
+                    }
+                    canvas.drawText(tx.date.take(10), 36f, y, ledgerPaint)
+                    canvas.drawText(particulars.take(36), 100f, y, ledgerPaint)
+                    canvas.drawText(tx.type.take(8), 316f, y, ledgerPaint)
+                    canvas.drawText("$sign${MoneyAndDateUtils.formatInrSmart(tx.amount)}", 366f, y, ledgerPaint)
+                    canvas.drawText(MoneyAndDateUtils.formatInrBankCrDr(running), 458f, y, ledgerBoldPaint)
+                    y += 14f
+                }
+
+                ensureSpace(18f)
+                canvas.drawText("Closing Balance (C/F)", 100f, y, ledgerBoldPaint)
+                canvas.drawText(MoneyAndDateUtils.formatInrBankCrDr(summary.closingBalance), 458f, y, ledgerBoldPaint)
             }
 
             doc.finishPage(page)
@@ -233,26 +305,42 @@ object CaTaxReportExporter {
         summary: CaTaxSummary
     ): Result<SavedExportResult> {
         return runCatching {
+            val sortedTxs = MoneyAndDateUtils.sortTransactionsAscending(summary.fyTransactions)
             val sb = StringBuilder()
+            sb.append("\uFEFF")
             sb.appendLine("ExpensePro CA / Tax Financial Year Report")
             sb.appendLine("Taxpayer,\"${userName.ifBlank { "ExpensePro User" }}\"")
             sb.appendLine("Financial Year,${summary.fyLabel}")
             sb.appendLine("Period,${summary.startDateIso} to ${summary.endDateIso}")
             sb.appendLine()
             sb.appendLine("Metric,Amount (INR)")
-            sb.appendLine("Annual Income,${String.format(Locale.US, "%.2f", summary.totalIncome)}")
-            sb.appendLine("Annual Expense,${String.format(Locale.US, "%.2f", summary.totalExpense)}")
-            sb.appendLine("Net Savings,${String.format(Locale.US, "%.2f", summary.netSavings)}")
-            sb.appendLine("Tax & Investments,${String.format(Locale.US, "%.2f", summary.totalTaxInvestments)}")
+            sb.appendLine("Opening Balance (B/F),${MoneyAndDateUtils.formatPlainSmart(summary.openingBalance)}")
+            sb.appendLine("Annual Income,${MoneyAndDateUtils.formatPlainSmart(summary.totalIncome)}")
+            sb.appendLine("Annual Expense,${MoneyAndDateUtils.formatPlainSmart(summary.totalExpense)}")
+            sb.appendLine("Net Savings,${MoneyAndDateUtils.formatPlainSmart(summary.netSavings)}")
+            sb.appendLine("Closing Balance (C/F),${MoneyAndDateUtils.formatPlainSmart(summary.closingBalance)}")
+            sb.appendLine("Tax & Investments,${MoneyAndDateUtils.formatPlainSmart(summary.totalTaxInvestments)}")
             sb.appendLine()
             sb.appendLine("Tax Bucket,Count,Amount (INR)")
             summary.taxInvestmentBuckets.forEach { b ->
-                sb.appendLine("\"${b.label}\",${b.count},${String.format(Locale.US, "%.2f", b.totalAmount)}")
+                sb.appendLine("\"${b.label}\",${b.count},${MoneyAndDateUtils.formatPlainSmart(b.totalAmount)}")
             }
             sb.appendLine()
             sb.appendLine("Category,Entries,Expense (INR),Income (INR)")
             summary.categoryRows.forEach { r ->
-                sb.appendLine("\"${r.category.replace("\"", "\"\"")}\",${r.entryCount},${String.format(Locale.US, "%.2f", r.expenseTotal)},${String.format(Locale.US, "%.2f", r.incomeTotal)}")
+                sb.appendLine("\"${r.category.replace("\"", "\"\"")}\",${r.entryCount},${MoneyAndDateUtils.formatPlainSmart(r.expenseTotal)},${MoneyAndDateUtils.formatPlainSmart(r.incomeTotal)}")
+            }
+            sb.appendLine()
+            sb.appendLine("ITEMIZED LEDGER (DATE ASCENDING)")
+            sb.appendLine("Date,Type,Category,Amount (INR),Running Balance (INR),Account,Note")
+            var running = MoneyAndDateUtils.roundTo2(summary.openingBalance)
+            sb.appendLine(",Opening,Opening Balance (B/F),0,${MoneyAndDateUtils.formatPlainSmart(running)},,")
+            sortedTxs.forEach { tx ->
+                running = MoneyAndDateUtils.roundTo2(running + MoneyAndDateUtils.signedImpact(tx))
+                val escCat = tx.category.replace("\"", "\"\"")
+                val escAcc = tx.account.replace("\"", "\"\"")
+                val escNote = tx.note.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ")
+                sb.appendLine("${tx.date},${tx.type},\"$escCat\",${MoneyAndDateUtils.formatPlainSmart(tx.amount)},${MoneyAndDateUtils.formatPlainSmart(running)},\"$escAcc\",\"$escNote\"")
             }
 
             val cacheDir = File(context.cacheDir, "exports").apply { mkdirs() }

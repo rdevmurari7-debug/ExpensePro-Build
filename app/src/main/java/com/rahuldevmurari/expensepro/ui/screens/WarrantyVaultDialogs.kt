@@ -303,12 +303,15 @@ internal fun AddEditWarrantyDialog(
                         OutlinedTextField(
                             value = purchasePriceText,
                             onValueChange = { raw ->
-                                if (raw.isEmpty() || raw.matches(Regex("^\\d*(\\.\\d{0,2})?$"))) {
-                                    purchasePriceText = raw
-                                }
+                                purchasePriceText = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(raw)
                             },
                             label = { Text(stringResource(R.string.warranty_field_price), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                            ),
                             singleLine = true,
                             modifier = Modifier
                                 .weight(1f)

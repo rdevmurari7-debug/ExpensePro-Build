@@ -534,7 +534,12 @@ private fun AddEditCreditCardDialog(
                     value = last4,
                     onValueChange = { last4 = it.filter { c -> c.isDigit() }.take(4) },
                     label = { Text(stringResource(R.string.cc_field_last4)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Number,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -551,17 +556,27 @@ private fun AddEditCreditCardDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = billAmtText,
-                        onValueChange = { billAmtText = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { billAmtText = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                         label = { Text(stringResource(R.string.cc_field_bill_amt)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = minDueText,
-                        onValueChange = { minDueText = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { minDueText = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                         label = { Text(stringResource(R.string.cc_field_min_due)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -632,9 +647,14 @@ private fun MarkCreditCardPaidDialog(
                 )
                 OutlinedTextField(
                     value = paidAmountText,
-                    onValueChange = { paidAmountText = it.filter { c -> c.isDigit() || c == '.' } },
+                    onValueChange = { paidAmountText = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                     label = { Text(stringResource(R.string.cc_pay_amount_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

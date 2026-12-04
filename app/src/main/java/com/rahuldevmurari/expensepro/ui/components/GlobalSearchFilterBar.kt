@@ -33,8 +33,8 @@ fun matchesTransactionFilters(
     startDate: String?,
     endDate: String?
 ): Boolean {
-    val matchesRange = if (!startDate.isNullOrBlank() && !endDate.isNullOrBlank()) {
-        tx.date >= startDate && tx.date <= endDate
+    val matchesRange = if (!startDate.isNullOrBlank() || !endDate.isNullOrBlank()) {
+        com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.isDateInRange(tx.date, startDate, endDate, tx.timestamp)
     } else true
     if (!matchesRange) return false
 

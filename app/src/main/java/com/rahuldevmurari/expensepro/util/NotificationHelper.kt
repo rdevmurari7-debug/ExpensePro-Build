@@ -48,11 +48,7 @@ object NotificationHelper {
     const val NOTIFICATION_ID_APP_UPDATE = 5501
     private const val PREFS_NAME = "expensepro_notif_prefs"
 
-    private fun fmtInr(amount: Double): String {
-        val nf = NumberFormat.getNumberInstance(Locale("en", "IN"))
-        nf.maximumFractionDigits = if (amount % 1.0 == 0.0) 0 else 1
-        return "₹${nf.format(amount)}"
-    }
+    private fun fmtInr(amount: Double): String = MoneyAndDateUtils.formatInrSmart(amount)
 
     fun loadSettings(context: Context): NotificationSettings {
         return try {

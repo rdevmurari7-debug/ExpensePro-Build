@@ -592,9 +592,14 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                     }
                     OutlinedTextField(
                         value = amountInput,
-                        onValueChange = { amountInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        onValueChange = { amountInput = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                         label = { Text(stringResource(R.string.goals_deposit_amount_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                        ),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -763,17 +768,27 @@ private fun GullakGoalEditorDialog(
                 )
                 OutlinedTextField(
                     value = targetStr,
-                    onValueChange = { targetStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { targetStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                     label = { Text(stringResource(R.string.goals_target_amount_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = savedStr,
-                    onValueChange = { savedStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { savedStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                     label = { Text(stringResource(R.string.goals_already_saved_label)) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                    ),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

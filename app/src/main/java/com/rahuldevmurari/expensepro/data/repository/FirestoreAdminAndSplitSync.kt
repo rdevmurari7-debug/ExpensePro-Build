@@ -271,8 +271,8 @@ private fun parseCustomPlansList(doc: DocumentSnapshot): List<CustomPlan> {
                 planId = pid,
                 name = name,
                 tagline = (m["tagline"] as? String)?.trim().orEmpty(),
-                monthlyPrice = (m["monthlyPrice"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
-                yearlyPrice = (m["yearlyPrice"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+                monthlyPrice = (m["monthlyPrice"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
+                yearlyPrice = (m["yearlyPrice"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: 0.0,
                 maxAccounts = (m["maxAccounts"] as? Number)?.toInt() ?: -1,
                 isDefaultFree = (m["isDefaultFree"] as? Boolean) ?: pid.equals(AdminConfig.PLAN_FREE, ignoreCase = true),
                 isActive = (m["isActive"] as? Boolean) ?: true,
@@ -308,8 +308,8 @@ private fun parseSubscriptionConfig(doc: DocumentSnapshot, current: AppSubscript
         val m = doc.get(field) as? Map<String, Any?> ?: return fallback
         return PlanTierConfig(
             name = (m["name"] as? String)?.trim()?.ifBlank { fallback.name } ?: fallback.name,
-            monthlyPrice = (m["monthlyPrice"] as? Number)?.toInt()?.coerceAtLeast(0) ?: fallback.monthlyPrice,
-            yearlyPrice = (m["yearlyPrice"] as? Number)?.toInt()?.coerceAtLeast(0) ?: fallback.yearlyPrice,
+            monthlyPrice = (m["monthlyPrice"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: fallback.monthlyPrice,
+            yearlyPrice = (m["yearlyPrice"] as? Number)?.toDouble()?.coerceAtLeast(0.0) ?: fallback.yearlyPrice,
             tagline = (m["tagline"] as? String)?.trim() ?: fallback.tagline
         )
     }
@@ -747,8 +747,8 @@ fun FirestoreSyncManager.saveAppSubscriptionConfigByAdmin(config: AppSubscriptio
             "planId" to p.planId.trim(),
             "name" to p.name.trim(),
             "tagline" to p.tagline.trim(),
-            "monthlyPrice" to p.monthlyPrice.coerceAtLeast(0),
-            "yearlyPrice" to p.yearlyPrice.coerceAtLeast(0),
+            "monthlyPrice" to p.monthlyPrice.coerceAtLeast(0.0),
+            "yearlyPrice" to p.yearlyPrice.coerceAtLeast(0.0),
             "maxAccounts" to p.maxAccounts,
             "isDefaultFree" to p.isDefaultFree,
             "isActive" to p.isActive,
@@ -759,8 +759,8 @@ fun FirestoreSyncManager.saveAppSubscriptionConfigByAdmin(config: AppSubscriptio
 
     fun tierMap(t: PlanTierConfig) = mapOf(
         "name" to t.name.trim(),
-        "monthlyPrice" to t.monthlyPrice.coerceAtLeast(0),
-        "yearlyPrice" to t.yearlyPrice.coerceAtLeast(0),
+        "monthlyPrice" to t.monthlyPrice.coerceAtLeast(0.0),
+        "yearlyPrice" to t.yearlyPrice.coerceAtLeast(0.0),
         "tagline" to t.tagline.trim()
     )
 

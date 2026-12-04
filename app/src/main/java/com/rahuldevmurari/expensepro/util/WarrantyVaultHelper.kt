@@ -295,10 +295,7 @@ object WarrantyVaultHelper {
     // --- 1-Tap Share Bill (Image + Summary Caption via FileProvider) ---
 
     fun shareBill(context: Context, item: WarrantyItem, billFile: File?) {
-        val nf = NumberFormat.getNumberInstance(Locale("en", "IN")).apply {
-            maximumFractionDigits = if (item.purchasePrice % 1.0 == 0.0) 0 else 2
-        }
-        val priceFormatted = "₹${nf.format(item.purchasePrice)}"
+        val priceFormatted = MoneyAndDateUtils.formatInrSmart(item.purchasePrice)
         val caption = buildString {
             append(context.getString(R.string.warranty_share_header, item.productName))
             if (item.brandOrStore.isNotBlank()) {

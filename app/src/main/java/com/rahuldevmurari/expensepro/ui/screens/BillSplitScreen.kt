@@ -524,9 +524,14 @@ private fun BillSplitEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = totalStr,
-                        onValueChange = { totalStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        onValueChange = { totalStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                         label = { Text(stringResource(R.string.bill_split_field_total)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -628,7 +633,12 @@ private fun BillSplitEditorDialog(
                                         rows = rows.map { if (it.id == row.id) it.copy(phone = v.filter { ch -> ch.isDigit() || ch == '+' }.take(15)) else it }
                                     },
                                     label = { Text("Phone (Optional)") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                        autoCorrectEnabled = false,
+                                        keyboardType = KeyboardType.Phone,
+                                        imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                                    ),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -636,11 +646,16 @@ private fun BillSplitEditorDialog(
                                     OutlinedTextField(
                                         value = row.customAmountStr,
                                         onValueChange = { v ->
-                                            val clean = v.filter { ch -> ch.isDigit() || ch == '.' }
+                                            val clean = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(v)
                                             rows = rows.map { if (it.id == row.id) it.copy(customAmountStr = clean) else it }
                                         },
                                         label = { Text("Share (₹)") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        keyboardOptions = KeyboardOptions(
+                                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                            autoCorrectEnabled = false,
+                                            keyboardType = KeyboardType.Decimal,
+                                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                                        ),
                                         singleLine = true,
                                         modifier = Modifier.weight(0.9f)
                                     )

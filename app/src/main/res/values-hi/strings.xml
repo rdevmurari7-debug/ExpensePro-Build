@@ -657,7 +657,7 @@
     <string name="upgrade_feature_locked_banner">%1$s अनलॉक करने के लिए Silver या Gold प्लान लें।</string>
     <string name="upgrade_cycle_monthly">मासिक</string>
     <string name="upgrade_cycle_yearly">वार्षिक (बेस्ट वैल्यू)</string>
-    <string name="upgrade_pay_header">%1$s प्लान के लिए ₹%2$d भुगतान करें</string>
+    <string name="upgrade_pay_header">%1$s प्लान के लिए ₹%2$s भुगतान करें</string>
     <string name="upgrade_admin_qr_desc">एडमिन UPI भुगतान QR कोड</string>
     <string name="upgrade_pay_via_upi">UPI से भुगतान करें</string>
     <string name="upgrade_utr_label">UPI UTR / ट्रांज़ैक्शन रेफ़रेंस *</string>
@@ -778,8 +778,8 @@
     <string name="plan_status_valid_till">%1$s तक वैध</string>
     <string name="plan_badge_active">सक्रिय</string>
     <string name="plan_price_free">₹0</string>
-    <string name="plan_price_monthly_fmt">₹%1$d/माह</string>
-    <string name="plan_price_yearly_fmt">₹%1$d/वर्ष</string>
+    <string name="plan_price_monthly_fmt">₹%1$s/माह</string>
+    <string name="plan_price_yearly_fmt">₹%1$s/वर्ष</string>
     <string name="plan_accounts_unlimited">अनलिमिटेड अकाउंट</string>
     <string name="plan_accounts_limited">अधिकतम %1$d अकाउंट</string>
     <string name="upgrade_current_plan_summary">वर्तमान प्लान: %1$s • %2$s</string>
@@ -790,7 +790,7 @@
     <string name="upgrade_utr_optional_label">UTR / ट्रांज़ैक्शन रेफ़रेंस (वैकल्पिक)</string>
     <string name="upgrade_utr_placeholder">12-अंकीय UPI UTR या भुगतान रेफ़रेंस</string>
     <string name="upgrade_submit_and_whatsapp_btn">भुगतान सबमिट करें व WhatsApp पर सूचित करें</string>
-    <string name="upgrade_whatsapp_payment_msg">नमस्ते एडमिन, मैंने ExpensePro अपग्रेड के लिए भुगतान कर दिया है!\n\nनाम: %1$s\nईमेल: %2$s\nUID: %3$s\nप्लान: %4$s (%5$s)\nभुगतान राशि: ₹%6$d\nUTR / रेफ़रेंस: %7$s\n\nकृपया जांच कर मेरा प्लान सक्रिय करें।</string>
+    <string name="upgrade_whatsapp_payment_msg">नमस्ते एडमिन, मैंने ExpensePro अपग्रेड के लिए भुगतान कर दिया है!\n\nनाम: %1$s\nईमेल: %2$s\nUID: %3$s\nप्लान: %4$s (%5$s)\nभुगतान राशि: ₹%6$s\nUTR / रेफ़रेंस: %7$s\n\nकृपया जांच कर मेरा प्लान सक्रिय करें।</string>
     <string name="payment_status_pending">लंबित</string>
     <string name="payment_status_verified">सत्यापित</string>
     <string name="payment_status_rejected">अस्वीकृत</string>

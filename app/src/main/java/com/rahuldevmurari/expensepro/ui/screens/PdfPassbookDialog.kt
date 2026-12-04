@@ -71,6 +71,7 @@ fun PdfPassbookDialog(
     metrics: MonthlyMetrics,
     customDateRangeLabel: String? = null,
     customRangeTransactions: List<TransactionEntity>? = null,
+    customRangeStartDate: String? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -91,6 +92,19 @@ fun PdfPassbookDialog(
         "custom" -> "Range: ${customDateRangeLabel ?: monthLabel}"
         "month" -> monthLabel
         else -> "All-Time Passbook"
+    }
+
+    val openingBalance = remember(allTransactions, selectedScope, currentMonthCalendar, customRangeStartDate) {
+        val periodStartEpochDay = when (selectedScope) {
+            "custom" -> com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.parseDateParts(customRangeStartDate)?.epochDay
+            "month" -> com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.toEpochDay(
+                currentMonthCalendar.get(Calendar.YEAR),
+                currentMonthCalendar.get(Calendar.MONTH) + 1,
+                1
+            )
+            else -> null
+        }
+        com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.computeOpeningBalance(allTransactions, periodStartEpochDay)
     }
 
     val periodIncome = remember(targetTxs) { targetTxs.filter { it.type == "Income" }.sumOf { it.amount } }
@@ -384,7 +398,8 @@ fun PdfPassbookDialog(
                             balanceBank = metrics.balanceAccount,
                             balanceCash = metrics.balanceCash,
                             balanceCreditCard = metrics.balanceCreditCard,
-                            totalNetWorth = metrics.totalNetWorth
+                            totalNetWorth = metrics.totalNetWorth,
+                            openingBalance = openingBalance
                         )
                         if (saved != null) {
                             savedPdfResult = saved
@@ -421,7 +436,8 @@ fun PdfPassbookDialog(
                             balanceBank = metrics.balanceAccount,
                             balanceCash = metrics.balanceCash,
                             balanceCreditCard = metrics.balanceCreditCard,
-                            totalNetWorth = metrics.totalNetWorth
+                            totalNetWorth = metrics.totalNetWorth,
+                            openingBalance = openingBalance
                         )
                         if (saved != null) {
                             savedPdfResult = saved

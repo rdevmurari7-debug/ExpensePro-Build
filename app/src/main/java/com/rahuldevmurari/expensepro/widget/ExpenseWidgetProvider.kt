@@ -9,8 +9,7 @@ import android.content.Intent
 import android.widget.RemoteViews
 import com.rahuldevmurari.expensepro.MainActivity
 import com.rahuldevmurari.expensepro.R
-import java.text.NumberFormat
-import java.util.Locale
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 
 class ExpenseWidgetProvider : AppWidgetProvider() {
 
@@ -33,11 +32,7 @@ class ExpenseWidgetProvider : AppWidgetProvider() {
         private const val KEY_ACC_DISPLAY = "acc_display"
         private const val KEY_CASH_DISPLAY = "cash_display"
 
-        private fun formatCurrency(value: Double): String {
-            val nf = NumberFormat.getNumberInstance(Locale("en", "IN"))
-            nf.maximumFractionDigits = 0
-            return if (value < 0) "-₹${nf.format(-value)}" else "₹${nf.format(value)}"
-        }
+        private fun formatCurrency(value: Double): String = MoneyAndDateUtils.formatInrSmart(value)
 
         fun updateWidgetBalances(context: Context, accountBalance: Double, cashBalance: Double) {
             val appCtx = context.applicationContext

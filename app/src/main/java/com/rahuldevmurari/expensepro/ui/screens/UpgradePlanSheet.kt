@@ -37,6 +37,7 @@ import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.CustomPlan
 import com.rahuldevmurari.expensepro.data.model.FeatureKeys
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -91,7 +92,7 @@ fun UpgradePlanSheet(
         val matchingForFeature = if (lockedFeatureKey.isNotBlank() && lockedFeatureKey != "upgrade") {
             paidPlans
                 .filter { it.hasFeature(lockedFeatureKey) }
-                .minByOrNull { it.yearlyPrice.takeIf { p -> p > 0 } ?: it.monthlyPrice }
+                .minByOrNull { it.yearlyPrice.takeIf { p -> p > 0.0 } ?: it.monthlyPrice }
         } else null
         matchingForFeature?.planId
             ?: paidPlans.firstOrNull()?.planId
@@ -110,12 +111,12 @@ fun UpgradePlanSheet(
     }
 
     val suggestedPrice = remember(selectedPlan, billingCycle) {
-        if (selectedPlan == null) 0
+        if (selectedPlan == null) 0.0
         else if (billingCycle == "MONTHLY") selectedPlan.monthlyPrice else selectedPlan.yearlyPrice
     }
 
     var amountPaidInput by remember(selectedPlanId, billingCycle, suggestedPrice) {
-        mutableStateOf(if (suggestedPrice > 0) suggestedPrice.toString() else "")
+        mutableStateOf(if (suggestedPrice > 0.0) MoneyAndDateUtils.formatEditableDecimal(suggestedPrice) else "")
     }
 
     val activePlanId = profile.effectivePlan(config = config)
@@ -288,12 +289,12 @@ fun UpgradePlanSheet(
                                     }
                                 }
                                 Text(
-                                    text = if (price <= 0) {
+                                    text = if (price <= 0.0) {
                                         stringResource(R.string.plan_price_free)
                                     } else if (billingCycle == "MONTHLY") {
-                                        stringResource(R.string.plan_price_monthly_fmt, price)
+                                        stringResource(R.string.plan_price_monthly_fmt, MoneyAndDateUtils.formatIndianNumber(price, false))
                                     } else {
-                                        stringResource(R.string.plan_price_yearly_fmt, price)
+                                        stringResource(R.string.plan_price_yearly_fmt, MoneyAndDateUtils.formatIndianNumber(price, false))
                                     },
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 15.sp,
@@ -349,7 +350,7 @@ fun UpgradePlanSheet(
                 // Payment Details (Admin UPI ID + QR + Amount + Optional UTR + Submit & Notify on WhatsApp)
                 if (selectedPlan != null && !selectedPlan.isDefaultFree) {
                     val effectivePayable = amountPaidInput.toDoubleOrNull()?.takeIf { it > 0.0 }
-                        ?: suggestedPrice.toDouble()
+                        ?: suggestedPrice
 
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -363,7 +364,7 @@ fun UpgradePlanSheet(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
-                                text = stringResource(R.string.upgrade_pay_header, selectedPlan.name, effectivePayable.toInt()),
+                                text = stringResource(R.string.upgrade_pay_header, selectedPlan.name, MoneyAndDateUtils.formatIndianNumber(effectivePayable, false)),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.ExtraBold
@@ -420,8 +421,9 @@ fun UpgradePlanSheet(
                                 Button(
                                     onClick = {
                                         val note = Uri.encode("ExpensePro ${selectedPlan.name} $billingCycle")
+                                        val upiAmt = String.format(Locale.US, "%.2f", effectivePayable)
                                         val upiUri = Uri.parse(
-                                            "upi://pay?pa=${Uri.encode(config.adminUpiId)}&pn=ExpensePro&am=${effectivePayable.toInt()}&cu=INR&tn=$note"
+                                            "upi://pay?pa=${Uri.encode(config.adminUpiId)}&pn=ExpensePro&am=$upiAmt&cu=INR&tn=$note"
                                         )
                                         try {
                                             context.startActivity(Intent(Intent.ACTION_VIEW, upiUri))
@@ -450,9 +452,14 @@ fun UpgradePlanSheet(
 
                             OutlinedTextField(
                                 value = amountPaidInput,
-                                onValueChange = { amountPaidInput = it.filter { ch -> ch.isDigit() || ch == '.' }.take(8) },
+                                onValueChange = { amountPaidInput = MoneyAndDateUtils.sanitizeDecimalInput(it).take(12) },
                                 label = { Text(stringResource(R.string.upgrade_amount_paid_label)) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                                ),
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -473,7 +480,7 @@ fun UpgradePlanSheet(
                             Button(
                                 onClick = {
                                     val finalAmt = amountPaidInput.toDoubleOrNull()?.takeIf { it > 0.0 }
-                                        ?: suggestedPrice.toDouble()
+                                        ?: suggestedPrice
                                     val validityDays = if (billingCycle == "MONTHLY") 30 else 365
                                     val cleanUtr = utrInput.trim()
 
@@ -504,7 +511,7 @@ fun UpgradePlanSheet(
                                         profile.uid,
                                         selectedPlan.name,
                                         cycleLabel,
-                                        finalAmt.toInt(),
+                                        MoneyAndDateUtils.formatIndianNumber(finalAmt, false),
                                         cleanUtr.ifBlank { "-" }
                                     )
                                     val digits = config.adminWhatsAppNumber.filter { it.isDigit() }

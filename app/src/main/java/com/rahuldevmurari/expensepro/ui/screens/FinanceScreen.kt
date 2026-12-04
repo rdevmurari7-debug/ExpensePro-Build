@@ -60,16 +60,18 @@ fun FinanceScreen(
         financeStartDate,
         financeEndDate
     ) {
-        transactions.filter { tx ->
-            matchesTransactionFilters(
-                tx = tx,
-                query = searchQuery,
-                typeFilter = txTypeFilter,
-                accountFilter = txAccountFilter,
-                startDate = financeStartDate,
-                endDate = financeEndDate
-            )
-        }
+        com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(
+            transactions.filter { tx ->
+                matchesTransactionFilters(
+                    tx = tx,
+                    query = searchQuery,
+                    typeFilter = txTypeFilter,
+                    accountFilter = txAccountFilter,
+                    startDate = financeStartDate,
+                    endDate = financeEndDate
+                )
+            }
+        )
     }
 
     LazyColumn(

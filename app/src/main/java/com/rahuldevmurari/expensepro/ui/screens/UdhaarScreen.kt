@@ -1020,17 +1020,27 @@ fun UdhaarScreen(viewModel: ExpenseViewModel) {
                     )
                     OutlinedTextField(
                         value = amountStr,
-                        onValueChange = { amountStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        onValueChange = { amountStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                         label = { Text("Amount (₹)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = phone,
-                        onValueChange = { phone = it },
+                        onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '+' || ch == '-' || ch == ' ' }.take(18) },
                         label = { Text("WhatsApp / Mobile Number (Optional)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Phone,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

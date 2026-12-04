@@ -268,9 +268,14 @@ fun ManageQuickTemplatesDialog(
                     )
                     OutlinedTextField(
                         value = amountStr,
-                        onValueChange = { amountStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        onValueChange = { amountStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                         label = { Text("₹ Amt") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                        ),
                         singleLine = true,
                         modifier = Modifier.weight(0.8f)
                     )
@@ -614,9 +619,14 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = amountStr,
-                            onValueChange = { amountStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            onValueChange = { amountStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                             label = { Text("Amount (₹)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1.2f)
                         )
@@ -624,7 +634,12 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
                             value = dayStr,
                             onValueChange = { dayStr = it.filter { ch -> ch.isDigit() }.take(2) },
                             label = { Text("Day (1-28)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Number,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(0.8f)
                         )
@@ -1144,17 +1159,27 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = prevOdoStr,
-                            onValueChange = { prevOdoStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            onValueChange = { prevOdoStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                             label = { Text("Previous Odo (km)", fontSize = 11.sp) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1f).testTag("fuel_prev_odo_input")
                         )
                         OutlinedTextField(
                             value = odoStr,
-                            onValueChange = { odoStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            onValueChange = { odoStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                             label = { Text("Current Odo (km)", fontSize = 11.sp) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1f).testTag("fuel_curr_odo_input")
                         )
@@ -1163,17 +1188,27 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = qtyStr,
-                            onValueChange = { qtyStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            onValueChange = { qtyStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                             label = { Text("Fuel Qty ($unit)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = amtStr,
-                            onValueChange = { amtStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            onValueChange = { amtStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                             label = { Text("Total ₹") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -1449,26 +1484,41 @@ fun NotificationSettingsScreen(viewModel: ExpenseViewModel) {
 
                     OutlinedTextField(
                         value = highExpInput,
-                        onValueChange = { highExpInput = it.filter { ch -> ch.isDigit() } },
+                        onValueChange = { highExpInput = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                         label = { Text("High Expense Alert Threshold (₹)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = lowCashInput,
-                            onValueChange = { lowCashInput = it.filter { ch -> ch.isDigit() } },
+                            onValueChange = { lowCashInput = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                             label = { Text("Low Cash (< ₹)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = lowBankInput,
-                            onValueChange = { lowBankInput = it.filter { ch -> ch.isDigit() } },
+                            onValueChange = { lowBankInput = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                             label = { Text("Low Bank (< ₹)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )

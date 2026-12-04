@@ -68,9 +68,11 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
     val isOwner = activeGroup != null && activeGroup?.ownerUid == currentUid
 
     val sharedTransactions = remember(transactions) {
-        transactions.filter {
-            it.scope.equals("family", ignoreCase = true) || it.scope.equals("shared", ignoreCase = true)
-        }
+        com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(
+            transactions.filter {
+                it.scope.equals("family", ignoreCase = true) || it.scope.equals("shared", ignoreCase = true)
+            }
+        )
     }
     val sharedIncome = remember(sharedTransactions) {
         sharedTransactions.filter { it.type == "Income" }.sumOf { it.amount }
@@ -813,9 +815,11 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
         }
 
         // Quick Share Recent Personal Transactions
-        val personalTxs = transactions.filter {
-            !it.scope.equals("family", ignoreCase = true) && !it.scope.equals("shared", ignoreCase = true)
-        }.take(6)
+        val personalTxs = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(
+            transactions.filter {
+                !it.scope.equals("family", ignoreCase = true) && !it.scope.equals("shared", ignoreCase = true)
+            }
+        ).take(6)
         if (personalTxs.isNotEmpty()) {
             item(key = "personal_share_title") {
                 Text(

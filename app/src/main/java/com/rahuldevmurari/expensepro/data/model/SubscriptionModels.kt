@@ -59,8 +59,8 @@ object FeatureKeys {
 
 data class PlanTierConfig(
     val name: String,
-    val monthlyPrice: Int,
-    val yearlyPrice: Int,
+    val monthlyPrice: Double,
+    val yearlyPrice: Double,
     val tagline: String
 )
 
@@ -71,8 +71,8 @@ data class CustomPlan(
     val planId: String,
     val name: String,
     val tagline: String = "",
-    val monthlyPrice: Int = 0,
-    val yearlyPrice: Int = 0,
+    val monthlyPrice: Double = 0.0,
+    val yearlyPrice: Double = 0.0,
     val maxAccounts: Int = -1, // -1 = Unlimited
     val isDefaultFree: Boolean = false,
     val isActive: Boolean = true,
@@ -86,20 +86,20 @@ data class AppSubscriptionConfig(
     val plans: List<CustomPlan> = defaultCustomPlans(),
     val free: PlanTierConfig = PlanTierConfig(
         name = "Free",
-        monthlyPrice = 0,
-        yearlyPrice = 0,
+        monthlyPrice = 0.0,
+        yearlyPrice = 0.0,
         tagline = "Essential daily expense & budget tracking"
     ),
     val silver: PlanTierConfig = PlanTierConfig(
         name = "Silver",
-        monthlyPrice = 49,
-        yearlyPrice = 499,
+        monthlyPrice = 49.0,
+        yearlyPrice = 499.0,
         tagline = "Family Sync, Udhaar, Gullak, Bill Split & Exports"
     ),
     val gold: PlanTierConfig = PlanTierConfig(
         name = "Gold",
-        monthlyPrice = 99,
-        yearlyPrice = 899,
+        monthlyPrice = 99.0,
+        yearlyPrice = 899.0,
         tagline = "Everything unlocked + Smart Folder & CA Tax Report"
     ),
     val freeMaxAccounts: Int = 2,
@@ -156,8 +156,8 @@ data class AppSubscriptionConfig(
                 planId = AdminConfig.PLAN_FREE,
                 name = "Free",
                 tagline = "Essential daily expense & budget tracking",
-                monthlyPrice = 0,
-                yearlyPrice = 0,
+                monthlyPrice = 0.0,
+                yearlyPrice = 0.0,
                 maxAccounts = 2,
                 isDefaultFree = true,
                 isActive = true,
@@ -181,8 +181,8 @@ data class AppSubscriptionConfig(
                 planId = AdminConfig.PLAN_SILVER,
                 name = "Silver",
                 tagline = "Family Sync, Udhaar, Gullak, Bill Split & Exports",
-                monthlyPrice = 49,
-                yearlyPrice = 499,
+                monthlyPrice = 49.0,
+                yearlyPrice = 499.0,
                 maxAccounts = -1,
                 isDefaultFree = false,
                 isActive = true,
@@ -206,8 +206,8 @@ data class AppSubscriptionConfig(
                 planId = AdminConfig.PLAN_GOLD,
                 name = "Gold",
                 tagline = "Everything unlocked + Smart Folder & CA Tax Report",
-                monthlyPrice = 99,
-                yearlyPrice = 899,
+                monthlyPrice = 99.0,
+                yearlyPrice = 899.0,
                 maxAccounts = -1,
                 isDefaultFree = false,
                 isActive = true,

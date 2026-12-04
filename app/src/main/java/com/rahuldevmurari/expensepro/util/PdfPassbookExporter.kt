@@ -14,21 +14,18 @@ import com.rahuldevmurari.expensepro.BuildConfig
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import java.io.File
 import java.io.FileOutputStream
-import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 object PdfPassbookExporter {
 
-    private fun formatCurrency(amount: Double): String {
-        val format = NumberFormat.getCurrencyInstance(Locale("en", "IN"))
-        format.maximumFractionDigits = 0
-        return format.format(amount)
-    }
+    private fun formatCurrency(amount: Double): String = MoneyAndDateUtils.formatInrSmart(amount)
 
     /**
      * Generates a clean, multi-page A4 Bank Passbook PDF statement.
+     * Transactions are strictly sorted in ascending date order (oldest -> newest) BEFORE
+     * calculating Running Balance and Closing Balance.
      */
     fun generatePassbookPdf(
         context: Context,
@@ -38,8 +35,12 @@ object PdfPassbookExporter {
         balanceBank: Double,
         balanceCash: Double,
         balanceCreditCard: Double,
-        totalNetWorth: Double
+        totalNetWorth: Double,
+        openingBalance: Double = 0.0
     ): File? {
+        // Strict ascending passbook order (date ASC, createdAt/timestamp ASC) before any balance math
+        val sortedTransactions = MoneyAndDateUtils.sortTransactionsAscending(transactions)
+
         val pdfDocument = PdfDocument()
         val pageWidth = 595
         val pageHeight = 842
@@ -61,37 +62,37 @@ object PdfPassbookExporter {
         }
         val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            textSize = 9.5f
+            textSize = 9f
             color = Color.parseColor("#64748B")
         }
         val valueBoldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = 12.5f
+            textSize = 10.5f
             color = Color.parseColor("#0F172A")
         }
         val greenValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = 12f
+            textSize = 10.5f
             color = Color.parseColor("#059669")
         }
         val redValuePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = 12f
+            textSize = 10.5f
             color = Color.parseColor("#DC2626")
         }
         val tableHeaderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = 9.5f
+            textSize = 8.5f
             color = Color.WHITE
         }
         val cellTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-            textSize = 9f
+            textSize = 8.5f
             color = Color.parseColor("#1E293B")
         }
         val cellBoldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            textSize = 9f
+            textSize = 8.5f
             color = Color.parseColor("#0F172A")
         }
         val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -101,12 +102,13 @@ object PdfPassbookExporter {
             color = Color.parseColor("#E2E8F0")
         }
 
-        val totalIncome = transactions.filter { it.type == "Income" }.sumOf { it.amount }
-        val totalExpense = transactions.filter { it.type == "Expense" }.sumOf { it.amount }
-        val netSavings = totalIncome - totalExpense
+        val totalIncome = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { it.type == "Income" }.sumOf { it.amount })
+        val totalExpense = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { it.type == "Expense" }.sumOf { it.amount })
+        val netSavings = MoneyAndDateUtils.roundTo2(totalIncome - totalExpense)
+        val closingBalance = MoneyAndDateUtils.roundTo2(openingBalance + netSavings)
 
         val categoryTotals = mutableMapOf<String, Double>()
-        transactions.filter { it.type == "Expense" }.forEach { tx ->
+        sortedTransactions.filter { it.type == "Expense" }.forEach { tx ->
             categoryTotals[tx.category] = (categoryTotals[tx.category] ?: 0.0) + tx.amount
         }
         val topCategories = categoryTotals.entries.sortedByDescending { it.value }.take(6)
@@ -140,20 +142,20 @@ object PdfPassbookExporter {
 
         val colW = (pageWidth - 64f) / 4f
         val balances = listOf(
-            "Total Net Worth" to formatCurrency(totalNetWorth),
-            "Bank Account" to formatCurrency(balanceBank),
-            "Cash in Hand" to formatCurrency(balanceCash),
+            "Total Net Worth" to MoneyAndDateUtils.formatInrBankCrDr(totalNetWorth),
+            "Bank Account" to MoneyAndDateUtils.formatInrBankCrDr(balanceBank),
+            "Cash in Hand" to MoneyAndDateUtils.formatInrBankCrDr(balanceCash),
             "Credit Card" to formatCurrency(balanceCreditCard)
         )
         balances.forEachIndexed { idx, (lbl, valStr) ->
-            val x = 44f + idx * colW
+            val x = 40f + idx * colW
             canvas.drawText(lbl, x, y + 22f, labelPaint)
             canvas.drawText(valStr, x, y + 42f, valueBoldPaint)
         }
 
         y += 76f
 
-        // 3. Monthly Income vs Expense Passbook Summary Box
+        // 3. Monthly Income vs Expense Passbook Summary Box (Opening / Credit / Debit / Closing)
         canvas.drawText("2. PASSBOOK CASHFLOW SUMMARY ($periodLabel)", 32f, y, sectionTitlePaint)
         y += 10f
 
@@ -162,17 +164,19 @@ object PdfPassbookExporter {
         canvas.drawRoundRect(flowRect, 8f, 8f, boxPaint)
         canvas.drawRoundRect(flowRect, 8f, 8f, strokePaint)
 
-        val flowColW = (pageWidth - 64f) / 3f
-        canvas.drawText("Total Credit (Money In)", 44f, y + 22f, labelPaint)
-        canvas.drawText("+ ${formatCurrency(totalIncome)}", 44f, y + 42f, greenValuePaint)
+        val flowColW = (pageWidth - 64f) / 4f
+        canvas.drawText("Opening Balance", 40f, y + 22f, labelPaint)
+        canvas.drawText(MoneyAndDateUtils.formatInrBankCrDr(openingBalance), 40f, y + 42f, valueBoldPaint)
 
-        canvas.drawText("Total Debit (Money Out)", 44f + flowColW, y + 22f, labelPaint)
-        canvas.drawText("- ${formatCurrency(totalExpense)}", 44f + flowColW, y + 42f, redValuePaint)
+        canvas.drawText("Total Credit (+)", 40f + flowColW, y + 22f, labelPaint)
+        canvas.drawText("+ ${formatCurrency(totalIncome)}", 40f + flowColW, y + 42f, greenValuePaint)
 
-        canvas.drawText("Net Period Balance", 44f + flowColW * 2, y + 22f, labelPaint)
-        val netPaint = if (netSavings >= 0) greenValuePaint else redValuePaint
-        val netPrefix = if (netSavings >= 0) "+ " else ""
-        canvas.drawText("$netPrefix${formatCurrency(netSavings)}", 44f + flowColW * 2, y + 42f, netPaint)
+        canvas.drawText("Total Debit (-)", 40f + flowColW * 2, y + 22f, labelPaint)
+        canvas.drawText("- ${formatCurrency(totalExpense)}", 40f + flowColW * 2, y + 42f, redValuePaint)
+
+        canvas.drawText("Closing Balance", 40f + flowColW * 3, y + 22f, labelPaint)
+        val closePaint = if (closingBalance >= 0.0) greenValuePaint else redValuePaint
+        canvas.drawText(MoneyAndDateUtils.formatInrBankCrDr(closingBalance), 40f + flowColW * 3, y + 42f, closePaint)
 
         y += 76f
 
@@ -204,7 +208,7 @@ object PdfPassbookExporter {
 
                 canvas.drawText(
                     "${formatCurrency(amt)} (${String.format(Locale.US, "%.1f", pct)}%)",
-                    415f,
+                    412f,
                     catY,
                     cellBoldPaint
                 )
@@ -213,19 +217,20 @@ object PdfPassbookExporter {
             y += catBoxHeight + 18f
         }
 
-        // 5. Detailed Transaction Passbook Table
-        canvas.drawText("4. ITEMIZED PASSBOOK LEDGER (${transactions.size} Entries)", 32f, y, sectionTitlePaint)
+        // 5. Detailed Transaction Passbook Table (Strict Date-Ascending Bank Passbook Order)
+        canvas.drawText("4. ITEMIZED PASSBOOK LEDGER (${sortedTransactions.size} Entries • Date Ascending)", 32f, y, sectionTitlePaint)
         y += 10f
 
         fun drawTableHeader(c: Canvas, topY: Float): Float {
             val headerRect = RectF(32f, topY, pageWidth - 32f, topY + 24f)
             boxPaint.color = Color.parseColor("#1E3A8A")
             c.drawRoundRect(headerRect, 4f, 4f, boxPaint)
-            c.drawText("DATE", 40f, topY + 15f, tableHeaderPaint)
-            c.drawText("CATEGORY & PARTICULARS", 110f, topY + 15f, tableHeaderPaint)
-            c.drawText("ACCOUNT", 340f, topY + 15f, tableHeaderPaint)
-            c.drawText("TYPE", 420f, topY + 15f, tableHeaderPaint)
-            c.drawText("AMOUNT (INR)", 475f, topY + 15f, tableHeaderPaint)
+            c.drawText("DATE", 38f, topY + 15f, tableHeaderPaint)
+            c.drawText("PARTICULARS", 98f, topY + 15f, tableHeaderPaint)
+            c.drawText("ACCOUNT", 268f, topY + 15f, tableHeaderPaint)
+            c.drawText("TYPE", 336f, topY + 15f, tableHeaderPaint)
+            c.drawText("AMOUNT", 380f, topY + 15f, tableHeaderPaint)
+            c.drawText("BALANCE", 468f, topY + 15f, tableHeaderPaint)
             return topY + 26f
         }
 
@@ -238,26 +243,54 @@ object PdfPassbookExporter {
             )
         }
 
+        fun ensureSpace(requiredHeight: Float) {
+            if (y + requiredHeight > pageHeight - 42f) {
+                drawFooter(canvas, pageNumber)
+                pdfDocument.finishPage(page)
+                pageNumber++
+                pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+                page = pdfDocument.startPage(pageInfo)
+                canvas = page.canvas
+
+                boxPaint.color = Color.parseColor("#0F172A")
+                canvas.drawRect(0f, 0f, pageWidth.toFloat(), 48f, boxPaint)
+                canvas.drawText("EXPENSE PRO PASSBOOK • $periodLabel (Continued)", 32f, 30f, titlePaint)
+                y = drawTableHeader(canvas, 64f)
+            }
+        }
+
+        if (y + 52f > pageHeight - 42f) {
+            drawFooter(canvas, pageNumber)
+            pdfDocument.finishPage(page)
+            pageNumber++
+            pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
+            page = pdfDocument.startPage(pageInfo)
+            canvas = page.canvas
+            boxPaint.color = Color.parseColor("#0F172A")
+            canvas.drawRect(0f, 0f, pageWidth.toFloat(), 48f, boxPaint)
+            canvas.drawText("EXPENSE PRO PASSBOOK • $periodLabel", 32f, 30f, titlePaint)
+            y = 64f
+        }
+
         y = drawTableHeader(canvas, y)
 
-        if (transactions.isEmpty()) {
-            canvas.drawText("No transactions recorded in this statement period.", 44f, y + 20f, labelPaint)
-        } else {
-            transactions.forEachIndexed { index, tx ->
-                if (y > pageHeight - 54f) {
-                    drawFooter(canvas, pageNumber)
-                    pdfDocument.finishPage(page)
-                    pageNumber++
-                    pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create()
-                    page = pdfDocument.startPage(pageInfo)
-                    canvas = page.canvas
+        // Opening Balance Brought Forward Row
+        boxPaint.color = Color.parseColor("#E0F2FE")
+        canvas.drawRect(32f, y, pageWidth - 32f, y + 20f, boxPaint)
+        canvas.drawText("Opening Balance (B/F)", 98f, y + 14f, cellBoldPaint)
+        canvas.drawText(MoneyAndDateUtils.formatInrBankCrDr(openingBalance), 468f, y + 14f, cellBoldPaint)
+        y += 20f
 
-                    // Continuation header
-                    boxPaint.color = Color.parseColor("#0F172A")
-                    canvas.drawRect(0f, 0f, pageWidth.toFloat(), 48f, boxPaint)
-                    canvas.drawText("EXPENSE PRO PASSBOOK • $periodLabel (Continued)", 32f, 30f, titlePaint)
-                    y = drawTableHeader(canvas, 64f)
-                }
+        var runningBalance = MoneyAndDateUtils.roundTo2(openingBalance)
+
+        if (sortedTransactions.isEmpty()) {
+            canvas.drawText("No transactions recorded in this statement period.", 44f, y + 18f, labelPaint)
+            y += 24f
+        } else {
+            sortedTransactions.forEachIndexed { index, tx ->
+                ensureSpace(22f)
+
+                runningBalance = MoneyAndDateUtils.roundTo2(runningBalance + MoneyAndDateUtils.signedImpact(tx))
 
                 if (index % 2 == 0) {
                     boxPaint.color = Color.parseColor("#F8FAFC")
@@ -265,24 +298,45 @@ object PdfPassbookExporter {
                 }
 
                 val rowTextY = y + 14f
-                canvas.drawText(tx.date, 40f, rowTextY, cellTextPaint)
+                canvas.drawText(tx.date.take(10), 38f, rowTextY, cellTextPaint)
 
                 val particulars = if (tx.note.isNotBlank()) "${tx.category} - ${tx.note}" else tx.category
-                canvas.drawText(particulars.take(36), 110f, rowTextY, cellBoldPaint)
-                canvas.drawText(tx.account.take(12), 340f, rowTextY, cellTextPaint)
+                canvas.drawText(particulars.take(28), 98f, rowTextY, cellBoldPaint)
+                canvas.drawText(tx.account.take(11), 268f, rowTextY, cellTextPaint)
 
                 val isIncome = tx.type == "Income"
-                val typeLabel = if (isIncome) "CR (+)" else "DR (-)"
-                val amtPaint = Paint(cellBoldPaint).apply {
-                    color = if (isIncome) Color.parseColor("#059669") else Color.parseColor("#DC2626")
+                val isTransfer = tx.type == "Transfer"
+                val typeLabel = when {
+                    isIncome -> "CR (+)"
+                    isTransfer -> "TRF"
+                    else -> "DR (-)"
                 }
-                canvas.drawText(typeLabel, 420f, rowTextY, amtPaint)
-                val sign = if (isIncome) "+" else "-"
-                canvas.drawText("$sign${formatCurrency(tx.amount)}", 475f, rowTextY, amtPaint)
+                val amtPaint = Paint(cellBoldPaint).apply {
+                    color = when {
+                        isIncome -> Color.parseColor("#059669")
+                        isTransfer -> Color.parseColor("#2563EB")
+                        else -> Color.parseColor("#DC2626")
+                    }
+                }
+                canvas.drawText(typeLabel, 336f, rowTextY, amtPaint)
+                val sign = when {
+                    isIncome -> "+"
+                    isTransfer -> ""
+                    else -> "-"
+                }
+                canvas.drawText("$sign${formatCurrency(tx.amount)}", 380f, rowTextY, amtPaint)
+                canvas.drawText(MoneyAndDateUtils.formatInrBankCrDr(runningBalance), 468f, rowTextY, cellBoldPaint)
 
                 y += 20f
             }
         }
+
+        // Closing Balance Carried Forward Row
+        ensureSpace(24f)
+        boxPaint.color = Color.parseColor("#DCFCE7")
+        canvas.drawRect(32f, y, pageWidth - 32f, y + 22f, boxPaint)
+        canvas.drawText("Closing Balance (C/F)", 98f, y + 15f, cellBoldPaint)
+        canvas.drawText(MoneyAndDateUtils.formatInrBankCrDr(closingBalance), 468f, y + 15f, cellBoldPaint)
 
         drawFooter(canvas, pageNumber)
         pdfDocument.finishPage(page)
@@ -316,7 +370,8 @@ object PdfPassbookExporter {
         balanceBank: Double,
         balanceCash: Double,
         balanceCreditCard: Double,
-        totalNetWorth: Double
+        totalNetWorth: Double,
+        openingBalance: Double = 0.0
     ): SavedExportResult? {
         val cacheFile = generatePassbookPdf(
             context = context,
@@ -326,7 +381,8 @@ object PdfPassbookExporter {
             balanceBank = balanceBank,
             balanceCash = balanceCash,
             balanceCreditCard = balanceCreditCard,
-            totalNetWorth = totalNetWorth
+            totalNetWorth = totalNetWorth,
+            openingBalance = openingBalance
         ) ?: return null
 
         return ExportStorageHelper.saveToDedicatedFolder(

@@ -657,7 +657,7 @@
     <string name="upgrade_feature_locked_banner">%1$s અનલોક કરવા માટે Silver અથવા Gold પ્લાન લો.</string>
     <string name="upgrade_cycle_monthly">માસિક</string>
     <string name="upgrade_cycle_yearly">વાર્ષિક (બેસ્ટ વેલ્યુ)</string>
-    <string name="upgrade_pay_header">%1$s પ્લાન માટે ₹%2$d ચૂકવો</string>
+    <string name="upgrade_pay_header">%1$s પ્લાન માટે ₹%2$s ચૂકવો</string>
     <string name="upgrade_admin_qr_desc">એડમિન UPI પેમેન્ટ QR કોડ</string>
     <string name="upgrade_pay_via_upi">UPI દ્વારા ચૂકવો</string>
     <string name="upgrade_utr_label">UPI UTR / ટ્રાન્ઝેક્શન રેફરન્સ *</string>
@@ -778,8 +778,8 @@
     <string name="plan_status_valid_till">%1$s સુધી માન્ય</string>
     <string name="plan_badge_active">સક્રિય</string>
     <string name="plan_price_free">₹0</string>
-    <string name="plan_price_monthly_fmt">₹%1$d/માસ</string>
-    <string name="plan_price_yearly_fmt">₹%1$d/વર્ષ</string>
+    <string name="plan_price_monthly_fmt">₹%1$s/માસ</string>
+    <string name="plan_price_yearly_fmt">₹%1$s/વર્ષ</string>
     <string name="plan_accounts_unlimited">અનલિમિટેડ એકાઉન્ટ</string>
     <string name="plan_accounts_limited">મહત્તમ %1$d એકાઉન્ટ</string>
     <string name="upgrade_current_plan_summary">હાલનો પ્લાન: %1$s • %2$s</string>
@@ -790,7 +790,7 @@
     <string name="upgrade_utr_optional_label">UTR / ટ્રાન્ઝેક્શન રેફરન્સ (વૈકલ્પિક)</string>
     <string name="upgrade_utr_placeholder">12-અંકનો UPI UTR અથવા પેમેન્ટ રેફરન્સ</string>
     <string name="upgrade_submit_and_whatsapp_btn">પેમેન્ટ સબમિટ કરો અને WhatsApp પર જાણ કરો</string>
-    <string name="upgrade_whatsapp_payment_msg">નમસ્તે એડમિન, મેં ExpensePro અપગ્રેડ માટે ચૂકવણી કરી દીધી છે!\n\nનામ: %1$s\nઈમેલ: %2$s\nUID: %3$s\nપ્લાન: %4$s (%5$s)\nચૂકવેલી રકમ: ₹%6$d\nUTR / રેફરન્સ: %7$s\n\nકૃપા કરીને ચકાસીને મારો પ્લાન સક્રિય કરો.</string>
+    <string name="upgrade_whatsapp_payment_msg">નમસ્તે એડમિન, મેં ExpensePro અપગ્રેડ માટે ચૂકવણી કરી દીધી છે!\n\nનામ: %1$s\nઈમેલ: %2$s\nUID: %3$s\nપ્લાન: %4$s (%5$s)\nચૂકવેલી રકમ: ₹%6$s\nUTR / રેફરન્સ: %7$s\n\nકૃપા કરીને ચકાસીને મારો પ્લાન સક્રિય કરો.</string>
     <string name="payment_status_pending">બાકી</string>
     <string name="payment_status_verified">ચકાસાયેલ</string>
     <string name="payment_status_rejected">નકારાયેલ</string>

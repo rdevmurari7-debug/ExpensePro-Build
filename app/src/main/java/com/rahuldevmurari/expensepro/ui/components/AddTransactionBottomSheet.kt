@@ -38,6 +38,7 @@ import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import com.rahuldevmurari.expensepro.util.DeviceHelpers
 import com.rahuldevmurari.expensepro.util.LocationDetectResult
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -112,9 +113,7 @@ fun AddTransactionBottomSheet(
     var amountText by remember(editingTx, prefilledAmount) {
         mutableStateOf(
             (editingTx?.amount ?: prefilledAmount)?.let {
-                if (it > 0) {
-                    if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()
-                } else ""
+                if (it > 0.0) MoneyAndDateUtils.formatEditableDecimal(it) else ""
             } ?: ""
         )
     }
@@ -296,8 +295,15 @@ fun AddTransactionBottomSheet(
                     )
                     TextField(
                         value = amountText,
-                        onValueChange = { amountText = it.filter { char -> char.isDigit() || char == '.' } },
+                        onValueChange = { amountText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
                         placeholder = { Text("0.00", color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), fontSize = 24.sp, fontWeight = FontWeight.Bold) },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
+                        singleLine = true,
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
                             unfocusedContainerColor = Color.Transparent,
@@ -469,10 +475,15 @@ fun AddTransactionBottomSheet(
                         ) {
                             OutlinedTextField(
                                 value = fuelOdoText,
-                                onValueChange = { fuelOdoText = it.filter { c -> c.isDigit() || c == '.' } },
+                                onValueChange = { fuelOdoText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
                                 label = { Text("Odometer (km)", fontSize = 11.sp) },
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                                ),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .weight(1f)
@@ -480,10 +491,15 @@ fun AddTransactionBottomSheet(
                             )
                             OutlinedTextField(
                                 value = fuelQtyText,
-                                onValueChange = { fuelQtyText = it.filter { c -> c.isDigit() || c == '.' } },
+                                onValueChange = { fuelQtyText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
                                 label = { Text("Fuel ($fuelUnit)", fontSize = 11.sp) },
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                                ),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .weight(1f)

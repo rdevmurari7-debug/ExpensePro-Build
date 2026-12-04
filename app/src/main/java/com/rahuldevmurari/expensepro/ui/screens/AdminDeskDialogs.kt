@@ -35,6 +35,7 @@ import com.rahuldevmurari.expensepro.data.model.CustomPlan
 import com.rahuldevmurari.expensepro.data.model.FeatureKeys
 import com.rahuldevmurari.expensepro.data.model.PaymentRecord
 import com.rahuldevmurari.expensepro.data.model.UserSubscriptionProfile
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -243,7 +244,12 @@ internal fun AdminManageUserDialog(
                         value = customDaysInput,
                         onValueChange = { customDaysInput = it.filter { ch -> ch.isDigit() }.take(4) },
                         label = { Text(stringResource(R.string.admin_custom_days_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Number,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                        ),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -356,8 +362,8 @@ internal fun AdminPaymentEditorDialog(
 
     var amountInput by remember {
         mutableStateOf(
-            existingRecord?.amount?.toInt()?.toString()
-                ?: selectedPlan?.yearlyPrice?.takeIf { it > 0 }?.toString()
+            existingRecord?.amount?.let { MoneyAndDateUtils.formatEditableDecimal(it) }
+                ?: selectedPlan?.yearlyPrice?.takeIf { it > 0.0 }?.let { MoneyAndDateUtils.formatEditableDecimal(it) }
                 ?: ""
         )
     }
@@ -478,8 +484,8 @@ internal fun AdminPaymentEditorDialog(
                             selected = selectedPlanId.equals(p.planId, ignoreCase = true),
                             onClick = {
                                 selectedPlanId = p.planId
-                                if (existingRecord == null && p.yearlyPrice > 0) {
-                                    amountInput = p.yearlyPrice.toString()
+                                if (existingRecord == null && p.yearlyPrice > 0.0) {
+                                    amountInput = MoneyAndDateUtils.formatEditableDecimal(p.yearlyPrice)
                                 }
                             },
                             label = { Text(p.name, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
@@ -491,9 +497,14 @@ internal fun AdminPaymentEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = amountInput,
-                        onValueChange = { amountInput = it.filter { ch -> ch.isDigit() || ch == '.' }.take(8) },
+                        onValueChange = { amountInput = MoneyAndDateUtils.sanitizeDecimalInput(it).take(12) },
                         label = { Text(stringResource(R.string.admin_payment_amount_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -658,8 +669,8 @@ internal fun AdminPlanEditorDialog(
     val context = LocalContext.current
     var name by remember { mutableStateOf(existingPlan?.name.orEmpty()) }
     var tagline by remember { mutableStateOf(existingPlan?.tagline.orEmpty()) }
-    var monthlyPrice by remember { mutableStateOf((existingPlan?.monthlyPrice ?: 0).toString()) }
-    var yearlyPrice by remember { mutableStateOf((existingPlan?.yearlyPrice ?: 0).toString()) }
+    var monthlyPrice by remember { mutableStateOf(MoneyAndDateUtils.formatEditableDecimal(existingPlan?.monthlyPrice ?: 0.0)) }
+    var yearlyPrice by remember { mutableStateOf(MoneyAndDateUtils.formatEditableDecimal(existingPlan?.yearlyPrice ?: 0.0)) }
     var unlimitedAccounts by remember { mutableStateOf((existingPlan?.maxAccounts ?: -1) < 0) }
     var maxAccountsInput by remember { mutableStateOf(if ((existingPlan?.maxAccounts ?: -1) > 0) existingPlan!!.maxAccounts.toString() else "2") }
     var isActive by remember { mutableStateOf(existingPlan?.isActive ?: true) }
@@ -727,17 +738,27 @@ internal fun AdminPlanEditorDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = monthlyPrice,
-                            onValueChange = { monthlyPrice = it.filter { ch -> ch.isDigit() }.take(6) },
+                            onValueChange = { monthlyPrice = MoneyAndDateUtils.sanitizeDecimalInput(it).take(10) },
                             label = { Text(stringResource(R.string.admin_plan_monthly_price_label)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = yearlyPrice,
-                            onValueChange = { yearlyPrice = it.filter { ch -> ch.isDigit() }.take(6) },
+                            onValueChange = { yearlyPrice = MoneyAndDateUtils.sanitizeDecimalInput(it).take(10) },
                             label = { Text(stringResource(R.string.admin_plan_yearly_price_label)) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                            ),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -758,7 +779,12 @@ internal fun AdminPlanEditorDialog(
                         value = maxAccountsInput,
                         onValueChange = { maxAccountsInput = it.filter { ch -> ch.isDigit() }.take(2) },
                         label = { Text(stringResource(R.string.admin_plan_max_accounts_label)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Number,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                        ),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -821,8 +847,8 @@ internal fun AdminPlanEditorDialog(
                             planId = generatedId,
                             name = cleanName,
                             tagline = tagline.trim(),
-                            monthlyPrice = if (isDefFree) 0 else (monthlyPrice.toIntOrNull() ?: 0),
-                            yearlyPrice = if (isDefFree) 0 else (yearlyPrice.toIntOrNull() ?: 0),
+                            monthlyPrice = if (isDefFree) 0.0 else MoneyAndDateUtils.roundTo2((monthlyPrice.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)),
+                            yearlyPrice = if (isDefFree) 0.0 else MoneyAndDateUtils.roundTo2((yearlyPrice.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0)),
                             maxAccounts = if (unlimitedAccounts) -1 else (maxAccountsInput.toIntOrNull() ?: 2).coerceIn(1, 50),
                             isDefaultFree = isDefFree,
                             isActive = if (isDefFree) true else isActive,

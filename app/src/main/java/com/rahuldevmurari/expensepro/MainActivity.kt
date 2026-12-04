@@ -610,10 +610,11 @@ fun ExpenseProMainApp(
                 val targetYear = filterCalendar.get(java.util.Calendar.YEAR)
                 val formattedDateStr = String.format(Locale.US, "%04d-%02d-%02d", targetYear, targetMonth, dayNum)
 
-                val dayTxs = metrics.monthTransactions.filter { tx ->
-                    val parts = tx.date.split("-")
-                    parts.size == 3 && parts[2].toIntOrNull() == dayNum
-                }
+                val dayTxs = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(
+                    metrics.monthTransactions.filter { tx ->
+                        com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.extractDayOfMonth(tx.date, tx.timestamp) == dayNum
+                    }
+                )
                 DayTransactionsDialog(
                     dayNumber = dayNum,
                     monthYearLabel = monthYearLabel,
@@ -634,7 +635,11 @@ fun ExpenseProMainApp(
             }
             val customRangeTransactions = remember(allTransactions, financeStartDate, financeEndDate) {
                 if (!financeStartDate.isNullOrBlank() && !financeEndDate.isNullOrBlank()) {
-                    allTransactions.filter { it.date >= financeStartDate!! && it.date <= financeEndDate!! }
+                    allTransactions.filter {
+                        com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.isDateInRange(
+                            it.date, financeStartDate, financeEndDate, it.timestamp
+                        )
+                    }
                 } else null
             }
 
@@ -645,6 +650,7 @@ fun ExpenseProMainApp(
                     currentMonthCalendar = filterCalendar,
                     customDateRangeLabel = customRangeLabel,
                     customRangeTransactions = customRangeTransactions,
+                    customRangeStartDate = financeStartDate,
                     onDismiss = { viewModel.closeExportDialog() }
                 )
             }
@@ -658,6 +664,7 @@ fun ExpenseProMainApp(
                     metrics = metrics,
                     customDateRangeLabel = customRangeLabel,
                     customRangeTransactions = customRangeTransactions,
+                    customRangeStartDate = financeStartDate,
                     onDismiss = { viewModel.closePdfDialog() }
                 )
             }

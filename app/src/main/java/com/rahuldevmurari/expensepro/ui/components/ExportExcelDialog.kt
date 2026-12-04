@@ -38,6 +38,7 @@ fun ExportExcelDialog(
     currentMonthCalendar: Calendar,
     customDateRangeLabel: String? = null,
     customRangeTransactions: List<TransactionEntity>? = null,
+    customRangeStartDate: String? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -54,12 +55,9 @@ fun ExportExcelDialog(
 
     val currentMonthTxs = remember(allTransactions, currentMonthCalendar) {
         allTransactions.filter { tx ->
-            val parts = tx.date.split("-")
-            if (parts.size >= 2) {
-                val y = parts[0].toIntOrNull()
-                val m = parts[1].toIntOrNull()?.minus(1)
-                y == targetYear && m == targetMonth
-            } else false
+            com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.matchesYearMonth(
+                tx.date, targetYear, targetMonth + 1, tx.timestamp
+            )
         }
     }
 
@@ -68,6 +66,16 @@ fun ExportExcelDialog(
         "current" -> currentMonthTxs
         else -> allTransactions
     }
+
+    val openingBalance = remember(allTransactions, exportScope, currentMonthCalendar, customRangeStartDate) {
+        val periodStartEpochDay = when (exportScope) {
+            "custom" -> com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.parseDateParts(customRangeStartDate)?.epochDay
+            "current" -> com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.toEpochDay(targetYear, targetMonth + 1, 1)
+            else -> null
+        }
+        com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.computeOpeningBalance(allTransactions, periodStartEpochDay)
+    }
+
     var savedExcelResult by remember(exportScope) { mutableStateOf<com.rahuldevmurari.expensepro.util.SavedExportResult?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -368,7 +376,7 @@ fun ExportExcelDialog(
                             "current" -> monthLabel
                             else -> "All Time"
                         }
-                        val saved = ExcelExporter.exportAndSaveToDedicatedFolder(context, selectedTransactions, prefix, rangeHeader)
+                        val saved = ExcelExporter.exportAndSaveToDedicatedFolder(context, selectedTransactions, prefix, rangeHeader, openingBalance)
                         if (saved != null) {
                             savedExcelResult = saved
                             Toast.makeText(
@@ -423,7 +431,7 @@ fun ExportExcelDialog(
                             else -> "All Time"
                         }
                         val saved = savedExcelResult
-                            ?: ExcelExporter.exportAndSaveToDedicatedFolder(context, selectedTransactions, prefix, rangeHeader)
+                            ?: ExcelExporter.exportAndSaveToDedicatedFolder(context, selectedTransactions, prefix, rangeHeader, openingBalance)
                         if (saved != null) {
                             savedExcelResult = saved
                             Toast.makeText(

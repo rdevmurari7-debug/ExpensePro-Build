@@ -671,7 +671,11 @@ fun AdminDeskScreen(viewModel: ExpenseViewModel) {
                                     }
                                 }
                                 Text(
-                                    text = if (plan.isDefaultFree) stringResource(R.string.plan_price_free) else "₹${plan.monthlyPrice}/m • ₹${plan.yearlyPrice}/y",
+                                    text = if (plan.isDefaultFree) {
+                                        stringResource(R.string.plan_price_free)
+                                    } else {
+                                        "${com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.formatInrSmart(plan.monthlyPrice)}/m • ${com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.formatInrSmart(plan.yearlyPrice)}/y"
+                                    },
                                     color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
@@ -771,7 +775,12 @@ fun AdminDeskScreen(viewModel: ExpenseViewModel) {
                                 value = adminWhatsApp,
                                 onValueChange = { adminWhatsApp = it.filter { ch -> ch.isDigit() || ch == '+' }.take(15) },
                                 label = { Text(stringResource(R.string.admin_whatsapp_label)) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Phone,
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                                ),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )

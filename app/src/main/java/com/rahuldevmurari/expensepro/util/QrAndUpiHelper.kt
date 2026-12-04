@@ -20,11 +20,7 @@ import java.util.Locale
 
 object QrAndUpiHelper {
 
-    fun formatInr(amount: Double): String {
-        val formatter = NumberFormat.getNumberInstance(Locale("en", "IN"))
-        formatter.maximumFractionDigits = if (amount % 1.0 == 0.0) 0 else 2
-        return "₹${formatter.format(amount)}"
-    }
+    fun formatInr(amount: Double): String = MoneyAndDateUtils.formatInrSmart(amount)
 
     fun buildUpiUri(
         pa: String,

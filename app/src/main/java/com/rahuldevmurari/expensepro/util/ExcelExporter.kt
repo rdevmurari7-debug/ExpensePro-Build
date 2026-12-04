@@ -17,15 +17,19 @@ object ExcelExporter {
 
     /**
      * Exports transactions list to an Excel-compatible CSV file with UTF-8 BOM.
-     * Microsoft Excel, Google Sheets, and LibreOffice will open this cleanly.
+     * Transactions are strictly sorted in ascending date order (oldest -> newest) BEFORE
+     * computing Running Balance and Closing Balance.
      */
     fun exportToCsv(
         context: Context,
         transactions: List<TransactionEntity>,
         filePrefix: String = "ExpensePro_Transactions",
-        dateRangeHeader: String? = null
+        dateRangeHeader: String? = null,
+        openingBalance: Double = 0.0
     ): File? {
         return try {
+            val sortedTransactions = MoneyAndDateUtils.sortTransactionsAscending(transactions)
+
             val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
             val fileName = "${filePrefix}_$timestamp.csv"
             val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
@@ -47,6 +51,7 @@ object ExcelExporter {
                         "Type",
                         "Category",
                         "Amount (₹)",
+                        "Running Balance (₹)",
                         "Merchant / Note",
                         "Account",
                         "Visibility",
@@ -56,14 +61,34 @@ object ExcelExporter {
                     )
                     writer.write(headers.joinToString(separator = ",", postfix = "\r\n") { escapeCsv(it) })
 
-                    // Data rows
-                    transactions.forEach { tx ->
+                    // Opening Balance B/F row
+                    var runningBalance = MoneyAndDateUtils.roundTo2(openingBalance)
+                    val openingRow = listOf(
+                        "",
+                        "",
+                        "Opening",
+                        "Opening Balance (B/F)",
+                        "",
+                        MoneyAndDateUtils.formatPlainSmart(runningBalance),
+                        "",
+                        "",
+                        "",
+                        "",
+                        "",
+                        ""
+                    )
+                    writer.write(openingRow.joinToString(separator = ",", postfix = "\r\n") { escapeCsv(it) })
+
+                    // Data rows (strictly date ascending)
+                    sortedTransactions.forEach { tx ->
+                        runningBalance = MoneyAndDateUtils.roundTo2(runningBalance + MoneyAndDateUtils.signedImpact(tx))
                         val row = listOf(
                             tx.id,
                             tx.date,
                             tx.type,
                             tx.category,
-                            String.format(Locale.US, "%.2f", tx.amount),
+                            MoneyAndDateUtils.formatPlainSmart(tx.amount),
+                            MoneyAndDateUtils.formatPlainSmart(runningBalance),
                             tx.note,
                             tx.account,
                             tx.scope,
@@ -75,16 +100,19 @@ object ExcelExporter {
                     }
 
                     // Summary statistics at bottom
-                    val totalIncome = transactions.filter { it.type == "Income" }.sumOf { it.amount }
-                    val totalExpense = transactions.filter { it.type == "Expense" }.sumOf { it.amount }
-                    val netBalance = totalIncome - totalExpense
+                    val totalIncome = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { it.type == "Income" }.sumOf { it.amount })
+                    val totalExpense = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { it.type == "Expense" }.sumOf { it.amount })
+                    val netBalance = MoneyAndDateUtils.roundTo2(totalIncome - totalExpense)
+                    val closingBalance = MoneyAndDateUtils.roundTo2(openingBalance + netBalance)
 
                     writer.write("\r\n")
                     writer.write("--- SUMMARY ---\r\n")
-                    writer.write("Total Transactions,${transactions.size}\r\n")
-                    writer.write("Total Credit (Income),${String.format(Locale.US, "%.2f", totalIncome)}\r\n")
-                    writer.write("Total Debit (Expense),${String.format(Locale.US, "%.2f", totalExpense)}\r\n")
-                    writer.write("Net Savings,${String.format(Locale.US, "%.2f", netBalance)}\r\n")
+                    writer.write("Opening Balance,${MoneyAndDateUtils.formatPlainSmart(openingBalance)}\r\n")
+                    writer.write("Total Transactions,${sortedTransactions.size}\r\n")
+                    writer.write("Total Credit (Income),${MoneyAndDateUtils.formatPlainSmart(totalIncome)}\r\n")
+                    writer.write("Total Debit (Expense),${MoneyAndDateUtils.formatPlainSmart(totalExpense)}\r\n")
+                    writer.write("Net Savings,${MoneyAndDateUtils.formatPlainSmart(netBalance)}\r\n")
+                    writer.write("Closing Balance,${MoneyAndDateUtils.formatPlainSmart(closingBalance)}\r\n")
                 }
             }
             file
@@ -101,9 +129,10 @@ object ExcelExporter {
         context: Context,
         transactions: List<TransactionEntity>,
         filePrefix: String = "ExpensePro_Transactions",
-        dateRangeHeader: String? = null
+        dateRangeHeader: String? = null,
+        openingBalance: Double = 0.0
     ): SavedExportResult? {
-        val cacheFile = exportToCsv(context, transactions, filePrefix, dateRangeHeader) ?: return null
+        val cacheFile = exportToCsv(context, transactions, filePrefix, dateRangeHeader, openingBalance) ?: return null
         return ExportStorageHelper.saveToDedicatedFolder(
             context = context,
             sourceFile = cacheFile,

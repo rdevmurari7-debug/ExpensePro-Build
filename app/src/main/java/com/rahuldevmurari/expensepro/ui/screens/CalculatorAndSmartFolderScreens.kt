@@ -167,9 +167,14 @@ fun CalculatorScreen(viewModel: ExpenseViewModel) {
 
                         OutlinedTextField(
                             value = loanAmountStr,
-                            onValueChange = { loanAmountStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            onValueChange = { loanAmountStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                             label = { Text("Loan Principal Amount (₹)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                            ),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -177,9 +182,14 @@ fun CalculatorScreen(viewModel: ExpenseViewModel) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = emiRateStr,
-                                onValueChange = { emiRateStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                onValueChange = { emiRateStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                                 label = { Text("Interest Rate (% p.a.)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                                ),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -187,7 +197,12 @@ fun CalculatorScreen(viewModel: ExpenseViewModel) {
                                 value = emiTenureMonthsStr,
                                 onValueChange = { emiTenureMonthsStr = it.filter { ch -> ch.isDigit() } },
                                 label = { Text("Tenure (Months)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Number,
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                                ),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -301,9 +316,14 @@ fun CalculatorScreen(viewModel: ExpenseViewModel) {
 
                         OutlinedTextField(
                             value = sipMonthlyStr,
-                            onValueChange = { sipMonthlyStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            onValueChange = { sipMonthlyStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                             label = { Text("Monthly SIP Investment (₹)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                            ),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -311,9 +331,14 @@ fun CalculatorScreen(viewModel: ExpenseViewModel) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedTextField(
                                 value = sipReturnRateStr,
-                                onValueChange = { sipReturnRateStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                onValueChange = { sipReturnRateStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                                 label = { Text("Expected Return (% p.a.)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                                ),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -321,7 +346,12 @@ fun CalculatorScreen(viewModel: ExpenseViewModel) {
                                 value = sipYearsStr,
                                 onValueChange = { sipYearsStr = it.filter { ch -> ch.isDigit() } },
                                 label = { Text("Time Period (Years)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = KeyboardType.Number,
+                                    imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                                ),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
@@ -423,9 +453,14 @@ fun CalculatorScreen(viewModel: ExpenseViewModel) {
 
                         OutlinedTextField(
                             value = gstAmountStr,
-                            onValueChange = { gstAmountStr = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            onValueChange = { gstAmountStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
                             label = { Text("Amount (₹)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Decimal,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                            ),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )

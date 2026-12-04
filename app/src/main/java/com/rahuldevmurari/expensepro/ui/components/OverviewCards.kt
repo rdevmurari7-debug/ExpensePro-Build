@@ -37,23 +37,12 @@ import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.BuildConfig
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.ui.theme.AppColors
-import java.text.NumberFormat
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-private val inrFormatterCache = object : ThreadLocal<NumberFormat>() {
-    override fun initialValue(): NumberFormat {
-        return NumberFormat.getCurrencyInstance(Locale("en", "IN")).apply {
-            maximumFractionDigits = 0
-        }
-    }
-}
-
-fun formatInr(amount: Double): String {
-    val formatter = inrFormatterCache.get() ?: NumberFormat.getCurrencyInstance(Locale("en", "IN"))
-    return formatter.format(amount).replace("INR", "₹").replace(".00", "")
-}
+fun formatInr(amount: Double): String = MoneyAndDateUtils.formatInrSmart(amount)
 
 @Composable
 fun getDynamicGreeting(): String {
@@ -443,9 +432,9 @@ fun NetWorthCard(
         }
 
         Text(
-            text = if (isBalanceHidden) "••••••••" else formatInr(netWorth),
+            text = if (isBalanceHidden) "••••••••" else MoneyAndDateUtils.formatInrBankCrDr(netWorth),
             color = MaterialTheme.colorScheme.onBackground,
-            fontSize = 36.sp,
+            fontSize = 32.sp,
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier.padding(vertical = 4.dp)
         )
@@ -467,9 +456,9 @@ fun NetWorthCard(
                     letterSpacing = 0.5.sp
                 )
                 Text(
-                    text = if (isBalanceHidden) "••••••" else formatInr(balanceAccount),
+                    text = if (isBalanceHidden) "••••••" else MoneyAndDateUtils.formatInrBankCrDr(balanceAccount),
                     color = Color(0xFF2563EB),
-                    fontSize = 17.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -482,9 +471,9 @@ fun NetWorthCard(
                     letterSpacing = 0.5.sp
                 )
                 Text(
-                    text = if (isBalanceHidden) "••••••" else formatInr(balanceCash),
+                    text = if (isBalanceHidden) "••••••" else MoneyAndDateUtils.formatInrBankCrDr(balanceCash),
                     color = Color(0xFF10B981),
-                    fontSize = 17.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold
                 )
             }

@@ -322,7 +322,7 @@ class FirestoreSyncManager(
             if (activeFamilyListenerCode.isNotBlank()) {
                 familyTransactionsCache.forEach { merged[it.id] = it }
             }
-            sorted = merged.values.sortedByDescending { it.timestamp }
+            sorted = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(merged.values.toList())
             _transactions.value = sorted
         }
         updateHomeWidgetFromTransactions(sorted)

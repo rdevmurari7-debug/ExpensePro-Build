@@ -657,7 +657,7 @@
     <string name="upgrade_feature_locked_banner">Unlock %1$s by upgrading to Silver or Gold.</string>
     <string name="upgrade_cycle_monthly">Monthly</string>
     <string name="upgrade_cycle_yearly">Yearly (Best Value)</string>
-    <string name="upgrade_pay_header">Pay ₹%2$d for %1$s Plan</string>
+    <string name="upgrade_pay_header">Pay ₹%2$s for %1$s Plan</string>
     <string name="upgrade_admin_qr_desc">Admin UPI Payment QR Code</string>
     <string name="upgrade_pay_via_upi">Pay via UPI</string>
     <string name="upgrade_utr_label">UPI UTR / Transaction Ref *</string>
@@ -778,8 +778,8 @@
     <string name="plan_status_valid_till">Valid till %1$s</string>
     <string name="plan_badge_active">ACTIVE</string>
     <string name="plan_price_free">₹0</string>
-    <string name="plan_price_monthly_fmt">₹%1$d/mo</string>
-    <string name="plan_price_yearly_fmt">₹%1$d/yr</string>
+    <string name="plan_price_monthly_fmt">₹%1$s/mo</string>
+    <string name="plan_price_yearly_fmt">₹%1$s/yr</string>
     <string name="plan_accounts_unlimited">Unlimited Accounts</string>
     <string name="plan_accounts_limited">Up to %1$d Accounts</string>
     <string name="upgrade_current_plan_summary">Current Plan: %1$s • %2$s</string>
@@ -790,7 +790,7 @@
     <string name="upgrade_utr_optional_label">UTR / Transaction Ref (Optional)</string>
     <string name="upgrade_utr_placeholder">12-digit UPI UTR or payment reference</string>
     <string name="upgrade_submit_and_whatsapp_btn">Submit Payment &amp; Notify on WhatsApp</string>
-    <string name="upgrade_whatsapp_payment_msg">Hi Admin, I have paid for ExpensePro upgrade!\n\nName: %1$s\nEmail: %2$s\nUID: %3$s\nPlan: %4$s (%5$s)\nAmount Paid: ₹%6$d\nUTR / Ref: %7$s\n\nPlease verify and activate my plan.</string>
+    <string name="upgrade_whatsapp_payment_msg">Hi Admin, I have paid for ExpensePro upgrade!\n\nName: %1$s\nEmail: %2$s\nUID: %3$s\nPlan: %4$s (%5$s)\nAmount Paid: ₹%6$s\nUTR / Ref: %7$s\n\nPlease verify and activate my plan.</string>
     <string name="payment_status_pending">PENDING</string>
     <string name="payment_status_verified">VERIFIED</string>
     <string name="payment_status_rejected">REJECTED</string>
