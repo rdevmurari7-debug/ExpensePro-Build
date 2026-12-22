@@ -1,8 +1,13 @@
 package com.rahuldevmurari.expensepro.util
 
-import android.content.BroadcastReceiver
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -13,13 +18,18 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
+import com.google.firebase.firestore.FieldValue
 import com.rahuldevmurari.expensepro.auth.AuthManager
+import com.rahuldevmurari.expensepro.data.model.AdminConfig
 import com.rahuldevmurari.expensepro.data.model.CreditCardBill
 import com.rahuldevmurari.expensepro.data.model.InvestmentItem
+import com.rahuldevmurari.expensepro.data.model.LoanEntity
+import com.rahuldevmurari.expensepro.data.model.RecurringEntry
+import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
+import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
+import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
 import com.rahuldevmurari.expensepro.data.model.VehicleDocument
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
-import com.google.firebase.firestore.FieldValue
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -94,7 +104,7 @@ class RecurringAndAlertsWorker(
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
                         ).await()
-                        NotificationHelper.notifyRecurringPosted(ctx, title, amount, type)
+                        NotificationHelper.notifyRecurringPosted(ctx, title, amount, type, recId = recId, ym = currentYm)
                     }
                 }
             }
@@ -102,7 +112,7 @@ class RecurringAndAlertsWorker(
             Log.w("RecurringAlertsWorker", "Recurring check skipped: ${e.message}")
         }
 
-        // 2. Udhaar 7d+ / 15d+ Overdue daily alert
+        // 2. Udhaar 7d+ / 15d+ Overdue daily safety-net alert
         try {
             if (!NotificationHelper.hasSentMarker(ctx, "udhaar_overdue", todayStr)) {
                 val udSnap = userRef.collection("udhaar_entries").get().await()
@@ -138,24 +148,21 @@ class RecurringAndAlertsWorker(
             Log.w("RecurringAlertsWorker", "Udhaar check skipped: ${e.message}")
         }
 
-        // 3. Upcoming Bills & Subscriptions due in 3, 1, or 0 days
+        // 3. Upcoming Bills & Subscriptions safety-net check (3, 1, 0 days)
         try {
-            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            val todayZero = sdf.parse(todayStr)?.time ?: System.currentTimeMillis()
-
             val upSnap = userRef.collection("upcoming_payments").get().await()
             for (doc in upSnap.documents) {
                 val status = doc.getString("status") ?: "Pending"
                 if (status.equals("Paid", ignoreCase = true)) continue
                 val dueStr = doc.getString("dueDate") ?: continue
-                val dueMs = try { sdf.parse(dueStr)?.time } catch (_: Exception) { null } ?: continue
-                val daysLeft = TimeUnit.MILLISECONDS.toDays(dueMs - todayZero).toInt()
+                val daysLeft = WarrantyVaultHelper.daysUntilExpiry(dueStr).toInt()
                 if (daysLeft == 0 || daysLeft == 1 || daysLeft == 3) {
-                    val key = "up_${doc.id}_$daysLeft"
+                    val itemId = doc.getString("id") ?: doc.id
+                    val key = "${ReminderAlarmReceiver.MODULE_UPCOMING}_${itemId}_$daysLeft"
                     if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
-                        val title = doc.getString("description") ?: "Upcoming Bill"
+                        val title = doc.getString("desc") ?: doc.getString("description") ?: "Upcoming Bill"
                         val amt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
-                        NotificationHelper.notifyUpcomingDue(ctx, title, amt, daysLeft)
+                        NotificationHelper.notifyUpcomingDue(ctx, title, amt, daysLeft, itemId = itemId, dueDate = dueStr)
                         NotificationHelper.markSent(ctx, key, todayStr)
                     }
                 }
@@ -164,20 +171,37 @@ class RecurringAndAlertsWorker(
             val subSnap = userRef.collection("subscriptions").get().await()
             for (doc in subSnap.documents) {
                 val endStr = doc.getString("endDate") ?: continue
-                val dueMs = try { sdf.parse(endStr)?.time } catch (_: Exception) { null } ?: continue
-                val daysLeft = TimeUnit.MILLISECONDS.toDays(dueMs - todayZero).toInt()
+                val daysLeft = WarrantyVaultHelper.daysUntilExpiry(endStr).toInt()
                 if (daysLeft == 0 || daysLeft == 1 || daysLeft == 3) {
-                    val key = "sub_${doc.id}_$daysLeft"
+                    val subId = doc.getString("id") ?: doc.id
+                    val key = "${ReminderAlarmReceiver.MODULE_SUBSCRIPTION}_${subId}_$daysLeft"
                     if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
-                        val title = (doc.getString("name") ?: "Subscription") + " Renewal"
+                        val name = doc.getString("name") ?: "Subscription"
                         val amt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
-                        NotificationHelper.notifyUpcomingDue(ctx, title, amt, daysLeft)
+                        NotificationHelper.notifySubscriptionRenewal(ctx, subId, name, amt, daysLeft, endStr)
+                        NotificationHelper.markSent(ctx, key, todayStr)
+                    }
+                }
+            }
+
+            val loanSnap = userRef.collection("loans").get().await()
+            for (doc in loanSnap.documents) {
+                val startStr = doc.getString("startDate") ?: continue
+                val nextEmiDate = ExpenseWorkScheduler.nextMonthlyOccurrenceIso(startStr) ?: continue
+                val daysLeft = WarrantyVaultHelper.daysUntilExpiry(nextEmiDate).toInt()
+                if (daysLeft == 0 || daysLeft == 1 || daysLeft == 3) {
+                    val loanId = doc.getString("id") ?: doc.id
+                    val key = "${ReminderAlarmReceiver.MODULE_LOAN}_${loanId}_$daysLeft"
+                    if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
+                        val name = doc.getString("name") ?: "Loan"
+                        val emi = (doc.get("emi") as? Number)?.toDouble() ?: 0.0
+                        NotificationHelper.notifyLoanEmiDue(ctx, loanId, name, emi, daysLeft, nextEmiDate)
                         NotificationHelper.markSent(ctx, key, todayStr)
                     }
                 }
             }
         } catch (e: Exception) {
-            Log.w("RecurringAlertsWorker", "Upcoming check skipped: ${e.message}")
+            Log.w("RecurringAlertsWorker", "Upcoming/sub/loan check skipped: ${e.message}")
         }
 
         // 4. Daily 9 AM Safe-to-Spend Alert
@@ -250,7 +274,7 @@ class RecurringAndAlertsWorker(
                 val expDate = doc.getString("expiryDate") ?: continue
                 val daysLeft = WarrantyVaultHelper.daysUntilExpiry(expDate).toInt()
                 if (daysLeft in reminderDays) {
-                    val markerKey = "war_${warId}_$daysLeft"
+                    val markerKey = "${ReminderAlarmReceiver.MODULE_WARRANTY}_${warId}_$daysLeft"
                     if (!NotificationHelper.hasSentMarker(ctx, markerKey, todayStr)) {
                         NotificationHelper.notifyWarrantyExpiry(ctx, warId, prodName, daysLeft, expDate)
                         NotificationHelper.markSent(ctx, markerKey, todayStr)
@@ -272,7 +296,7 @@ class RecurringAndAlertsWorker(
                 if (nextDue.isNotBlank()) {
                     val dDue = WarrantyVaultHelper.daysUntilExpiry(nextDue).toInt()
                     if (dDue in invDays) {
-                        val key = "inv_${invId}_due_$dDue"
+                        val key = "${ReminderAlarmReceiver.MODULE_INV_DUE}_${invId}_$dDue"
                         if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
                             NotificationHelper.notifyInvestmentAlert(ctx, invId, name, dDue, nextDue, isMaturity = false)
                             NotificationHelper.markSent(ctx, key, todayStr)
@@ -283,7 +307,7 @@ class RecurringAndAlertsWorker(
                 if (maturity.isNotBlank()) {
                     val dMat = WarrantyVaultHelper.daysUntilExpiry(maturity).toInt()
                     if (dMat in invDays) {
-                        val key = "inv_${invId}_mat_$dMat"
+                        val key = "${ReminderAlarmReceiver.MODULE_INV_MAT}_${invId}_$dMat"
                         if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
                             NotificationHelper.notifyInvestmentAlert(ctx, invId, name, dMat, maturity, isMaturity = true)
                             NotificationHelper.markSent(ctx, key, todayStr)
@@ -307,7 +331,7 @@ class RecurringAndAlertsWorker(
                 val billAmount = (doc.get("billAmount") as? Number)?.toDouble() ?: 0.0
                 val dLeft = WarrantyVaultHelper.daysUntilExpiry(dueDate).toInt()
                 if (dLeft in ccDays) {
-                    val key = "cc_${billId}_$dLeft"
+                    val key = "${ReminderAlarmReceiver.MODULE_CREDIT_CARD}_${billId}_$dLeft"
                     if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
                         NotificationHelper.notifyCreditCardDue(ctx, billId, cardName, last4, dLeft, dueDate, billAmount)
                         NotificationHelper.markSent(ctx, key, todayStr)
@@ -329,7 +353,7 @@ class RecurringAndAlertsWorker(
                 val expDate = doc.getString("expiryDate") ?: continue
                 val dLeft = WarrantyVaultHelper.daysUntilExpiry(expDate).toInt()
                 if (dLeft in vDays) {
-                    val key = "vdoc_${docId}_$dLeft"
+                    val key = "${ReminderAlarmReceiver.MODULE_VEHICLE_DOC}_${docId}_$dLeft"
                     if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
                         NotificationHelper.notifyVehicleDocExpiry(ctx, docId, title, docType, dLeft, expDate)
                         NotificationHelper.markSent(ctx, key, todayStr)
@@ -344,28 +368,249 @@ class RecurringAndAlertsWorker(
     }
 }
 
-class WarrantyExpiryReminderWorker(
+/**
+ * Reads ALL active reminders from Firestore/offline cache and reschedules every
+ * upcoming AlarmManager trigger cleanly (skipping past dates).
+ */
+class RescheduleAllRemindersWorker(
     appContext: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
+        NotificationHelper.ensureChannels(ctx)
+        if (!StartupSafety.ensureFirebaseInitialized(ctx)) return Result.success()
+        val uid = AuthManager.getCurrentUserSafely(ctx)?.uid ?: return Result.success()
+        val db = StartupSafety.getConfiguredFirestore(ctx) ?: return Result.retry()
+        val userRef = db.collection("users").document(uid)
+
+        try {
+            val snap = userRef.collection("warranty_vault").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val name = doc.getString("productName") ?: continue
+                val exp = doc.getString("expiryDate") ?: continue
+                val purchaseDate = doc.getString("purchaseDate").orEmpty()
+                ExpenseWorkScheduler.scheduleWarrantyReminders(
+                    ctx,
+                    WarrantyItem(id = id, productName = name, purchaseDate = purchaseDate, expiryDate = exp)
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            val snap = userRef.collection("investments").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val name = doc.getString("name") ?: continue
+                val type = doc.getString("type") ?: "Investment"
+                val principal = (doc.get("principalAmount") as? Number)?.toDouble() ?: 0.0
+                val startDate = doc.getString("startDate").orEmpty()
+                val nextDue = doc.getString("nextDueDate").orEmpty()
+                val mat = doc.getString("maturityDate").orEmpty()
+                if (nextDue.isNotBlank() || mat.isNotBlank()) {
+                    ExpenseWorkScheduler.scheduleInvestmentReminders(
+                        ctx,
+                        InvestmentItem(
+                            id = id,
+                            name = name,
+                            type = type,
+                            principalAmount = principal,
+                            startDate = startDate,
+                            nextDueDate = nextDue,
+                            maturityDate = mat
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            val snap = userRef.collection("credit_card_bills").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val name = doc.getString("cardName") ?: continue
+                val last4 = doc.getString("last4Digits").orEmpty()
+                val due = doc.getString("dueDate") ?: continue
+                val amt = (doc.get("billAmount") as? Number)?.toDouble() ?: 0.0
+                ExpenseWorkScheduler.scheduleCreditCardReminders(
+                    ctx,
+                    CreditCardBill(
+                        id = id,
+                        cardName = name,
+                        last4Digits = last4,
+                        dueDate = due,
+                        billAmount = amt
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            val snap = userRef.collection("vehicle_docs").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val title = doc.getString("title") ?: continue
+                val docType = doc.getString("docType") ?: "Document"
+                val exp = doc.getString("expiryDate") ?: continue
+                ExpenseWorkScheduler.scheduleVehicleDocReminders(
+                    ctx,
+                    VehicleDocument(id = id, title = title, docType = docType, expiryDate = exp)
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            val snap = userRef.collection("subscriptions").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val name = doc.getString("name") ?: continue
+                val endDate = doc.getString("endDate") ?: continue
+                val amt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                val cycle = (doc.get("cycleMonths") as? Number)?.toInt() ?: 1
+                val label = doc.getString("cycleLabel") ?: "Monthly"
+                val start = doc.getString("startDate").orEmpty()
+                ExpenseWorkScheduler.scheduleSubscriptionReminders(
+                    ctx,
+                    SubscriptionEntity(
+                        id = id,
+                        name = name,
+                        amount = amt,
+                        cycleMonths = cycle,
+                        cycleLabel = label,
+                        startDate = start,
+                        endDate = endDate
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            val snap = userRef.collection("upcoming_payments").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val desc = doc.getString("desc") ?: doc.getString("description") ?: continue
+                val amt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                val due = doc.getString("dueDate") ?: continue
+                val status = doc.getString("status") ?: "Pending"
+                ExpenseWorkScheduler.scheduleUpcomingReminders(
+                    ctx,
+                    UpcomingEntity(id = id, desc = desc, amount = amt, dueDate = due, status = status)
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            val snap = userRef.collection("recurring_entries").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val title = doc.getString("title") ?: continue
+                val amt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                val type = doc.getString("type") ?: "Expense"
+                val cat = doc.getString("category").orEmpty()
+                val acc = doc.getString("account") ?: "Bank"
+                val day = (doc.get("dayOfMonth") as? Number)?.toInt() ?: 1
+                val lastPosted = doc.getString("lastPostedMonth").orEmpty()
+                val active = doc.getBoolean("isActive") ?: true
+                ExpenseWorkScheduler.scheduleRecurringReminder(
+                    ctx,
+                    RecurringEntry(
+                        id = id,
+                        title = title,
+                        amount = amt,
+                        type = type,
+                        category = cat,
+                        account = acc,
+                        dayOfMonth = day,
+                        lastPostedMonth = lastPosted,
+                        isActive = active
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            val snap = userRef.collection("udhaar_entries").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val person = doc.getString("personName") ?: continue
+                val amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                val paid = (doc.get("paidAmount") as? Number)?.toDouble() ?: 0.0
+                val rem = ((doc.get("remainingAmount") as? Number)?.toDouble() ?: (amount - paid)).coerceAtLeast(0.0)
+                val date = doc.getString("date") ?: continue
+                val settled = doc.getBoolean("isSettled") ?: false
+                ExpenseWorkScheduler.scheduleUdhaarReminders(
+                    ctx,
+                    UdhaarEntry(
+                        id = id,
+                        personName = person,
+                        phone = doc.getString("phone").orEmpty(),
+                        amount = amount,
+                        type = doc.getString("type") ?: "GAVE",
+                        note = doc.getString("note").orEmpty(),
+                        date = date,
+                        isSettled = settled,
+                        paidAmount = paid,
+                        remainingAmount = rem
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        try {
+            val snap = userRef.collection("loans").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val name = doc.getString("name") ?: continue
+                val type = doc.getString("type") ?: "Loan"
+                val amt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                val emi = (doc.get("emi") as? Number)?.toDouble() ?: 0.0
+                val tenure = (doc.get("tenureMonths") as? Number)?.toInt() ?: 12
+                val start = doc.getString("startDate") ?: continue
+                ExpenseWorkScheduler.scheduleLoanEmiReminders(
+                    ctx,
+                    LoanEntity(
+                        id = id,
+                        name = name,
+                        type = type,
+                        amount = amt,
+                        emi = emi,
+                        tenureMonths = tenure,
+                        startDate = start
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        return Result.success()
+    }
+}
+
+// Kept as safe no-op compatibility workers in case any pre-4.1 enqueued WorkManager job wakes up.
+class WarrantyExpiryReminderWorker(
+    appContext: Context,
+    workerParams: WorkerParameters
+) : CoroutineWorker(appContext, workerParams) {
+    override suspend fun doWork(): Result {
+        val ctx = applicationContext
         val warrantyId = inputData.getString(ExpenseWorkScheduler.KEY_WARRANTY_ID) ?: return Result.success()
         val productName = inputData.getString(ExpenseWorkScheduler.KEY_PRODUCT_NAME) ?: return Result.success()
         val daysBefore = inputData.getInt(ExpenseWorkScheduler.KEY_DAYS_BEFORE, 0)
         val expiryDate = inputData.getString(ExpenseWorkScheduler.KEY_EXPIRY_DATE) ?: ""
-
         val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        val markerKey = "war_${warrantyId}_$daysBefore"
+        val markerKey = "${ReminderAlarmReceiver.MODULE_WARRANTY}_${warrantyId}_$daysBefore"
         if (!NotificationHelper.hasSentMarker(ctx, markerKey, todayStr)) {
-            NotificationHelper.notifyWarrantyExpiry(
-                context = ctx,
-                warrantyId = warrantyId,
-                productName = productName,
-                daysBefore = daysBefore,
-                expiryDate = expiryDate
-            )
+            NotificationHelper.notifyWarrantyExpiry(ctx, warrantyId, productName, daysBefore, expiryDate)
             NotificationHelper.markSent(ctx, markerKey, todayStr)
         }
         return Result.success()
@@ -376,7 +621,6 @@ class SmartFolderReminderWorker(
     appContext: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
-
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         val kind = inputData.getString(ExpenseWorkScheduler.KEY_SF_KIND) ?: return Result.success()
@@ -386,32 +630,31 @@ class SmartFolderReminderWorker(
         val targetDate = inputData.getString(ExpenseWorkScheduler.KEY_SF_DATE) ?: ""
         val daysBefore = inputData.getInt(ExpenseWorkScheduler.KEY_SF_DAYS_BEFORE, 0)
         val amount = inputData.getDouble(ExpenseWorkScheduler.KEY_SF_AMOUNT, 0.0)
-
         val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         when (kind) {
             ExpenseWorkScheduler.KIND_INVESTMENT_DUE -> {
-                val key = "inv_${itemId}_due_$daysBefore"
+                val key = "${ReminderAlarmReceiver.MODULE_INV_DUE}_${itemId}_$daysBefore"
                 if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
                     NotificationHelper.notifyInvestmentAlert(ctx, itemId, title, daysBefore, targetDate, isMaturity = false)
                     NotificationHelper.markSent(ctx, key, todayStr)
                 }
             }
             ExpenseWorkScheduler.KIND_INVESTMENT_MATURITY -> {
-                val key = "inv_${itemId}_mat_$daysBefore"
+                val key = "${ReminderAlarmReceiver.MODULE_INV_MAT}_${itemId}_$daysBefore"
                 if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
                     NotificationHelper.notifyInvestmentAlert(ctx, itemId, title, daysBefore, targetDate, isMaturity = true)
                     NotificationHelper.markSent(ctx, key, todayStr)
                 }
             }
             ExpenseWorkScheduler.KIND_CREDIT_CARD -> {
-                val key = "cc_${itemId}_$daysBefore"
+                val key = "${ReminderAlarmReceiver.MODULE_CREDIT_CARD}_${itemId}_$daysBefore"
                 if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
                     NotificationHelper.notifyCreditCardDue(ctx, itemId, title, subText, daysBefore, targetDate, amount)
                     NotificationHelper.markSent(ctx, key, todayStr)
                 }
             }
             ExpenseWorkScheduler.KIND_VEHICLE_DOC -> {
-                val key = "vdoc_${itemId}_$daysBefore"
+                val key = "${ReminderAlarmReceiver.MODULE_VEHICLE_DOC}_${itemId}_$daysBefore"
                 if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
                     NotificationHelper.notifyVehicleDocExpiry(ctx, itemId, title, subText.ifBlank { "Document" }, daysBefore, targetDate)
                     NotificationHelper.markSent(ctx, key, todayStr)
@@ -432,34 +675,120 @@ class FamilyInviteCheckWorker(
         NotificationHelper.ensureChannels(ctx)
         if (!StartupSafety.ensureFirebaseInitialized(ctx)) return Result.success()
         val user = AuthManager.getCurrentUserSafely(ctx) ?: return Result.success()
+        val uid = user.uid
         val emailLower = user.email?.trim()?.lowercase(Locale.US).orEmpty()
-        if (emailLower.isBlank()) return Result.success()
         val db = StartupSafety.getConfiguredFirestore(ctx) ?: return Result.retry()
+        val recentCutoffMs = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(14)
 
-        return try {
-            val snap = db.collection("family_invites")
-                .whereEqualTo("toEmail", emailLower)
-                .whereEqualTo("status", "PENDING")
+        // 1. Incoming Family Invites
+        if (emailLower.isNotBlank()) {
+            try {
+                val snap = db.collection("family_invites")
+                    .whereEqualTo("toEmail", emailLower)
+                    .whereEqualTo("status", "PENDING")
+                    .get()
+                    .await()
+                for (doc in snap.documents) {
+                    val inviteId = doc.getString("inviteId")?.takeIf { it.isNotBlank() } ?: doc.id
+                    val fromName = doc.getString("fromName")?.takeIf { it.isNotBlank() } ?: "Family Member"
+                    val groupName = doc.getString("groupName")?.takeIf { it.isNotBlank() } ?: "Family Group"
+                    val inviteCode = doc.getString("inviteCode").orEmpty()
+                    NotificationHelper.notifyFamilyInvite(
+                        context = ctx,
+                        fromName = fromName,
+                        groupName = groupName,
+                        inviteCode = inviteCode,
+                        inviteId = inviteId
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w("FamilyInviteWorker", "Background invite check skipped: ${e.message}")
+            }
+        }
+
+        // 2. Recent user payment status updates (approved/rejected/pending)
+        try {
+            val myRecords = db.collection("payment_records")
+                .whereEqualTo("userId", uid)
                 .get()
                 .await()
-            for (doc in snap.documents) {
-                val inviteId = doc.getString("inviteId")?.takeIf { it.isNotBlank() } ?: doc.id
-                val fromName = doc.getString("fromName")?.takeIf { it.isNotBlank() } ?: "Family Member"
-                val groupName = doc.getString("groupName")?.takeIf { it.isNotBlank() } ?: "Family Group"
-                val inviteCode = doc.getString("inviteCode").orEmpty()
-                NotificationHelper.notifyFamilyInvite(
-                    context = ctx,
-                    fromName = fromName,
-                    groupName = groupName,
-                    inviteCode = inviteCode,
-                    inviteId = inviteId
-                )
+            for (doc in myRecords.documents) {
+                val payId = doc.getString("paymentId")?.takeIf { it.isNotBlank() } ?: doc.id
+                val planName = doc.getString("planName").orEmpty()
+                val amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                val status = doc.getString("status").orEmpty()
+                val notes = doc.getString("notes").orEmpty()
+                val createdAt = (doc.get("createdAt") as? Number)?.toLong()
+                    ?: (doc.get("paymentDate") as? Number)?.toLong()
+                    ?: 0L
+                if (createdAt >= recentCutoffMs && status.isNotBlank()) {
+                    NotificationHelper.notifyPaymentStatusUpdate(ctx, payId, planName, amount, status, notes)
+                }
             }
-            Result.success()
-        } catch (e: Exception) {
-            Log.w("FamilyInviteWorker", "Background invite check skipped: ${e.message}")
-            Result.success()
+        } catch (_: Exception) {
         }
+
+        try {
+            val myReqs = db.collection("payment_requests")
+                .whereEqualTo("userId", uid)
+                .get()
+                .await()
+            for (doc in myReqs.documents) {
+                val reqId = doc.getString("id")?.takeIf { it.isNotBlank() } ?: doc.id
+                val planName = doc.getString("requestedPlan").orEmpty()
+                val amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                val status = doc.getString("status").orEmpty()
+                val adminNote = doc.getString("adminNote").orEmpty()
+                val ts = (doc.get("timestamp") as? Number)?.toLong() ?: 0L
+                if (ts >= recentCutoffMs && status.isNotBlank()) {
+                    NotificationHelper.notifyPaymentStatusUpdate(ctx, reqId, planName, amount, status, adminNote)
+                }
+            }
+        } catch (_: Exception) {
+        }
+
+        // 3. Admin-only: new pending payment requests
+        if (AdminConfig.isAdminEmail(emailLower)) {
+            try {
+                val allRecords = db.collection("payment_records")
+                    .whereEqualTo("status", "PENDING")
+                    .get()
+                    .await()
+                for (doc in allRecords.documents) {
+                    val payId = doc.getString("paymentId")?.takeIf { it.isNotBlank() } ?: doc.id
+                    val userName = doc.getString("userName").orEmpty()
+                    val planName = doc.getString("planName").orEmpty()
+                    val amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                    val createdAt = (doc.get("createdAt") as? Number)?.toLong()
+                        ?: (doc.get("paymentDate") as? Number)?.toLong()
+                        ?: 0L
+                    if (createdAt >= recentCutoffMs) {
+                        NotificationHelper.notifyAdminNewPayment(ctx, payId, userName, planName, amount, isLegacyRequest = false)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+
+            try {
+                val allReqs = db.collection("payment_requests")
+                    .whereEqualTo("status", "PENDING")
+                    .get()
+                    .await()
+                for (doc in allReqs.documents) {
+                    val reqId = doc.getString("id")?.takeIf { it.isNotBlank() } ?: doc.id
+                    val userName = doc.getString("userName").orEmpty()
+                    val planName = doc.getString("requestedPlan").orEmpty()
+                    val amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                    val ts = (doc.get("timestamp") as? Number)?.toLong() ?: 0L
+                    if (ts >= recentCutoffMs) {
+                        NotificationHelper.notifyAdminNewPayment(ctx, reqId, userName, planName, amount, isLegacyRequest = true)
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        return Result.success()
     }
 }
 
@@ -467,6 +796,8 @@ object ExpenseWorkScheduler {
     private const val PERIODIC_WORK_NAME = "expensepro_recurring_and_alerts_periodic"
     private const val FAMILY_INVITE_WORK_NAME = "expensepro_family_invite_check_periodic"
     private const val IMMEDIATE_WORK_NAME = "expensepro_recurring_and_alerts_now"
+    private const val RESCHEDULE_WORK_NAME = "expensepro_reschedule_all_reminders"
+    private const val TEST_ALARM_REQUEST_CODE = 88990011
 
     const val KEY_WARRANTY_ID = "warranty_id"
     const val KEY_PRODUCT_NAME = "warranty_product_name"
@@ -490,82 +821,230 @@ object ExpenseWorkScheduler {
     private val INVESTMENT_REMINDER_OFFSETS_DAYS = listOf(15, 7, 3, 1, 0)
     private val CREDIT_CARD_REMINDER_OFFSETS_DAYS = listOf(7, 3, 1, 0)
     private val VEHICLE_DOC_REMINDER_OFFSETS_DAYS = listOf(15, 7, 3, 1, 0)
+    private val BILL_REMINDER_OFFSETS_DAYS = listOf(3, 1, 0)
+    private val UDHAAR_OVERDUE_OFFSETS_DAYS = listOf(7, 15)
 
     private fun warrantyWorkTag(warrantyId: String): String = "warranty_reminder_$warrantyId"
     private fun investmentWorkTag(id: String): String = "investment_reminder_$id"
     private fun creditCardWorkTag(id: String): String = "credit_card_reminder_$id"
     private fun vehicleDocWorkTag(id: String): String = "vehicle_doc_reminder_$id"
 
-    fun scheduleWarrantyReminders(context: Context, item: WarrantyItem) {
-        try {
+    // --- System Permission & Health Checks (Play-Policy Safe) ---
+
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val am = (context.applicationContext ?: context)
+                    .getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                am?.canScheduleExactAlarms() ?: false
+            } else {
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+        return try {
             val appCtx = context.applicationContext ?: context
-            cancelWarrantyReminders(appCtx, item.id)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                pm?.isIgnoringBatteryOptimizations(appCtx.packageName) ?: false
+            } else {
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
 
-            val expiryCal = WarrantyVaultHelper.parseIsoToCalendar(item.expiryDate) ?: return
-            NotificationHelper.ensureChannels(appCtx)
-            val nowMs = System.currentTimeMillis()
-            val workManager = WorkManager.getInstance(appCtx)
-            val tag = warrantyWorkTag(item.id)
-
-            WARRANTY_REMINDER_OFFSETS_DAYS.forEach { daysBefore ->
-                val triggerCal = (expiryCal.clone() as Calendar).apply {
-                    add(Calendar.DAY_OF_YEAR, -daysBefore)
-                    set(Calendar.HOUR_OF_DAY, 9)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
+    fun openExactAlarmSettings(context: Context): Boolean {
+        return try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                val delayMs = triggerCal.timeInMillis - nowMs
-                if (delayMs > 0L) {
-                    val data = workDataOf(
-                        KEY_WARRANTY_ID to item.id,
-                        KEY_PRODUCT_NAME to item.productName,
-                        KEY_DAYS_BEFORE to daysBefore,
-                        KEY_EXPIRY_DATE to item.expiryDate
-                    )
-                    val request = OneTimeWorkRequestBuilder<WarrantyExpiryReminderWorker>()
-                        .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-                        .setInputData(data)
-                        .addTag(tag)
-                        .build()
-                    workManager.enqueueUniqueWork(
-                        "warranty_rem_${item.id}_${daysBefore}d",
-                        ExistingWorkPolicy.REPLACE,
-                        request
-                    )
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             }
-        } catch (t: Throwable) {
-            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule warranty reminders", t)
+            context.startActivity(intent)
+            true
+        } catch (_: Throwable) {
+            try {
+                val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(fallback)
+                true
+            } catch (_: Throwable) {
+                false
+            }
         }
     }
 
-    fun cancelWarrantyReminders(context: Context, warrantyId: String) {
+    fun openBatteryOptimizationSettings(context: Context): Boolean {
+        return try {
+            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        } catch (_: Throwable) {
+            try {
+                val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(fallback)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    // --- Core Hybrid Exact AlarmManager Engine ---
+
+    fun deterministicRequestCode(module: String, itemId: String, offsetDay: Int): Int {
+        return "$module|$itemId|$offsetDay".hashCode()
+    }
+
+    private fun buildReminderPendingIntent(
+        appCtx: Context,
+        module: String,
+        itemId: String,
+        offsetDay: Int,
+        title: String = "",
+        subText: String = "",
+        targetDate: String = "",
+        amount: Double = 0.0
+    ): PendingIntent {
+        val intent = Intent(appCtx, ReminderAlarmReceiver::class.java).apply {
+            action = ReminderAlarmReceiver.ACTION_FIRE_REMINDER
+            putExtra(ReminderAlarmReceiver.EXTRA_MODULE, module)
+            putExtra(ReminderAlarmReceiver.EXTRA_ITEM_ID, itemId)
+            putExtra(ReminderAlarmReceiver.EXTRA_TITLE, title)
+            putExtra(ReminderAlarmReceiver.EXTRA_SUB_TEXT, subText)
+            putExtra(ReminderAlarmReceiver.EXTRA_TARGET_DATE, targetDate)
+            putExtra(ReminderAlarmReceiver.EXTRA_DAYS_BEFORE, offsetDay)
+            putExtra(ReminderAlarmReceiver.EXTRA_AMOUNT, amount)
+        }
+        val reqCode = deterministicRequestCode(module, itemId, offsetDay)
+        return PendingIntent.getBroadcast(
+            appCtx,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    fun scheduleExactAlarm(
+        context: Context,
+        triggerAtMs: Long,
+        module: String,
+        itemId: String,
+        offsetDay: Int,
+        title: String,
+        subText: String = "",
+        targetDate: String = "",
+        amount: Double = 0.0
+    ) {
+        if (triggerAtMs <= System.currentTimeMillis()) return
+        val appCtx = context.applicationContext ?: context
+        val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pi = buildReminderPendingIntent(
+            appCtx = appCtx,
+            module = module,
+            itemId = itemId,
+            offsetDay = offsetDay,
+            title = title,
+            subText = subText,
+            targetDate = targetDate,
+            amount = amount
+        )
+        setAlarmSafely(am, triggerAtMs, pi)
+    }
+
+    fun cancelExactAlarm(context: Context, module: String, itemId: String, offsetDay: Int) {
         try {
             val appCtx = context.applicationContext ?: context
-            WorkManager.getInstance(appCtx).cancelAllWorkByTag(warrantyWorkTag(warrantyId))
-            NotificationHelper.cancelWarrantyReminderNotifications(appCtx, warrantyId)
-        } catch (t: Throwable) {
-            StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel warranty reminders", t)
+            val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val pi = buildReminderPendingIntent(appCtx, module, itemId, offsetDay)
+            am.cancel(pi)
+            pi.cancel()
+        } catch (_: Throwable) {
         }
     }
 
-    private fun enqueueDateOffsets(
+    private fun setAlarmSafely(am: AlarmManager, triggerAtMs: Long, pi: PendingIntent) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (am.canScheduleExactAlarms()) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+                } else {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+            }
+        } catch (_: SecurityException) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+                } else {
+                    am.set(AlarmManager.RTC_WAKEUP, triggerAtMs, pi)
+                }
+            } catch (_: Throwable) {
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Failed setting AlarmManager trigger", t)
+        }
+    }
+
+    fun scheduleTestAlarm(context: Context, delayMs: Long = 10_000L): Boolean {
+        return try {
+            val appCtx = context.applicationContext ?: context
+            NotificationHelper.ensureChannels(appCtx)
+            val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
+            val intent = Intent(appCtx, ReminderAlarmReceiver::class.java).apply {
+                action = ReminderAlarmReceiver.ACTION_TEST_ALARM
+            }
+            val pi = PendingIntent.getBroadcast(
+                appCtx,
+                TEST_ALARM_REQUEST_CODE,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val triggerAt = System.currentTimeMillis() + delayMs.coerceAtLeast(1_000L)
+            setAlarmSafely(am, triggerAt, pi)
+            true
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule test alarm", t)
+            false
+        }
+    }
+
+    private fun scheduleDateBeforeOffsets(
         appCtx: Context,
-        kind: String,
+        module: String,
         itemId: String,
         title: String,
         subText: String,
         targetIsoDate: String,
         amount: Double,
-        offsetsDays: List<Int>,
-        workTag: String,
-        uniquePrefix: String
+        offsetsDays: List<Int>
     ) {
         val targetCal = WarrantyVaultHelper.parseIsoToCalendar(targetIsoDate) ?: return
         NotificationHelper.ensureChannels(appCtx)
         val nowMs = System.currentTimeMillis()
-        val wm = WorkManager.getInstance(appCtx)
 
         offsetsDays.forEach { daysBefore ->
             val triggerCal = (targetCal.clone() as Calendar).apply {
@@ -575,62 +1054,114 @@ object ExpenseWorkScheduler {
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
             }
-            val delayMs = triggerCal.timeInMillis - nowMs
-            if (delayMs > 0L) {
-                val data = workDataOf(
-                    KEY_SF_KIND to kind,
-                    KEY_SF_ITEM_ID to itemId,
-                    KEY_SF_TITLE to title,
-                    KEY_SF_SUBTEXT to subText,
-                    KEY_SF_DATE to targetIsoDate,
-                    KEY_SF_DAYS_BEFORE to daysBefore,
-                    KEY_SF_AMOUNT to amount
-                )
-                val req = OneTimeWorkRequestBuilder<SmartFolderReminderWorker>()
-                    .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
-                    .setInputData(data)
-                    .addTag(workTag)
-                    .build()
-                wm.enqueueUniqueWork(
-                    "${uniquePrefix}_${itemId}_${daysBefore}d",
-                    ExistingWorkPolicy.REPLACE,
-                    req
+            if (triggerCal.timeInMillis > nowMs) {
+                scheduleExactAlarm(
+                    context = appCtx,
+                    triggerAtMs = triggerCal.timeInMillis,
+                    module = module,
+                    itemId = itemId,
+                    offsetDay = daysBefore,
+                    title = title,
+                    subText = subText,
+                    targetDate = targetIsoDate,
+                    amount = amount
                 )
             }
         }
     }
 
+    /**
+     * Computes the next upcoming monthly occurrence ISO date ("yyyy-MM-dd") matching
+     * the day-of-month of [startDateIso] (e.g., for monthly loan EMIs).
+     */
+    fun nextMonthlyOccurrenceIso(startDateIso: String): String? {
+        val startCal = WarrantyVaultHelper.parseIsoToCalendar(startDateIso) ?: return null
+        val targetDay = startCal.get(Calendar.DAY_OF_MONTH)
+        val now = Calendar.getInstance()
+        val candidate = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 9)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            val maxThisMonth = getActualMaximum(Calendar.DAY_OF_MONTH)
+            set(Calendar.DAY_OF_MONTH, targetDay.coerceAtMost(maxThisMonth))
+        }
+        val todayStart = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        if (candidate.timeInMillis < todayStart.timeInMillis || candidate.timeInMillis <= now.timeInMillis - TimeUnit.DAYS.toMillis(1)) {
+            candidate.add(Calendar.MONTH, 1)
+            val maxNextMonth = candidate.getActualMaximum(Calendar.DAY_OF_MONTH)
+            candidate.set(Calendar.DAY_OF_MONTH, targetDay.coerceAtMost(maxNextMonth))
+        }
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(candidate.time)
+    }
+
+    // --- 1. Warranty Vault ---
+
+    fun scheduleWarrantyReminders(context: Context, item: WarrantyItem) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            cancelWarrantyReminders(appCtx, item.id)
+            scheduleDateBeforeOffsets(
+                appCtx = appCtx,
+                module = ReminderAlarmReceiver.MODULE_WARRANTY,
+                itemId = item.id,
+                title = item.productName,
+                subText = "",
+                targetIsoDate = item.expiryDate,
+                amount = 0.0,
+                offsetsDays = WARRANTY_REMINDER_OFFSETS_DAYS
+            )
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule warranty reminders", t)
+        }
+    }
+
+    fun cancelWarrantyReminders(context: Context, warrantyId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            WorkManager.getInstance(appCtx).cancelAllWorkByTag(warrantyWorkTag(warrantyId))
+            WARRANTY_REMINDER_OFFSETS_DAYS.forEach { d ->
+                cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_WARRANTY, warrantyId, d)
+            }
+            NotificationHelper.cancelWarrantyReminderNotifications(appCtx, warrantyId)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel warranty reminders", t)
+        }
+    }
+
+    // --- 2. Investments (Due + Maturity) ---
+
     fun scheduleInvestmentReminders(context: Context, item: InvestmentItem) {
         try {
             val appCtx = context.applicationContext ?: context
             cancelInvestmentReminders(appCtx, item.id)
-            val tag = investmentWorkTag(item.id)
             if (item.nextDueDate.isNotBlank()) {
-                enqueueDateOffsets(
+                scheduleDateBeforeOffsets(
                     appCtx = appCtx,
-                    kind = KIND_INVESTMENT_DUE,
+                    module = ReminderAlarmReceiver.MODULE_INV_DUE,
                     itemId = item.id,
                     title = item.name,
                     subText = item.type,
                     targetIsoDate = item.nextDueDate,
                     amount = item.principalAmount,
-                    offsetsDays = INVESTMENT_REMINDER_OFFSETS_DAYS,
-                    workTag = tag,
-                    uniquePrefix = "inv_due"
+                    offsetsDays = INVESTMENT_REMINDER_OFFSETS_DAYS
                 )
             }
             if (item.maturityDate.isNotBlank()) {
-                enqueueDateOffsets(
+                scheduleDateBeforeOffsets(
                     appCtx = appCtx,
-                    kind = KIND_INVESTMENT_MATURITY,
+                    module = ReminderAlarmReceiver.MODULE_INV_MAT,
                     itemId = item.id,
                     title = item.name,
                     subText = item.type,
                     targetIsoDate = item.maturityDate,
                     amount = item.principalAmount,
-                    offsetsDays = INVESTMENT_REMINDER_OFFSETS_DAYS,
-                    workTag = tag,
-                    uniquePrefix = "inv_mat"
+                    offsetsDays = INVESTMENT_REMINDER_OFFSETS_DAYS
                 )
             }
         } catch (t: Throwable) {
@@ -642,28 +1173,32 @@ object ExpenseWorkScheduler {
         try {
             val appCtx = context.applicationContext ?: context
             WorkManager.getInstance(appCtx).cancelAllWorkByTag(investmentWorkTag(investmentId))
+            INVESTMENT_REMINDER_OFFSETS_DAYS.forEach { d ->
+                cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_INV_DUE, investmentId, d)
+                cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_INV_MAT, investmentId, d)
+            }
             NotificationHelper.cancelInvestmentNotifications(appCtx, investmentId)
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel investment reminders", t)
         }
     }
 
+    // --- 3. Credit Card Bills ---
+
     fun scheduleCreditCardReminders(context: Context, bill: CreditCardBill) {
         try {
             val appCtx = context.applicationContext ?: context
             cancelCreditCardReminders(appCtx, bill.id)
             if (bill.dueDate.isNotBlank()) {
-                enqueueDateOffsets(
+                scheduleDateBeforeOffsets(
                     appCtx = appCtx,
-                    kind = KIND_CREDIT_CARD,
+                    module = ReminderAlarmReceiver.MODULE_CREDIT_CARD,
                     itemId = bill.id,
                     title = bill.cardName,
                     subText = bill.last4Digits,
                     targetIsoDate = bill.dueDate,
                     amount = bill.billAmount,
-                    offsetsDays = CREDIT_CARD_REMINDER_OFFSETS_DAYS,
-                    workTag = creditCardWorkTag(bill.id),
-                    uniquePrefix = "cc_due"
+                    offsetsDays = CREDIT_CARD_REMINDER_OFFSETS_DAYS
                 )
             }
         } catch (t: Throwable) {
@@ -675,28 +1210,31 @@ object ExpenseWorkScheduler {
         try {
             val appCtx = context.applicationContext ?: context
             WorkManager.getInstance(appCtx).cancelAllWorkByTag(creditCardWorkTag(billId))
+            CREDIT_CARD_REMINDER_OFFSETS_DAYS.forEach { d ->
+                cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_CREDIT_CARD, billId, d)
+            }
             NotificationHelper.cancelCreditCardNotifications(appCtx, billId)
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel credit card reminders", t)
         }
     }
 
+    // --- 4. Vehicle & Documents ---
+
     fun scheduleVehicleDocReminders(context: Context, doc: VehicleDocument) {
         try {
             val appCtx = context.applicationContext ?: context
             cancelVehicleDocReminders(appCtx, doc.id)
             if (doc.expiryDate.isNotBlank()) {
-                enqueueDateOffsets(
+                scheduleDateBeforeOffsets(
                     appCtx = appCtx,
-                    kind = KIND_VEHICLE_DOC,
+                    module = ReminderAlarmReceiver.MODULE_VEHICLE_DOC,
                     itemId = doc.id,
                     title = doc.title,
                     subText = doc.docType,
                     targetIsoDate = doc.expiryDate,
                     amount = 0.0,
-                    offsetsDays = VEHICLE_DOC_REMINDER_OFFSETS_DAYS,
-                    workTag = vehicleDocWorkTag(doc.id),
-                    uniquePrefix = "vdoc_exp"
+                    offsetsDays = VEHICLE_DOC_REMINDER_OFFSETS_DAYS
                 )
             }
         } catch (t: Throwable) {
@@ -708,11 +1246,223 @@ object ExpenseWorkScheduler {
         try {
             val appCtx = context.applicationContext ?: context
             WorkManager.getInstance(appCtx).cancelAllWorkByTag(vehicleDocWorkTag(docId))
+            VEHICLE_DOC_REMINDER_OFFSETS_DAYS.forEach { d ->
+                cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_VEHICLE_DOC, docId, d)
+            }
             NotificationHelper.cancelVehicleDocNotifications(appCtx, docId)
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseWorkScheduler", "Could not cancel vehicle doc reminders", t)
         }
     }
+
+    // --- 5. Subscriptions (3, 1, 0 days before renewal) ---
+
+    fun scheduleSubscriptionReminders(context: Context, sub: SubscriptionEntity) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            cancelSubscriptionReminders(appCtx, sub.id)
+            if (sub.endDate.isNotBlank()) {
+                scheduleDateBeforeOffsets(
+                    appCtx = appCtx,
+                    module = ReminderAlarmReceiver.MODULE_SUBSCRIPTION,
+                    itemId = sub.id,
+                    title = sub.name,
+                    subText = sub.cycleLabel,
+                    targetIsoDate = sub.endDate,
+                    amount = sub.amount,
+                    offsetsDays = BILL_REMINDER_OFFSETS_DAYS
+                )
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule subscription reminders", t)
+        }
+    }
+
+    fun cancelSubscriptionReminders(context: Context, subId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            BILL_REMINDER_OFFSETS_DAYS.forEach { d ->
+                cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_SUBSCRIPTION, subId, d)
+            }
+            NotificationHelper.cancelSubscriptionNotifications(appCtx, subId)
+        } catch (_: Throwable) {
+        }
+    }
+
+    // --- 6. Upcoming Payments (3, 1, 0 days before dueDate; skips Paid) ---
+
+    fun scheduleUpcomingReminders(context: Context, item: UpcomingEntity) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            cancelUpcomingReminders(appCtx, item.id)
+            if (item.status.equals("Paid", ignoreCase = true) || item.dueDate.isBlank()) return
+            scheduleDateBeforeOffsets(
+                appCtx = appCtx,
+                module = ReminderAlarmReceiver.MODULE_UPCOMING,
+                itemId = item.id,
+                title = item.desc,
+                subText = item.status,
+                targetIsoDate = item.dueDate,
+                amount = item.amount,
+                offsetsDays = BILL_REMINDER_OFFSETS_DAYS
+            )
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule upcoming payment reminders", t)
+        }
+    }
+
+    fun cancelUpcomingReminders(context: Context, itemId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            BILL_REMINDER_OFFSETS_DAYS.forEach { d ->
+                cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_UPCOMING, itemId, d)
+            }
+            NotificationHelper.cancelUpcomingNotifications(appCtx, itemId)
+        } catch (_: Throwable) {
+        }
+    }
+
+    // --- 7. Recurring Entries (next dayOfMonth at 9:00 AM) ---
+
+    fun scheduleRecurringReminder(context: Context, entry: RecurringEntry) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            cancelRecurringReminder(appCtx, entry.id, entry.dayOfMonth)
+            if (!entry.isActive || entry.amount <= 0.0) return
+
+            val safeDay = entry.dayOfMonth.coerceIn(1, 28)
+            val nowMs = System.currentTimeMillis()
+            val cal = Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_MONTH, safeDay.coerceAtMost(getActualMaximum(Calendar.DAY_OF_MONTH)))
+                set(Calendar.HOUR_OF_DAY, 9)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            if (cal.timeInMillis <= nowMs) {
+                cal.add(Calendar.MONTH, 1)
+                cal.set(Calendar.DAY_OF_MONTH, safeDay.coerceAtMost(cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
+            }
+            val targetIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+            scheduleExactAlarm(
+                context = appCtx,
+                triggerAtMs = cal.timeInMillis,
+                module = ReminderAlarmReceiver.MODULE_RECURRING,
+                itemId = entry.id,
+                offsetDay = safeDay,
+                title = entry.title,
+                subText = entry.type,
+                targetDate = targetIso,
+                amount = entry.amount
+            )
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule recurring reminder", t)
+        }
+    }
+
+    fun cancelRecurringReminder(context: Context, recId: String, dayOfMonth: Int = -1) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            if (dayOfMonth in 1..31) {
+                cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_RECURRING, recId, dayOfMonth)
+            } else {
+                (1..28).forEach { d ->
+                    cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_RECURRING, recId, d)
+                }
+            }
+            NotificationHelper.cancelRecurringNotifications(appCtx, recId, dayOfMonth)
+        } catch (_: Throwable) {
+        }
+    }
+
+    // --- 8. Udhaar Overdue (7 days & 15 days after entry date) ---
+
+    fun scheduleUdhaarReminders(context: Context, entry: UdhaarEntry) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            cancelUdhaarReminders(appCtx, entry.id)
+            val remaining = if (entry.remainingAmount > 0.0 || entry.paidAmount > 0.0) {
+                entry.remainingAmount
+            } else {
+                entry.amount
+            }
+            if (entry.isSettled || remaining <= 0.0 || entry.date.isBlank()) return
+
+            val baseCal = WarrantyVaultHelper.parseIsoToCalendar(entry.date) ?: return
+            val nowMs = System.currentTimeMillis()
+            UDHAAR_OVERDUE_OFFSETS_DAYS.forEach { afterDays ->
+                val triggerCal = (baseCal.clone() as Calendar).apply {
+                    add(Calendar.DAY_OF_YEAR, afterDays)
+                    set(Calendar.HOUR_OF_DAY, 9)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                if (triggerCal.timeInMillis > nowMs) {
+                    scheduleExactAlarm(
+                        context = appCtx,
+                        triggerAtMs = triggerCal.timeInMillis,
+                        module = ReminderAlarmReceiver.MODULE_UDHAAR,
+                        itemId = entry.id,
+                        offsetDay = afterDays,
+                        title = entry.personName,
+                        subText = entry.type,
+                        targetDate = entry.date,
+                        amount = remaining
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule Udhaar reminders", t)
+        }
+    }
+
+    fun cancelUdhaarReminders(context: Context, udhaarId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            UDHAAR_OVERDUE_OFFSETS_DAYS.forEach { d ->
+                cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_UDHAAR, udhaarId, d)
+            }
+            NotificationHelper.cancelUdhaarNotifications(appCtx, udhaarId)
+        } catch (_: Throwable) {
+        }
+    }
+
+    // --- 9. Loan / EMI Due (3, 1, 0 days before next monthly anniversary) ---
+
+    fun scheduleLoanEmiReminders(context: Context, loan: LoanEntity) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            cancelLoanEmiReminders(appCtx, loan.id)
+            if (loan.startDate.isBlank() || loan.emi <= 0.0) return
+            val nextIso = nextMonthlyOccurrenceIso(loan.startDate) ?: return
+            scheduleDateBeforeOffsets(
+                appCtx = appCtx,
+                module = ReminderAlarmReceiver.MODULE_LOAN,
+                itemId = loan.id,
+                title = loan.name,
+                subText = loan.type,
+                targetIsoDate = nextIso,
+                amount = loan.emi,
+                offsetsDays = BILL_REMINDER_OFFSETS_DAYS
+            )
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule loan EMI reminders", t)
+        }
+    }
+
+    fun cancelLoanEmiReminders(context: Context, loanId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            BILL_REMINDER_OFFSETS_DAYS.forEach { d ->
+                cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_LOAN, loanId, d)
+            }
+            NotificationHelper.cancelLoanNotifications(appCtx, loanId)
+        } catch (_: Throwable) {
+        }
+    }
+
+    // --- Periodic WorkManager Backup & Reschedule Triggers ---
 
     fun scheduleAll(context: Context) {
         try {
@@ -746,6 +1496,20 @@ object ExpenseWorkScheduler {
         }
     }
 
+    fun enqueueRescheduleAllReminders(context: Context) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            val req = OneTimeWorkRequestBuilder<RescheduleAllRemindersWorker>().build()
+            WorkManager.getInstance(appCtx).enqueueUniqueWork(
+                RESCHEDULE_WORK_NAME,
+                ExistingWorkPolicy.REPLACE,
+                req
+            )
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not enqueue reschedule-all worker", t)
+        }
+    }
+
     fun runCheckNow(context: Context) {
         try {
             val appCtx = context.applicationContext ?: context
@@ -757,20 +1521,6 @@ object ExpenseWorkScheduler {
             )
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseWorkScheduler", "Could not enqueue immediate check", t)
-        }
-    }
-}
-
-class BootCompletedReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context?, intent: Intent?) {
-        if (context == null || intent == null) return
-        try {
-            val action = intent.action
-            if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-                ExpenseWorkScheduler.scheduleAll(context.applicationContext ?: context)
-            }
-        } catch (t: Throwable) {
-            StartupSafety.recordException("BootCompletedReceiver", "Failed handling boot broadcast", t)
         }
     }
 }

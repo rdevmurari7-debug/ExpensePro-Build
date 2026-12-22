@@ -38,6 +38,7 @@ import com.rahuldevmurari.expensepro.data.model.QuickTemplate
 import com.rahuldevmurari.expensepro.data.model.RecurringEntry
 import com.rahuldevmurari.expensepro.ui.components.EXPENSE_CATEGORIES
 import com.rahuldevmurari.expensepro.ui.components.INCOME_CATEGORIES
+import com.rahuldevmurari.expensepro.ui.components.NotificationHealthFixCard
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import com.rahuldevmurari.expensepro.util.NotificationHelper
@@ -1335,42 +1336,12 @@ fun NotificationSettingsScreen(viewModel: ExpenseViewModel) {
             )
         }
 
-        // Android 13+ Runtime Permission Banner
-        if (!hasPermission) {
-            item {
-                Surface(
-                    color = Color(0xFFEF4444).copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.45f)),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Notification Permission Required", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = Color(0xFFEF4444))
-                            Text("Allow notifications to receive alerts on Android 13+", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Button(
-                            onClick = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444)),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text("Allow", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                        }
-                    }
-                }
-            }
+        // Notification Health & Fix Card (Live permission, exact alarm, battery, instant & 10s tests)
+        item {
+            NotificationHealthFixCard()
         }
 
-        // Master Toggle + Send Test Notification
+        // Master Toggle
         item {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -1378,47 +1349,20 @@ fun NotificationSettingsScreen(viewModel: ExpenseViewModel) {
                 border = BorderStroke(1.dp, if (settings.masterEnabled) Color(0xFF2563EB) else MaterialTheme.colorScheme.outline),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Master Notifications", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("Enable or pause all ExpensePro alerts", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(
-                            checked = settings.masterEnabled,
-                            onCheckedChange = { updateSettings(settings.copy(masterEnabled = it)) },
-                            modifier = Modifier.testTag("notif_master_switch")
-                        )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Master Notifications", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Enable or pause all ExpensePro alerts", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-
-                    Button(
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !NotificationHelper.hasNotificationPermission(context)) {
-                                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                val sent = NotificationHelper.sendTestNotification(context)
-                                Toast.makeText(
-                                    context,
-                                    if (sent) "Test notification sent!" else "Enable notifications in phone settings",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 46.dp)
-                            .testTag("send_test_notification_button")
-                    ) {
-                        Icon(Icons.Default.NotificationsActive, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Send Test Notification", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                    }
+                    Switch(
+                        checked = settings.masterEnabled,
+                        onCheckedChange = { updateSettings(settings.copy(masterEnabled = it)) },
+                        modifier = Modifier.testTag("notif_master_switch")
+                    )
                 }
             }
         }

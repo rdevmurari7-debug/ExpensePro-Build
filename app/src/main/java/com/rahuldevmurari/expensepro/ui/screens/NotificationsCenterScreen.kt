@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.R
+import com.rahuldevmurari.expensepro.ui.components.NotificationHealthFixCard
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import java.net.URLEncoder
@@ -149,6 +150,11 @@ fun NotificationsScreen(viewModel: ExpenseViewModel) {
                     }
                 }
             }
+        }
+
+        // Notification Health & Fix Card (Live permission, exact alarm, battery, instant & 10s tests)
+        item(key = "notif_health_fix_card") {
+            NotificationHealthFixCard()
         }
 
         // Pending Incoming Family Invites Banner (Unmissable, 1-Tap Accept / Decline in place)

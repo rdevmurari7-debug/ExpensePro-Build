@@ -960,7 +960,7 @@ class FirestoreSyncManager(
                 )
                 uploadTransaction(tx)
                 uploadRecurringEntry(entry.copy(lastPostedMonth = currentYm))
-                NotificationHelper.notifyRecurringPosted(appContext, entry.title, entry.amount, entry.type)
+                NotificationHelper.notifyRecurringPosted(appContext, entry.title, entry.amount, entry.type, recId = entry.id, ym = currentYm)
             }
         }
     }

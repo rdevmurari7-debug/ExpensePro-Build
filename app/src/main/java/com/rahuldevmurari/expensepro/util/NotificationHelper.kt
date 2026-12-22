@@ -1,20 +1,21 @@
 package com.rahuldevmurari.expensepro.util
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.rahuldevmurari.expensepro.MainActivity
 import com.rahuldevmurari.expensepro.R
-import com.rahuldevmurari.expensepro.data.model.TransactionEntity
-import java.text.NumberFormat
 import java.util.Locale
 
 data class NotificationSettings(
@@ -36,19 +37,51 @@ data class NotificationSettings(
 )
 
 object NotificationHelper {
+    const val CHANNEL_REMINDERS = "expensepro_reminders"
+    const val CHANNEL_FAMILY = "expensepro_family"
+    const val CHANNEL_FAMILY_INVITES = CHANNEL_FAMILY
+    const val CHANNEL_ADMIN_PAYMENTS = "expensepro_admin_payments"
     const val CHANNEL_INSTANT = "instant_alerts"
-    const val CHANNEL_REMINDERS = "reminders_channel"
     const val CHANNEL_SUMMARY = "summary_milestones"
-    const val CHANNEL_FAMILY_INVITES = "family_invites_channel"
+
+    private const val GROUP_REMINDERS = "com.rahuldevmurari.expensepro.GROUP_REMINDERS"
+    private const val GROUP_FAMILY = "com.rahuldevmurari.expensepro.GROUP_FAMILY"
+    private const val GROUP_PAYMENTS = "com.rahuldevmurari.expensepro.GROUP_PAYMENTS"
+
+    private const val SUMMARY_ID_REMINDERS = 9101
+    private const val SUMMARY_ID_FAMILY = 9102
+    private const val SUMMARY_ID_PAYMENTS = 9103
+    private const val GROUP_SUMMARY_THRESHOLD = 3
 
     const val EXTRA_OPEN_SCREEN = "extra_open_screen"
     const val EXTRA_WARRANTY_ID = "extra_warranty_id"
     const val EXTRA_INVITE_ID = "extra_invite_id"
     const val EXTRA_INVITE_CODE = "extra_invite_code"
     const val NOTIFICATION_ID_APP_UPDATE = 5501
+    private const val NOTIFICATION_ID_TEST_INSTANT = 9999
+    private const val NOTIFICATION_ID_TEST_DELAYED = 9998
     private const val PREFS_NAME = "expensepro_notif_prefs"
 
     private fun fmtInr(amount: Double): String = MoneyAndDateUtils.formatInrSmart(amount)
+
+    private fun localizedContext(context: Context): Context {
+        val base = context.applicationContext ?: context
+        return try {
+            AppLanguageManager.wrapContext(base)
+        } catch (_: Throwable) {
+            base
+        }
+    }
+
+    /**
+     * Generates a deterministic, positive notification ID >= 20_000 so individual
+     * reminders, invites, and payment events never overwrite each other or collide
+     * with fixed summary/system notification IDs.
+     */
+    fun stableNotificationId(key: String): Int {
+        val positive = key.hashCode() and 0x7FFFFFFF
+        return 20_000 + (positive % 1_000_000_000)
+    }
 
     fun loadSettings(context: Context): NotificationSettings {
         return try {
@@ -118,57 +151,163 @@ object NotificationHelper {
     }
 
     /**
-     * Creates 3 NotificationChannels strictly on Android 8.0+ (API 26+).
+     * Creates separate high-priority NotificationChannels on Android 8.0+ (API 26+).
      * Safely skipped on Android 6.0 / 7.0 (API 23-25).
      */
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
-                val nm = (context.applicationContext ?: context).getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                val appCtx = context.applicationContext ?: context
+                val locCtx = localizedContext(appCtx)
+                val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     ?: return
 
-                val instantChannel = NotificationChannel(
-                    CHANNEL_INSTANT,
-                    "Instant Alerts",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "Budget alerts, high expense, low balance, auto-recurring & family alerts"
-                    enableVibration(true)
-                }
+                val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val audioAttrs = AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .build()
 
                 val remindersChannel = NotificationChannel(
                     CHANNEL_REMINDERS,
-                    "Reminders & Udhaar",
+                    locCtx.getString(R.string.notif_channel_reminders_name),
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Daily Hisab reminder, safe-to-spend, Udhaar overdue & upcoming bills/EMI"
+                    description = locCtx.getString(R.string.notif_channel_reminders_desc)
                     enableVibration(true)
+                    setSound(soundUri, audioAttrs)
+                }
+
+                val familyChannel = NotificationChannel(
+                    CHANNEL_FAMILY,
+                    locCtx.getString(R.string.notif_channel_family_name),
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = locCtx.getString(R.string.notif_channel_family_desc)
+                    enableVibration(true)
+                    setSound(soundUri, audioAttrs)
+                }
+
+                val adminPaymentsChannel = NotificationChannel(
+                    CHANNEL_ADMIN_PAYMENTS,
+                    locCtx.getString(R.string.notif_channel_admin_payments_name),
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = locCtx.getString(R.string.notif_channel_admin_payments_desc)
+                    enableVibration(true)
+                    setSound(soundUri, audioAttrs)
+                }
+
+                val instantChannel = NotificationChannel(
+                    CHANNEL_INSTANT,
+                    locCtx.getString(R.string.notif_channel_instant_name),
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = locCtx.getString(R.string.notif_channel_instant_desc)
+                    enableVibration(true)
+                    setSound(soundUri, audioAttrs)
                 }
 
                 val summaryChannel = NotificationChannel(
                     CHANNEL_SUMMARY,
-                    "Summaries & Milestones",
+                    locCtx.getString(R.string.notif_channel_summary_name),
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Gullak milestones, mileage updates, weekly & monthly PDF summaries"
+                    description = locCtx.getString(R.string.notif_channel_summary_desc)
                 }
 
-                val familyInvitesChannel = NotificationChannel(
-                    CHANNEL_FAMILY_INVITES,
-                    "Family Invites",
-                    NotificationManager.IMPORTANCE_HIGH
-                ).apply {
-                    description = "High-priority alerts when a partner or family member invites you"
-                    enableVibration(true)
-                }
-
-                nm.createNotificationChannel(instantChannel)
                 nm.createNotificationChannel(remindersChannel)
+                nm.createNotificationChannel(familyChannel)
+                nm.createNotificationChannel(adminPaymentsChannel)
+                nm.createNotificationChannel(instantChannel)
                 nm.createNotificationChannel(summaryChannel)
-                nm.createNotificationChannel(familyInvitesChannel)
             } catch (t: Throwable) {
                 StartupSafety.recordException("NotificationHelper", "Failed to create notification channels", t)
             }
+        }
+    }
+
+    private fun defaultGroupForChannel(channelId: String): String? = when (channelId) {
+        CHANNEL_REMINDERS -> GROUP_REMINDERS
+        CHANNEL_FAMILY -> GROUP_FAMILY
+        CHANNEL_ADMIN_PAYMENTS -> GROUP_PAYMENTS
+        else -> null
+    }
+
+    private fun summaryIdForGroup(groupKey: String): Int? = when (groupKey) {
+        GROUP_REMINDERS -> SUMMARY_ID_REMINDERS
+        GROUP_FAMILY -> SUMMARY_ID_FAMILY
+        GROUP_PAYMENTS -> SUMMARY_ID_PAYMENTS
+        else -> null
+    }
+
+    private fun defaultScreenForGroup(groupKey: String): String = when (groupKey) {
+        GROUP_FAMILY -> "partner"
+        GROUP_PAYMENTS -> "notifications"
+        else -> "notifications"
+    }
+
+    /**
+     * Posts a group summary ONLY when 3 or more active notifications exist in the group;
+     * cancels the summary notification if count drops below 3.
+     */
+    private fun updateGroupSummary(appCtx: Context, groupKey: String, channelId: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val summaryId = summaryIdForGroup(groupKey) ?: return
+        try {
+            val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val children = nm.activeNotifications.orEmpty().filter { sbn ->
+                sbn.groupKey != null &&
+                    sbn.notification.group == groupKey &&
+                    (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0 &&
+                    sbn.id != summaryId
+            }
+
+            if (children.size < GROUP_SUMMARY_THRESHOLD) {
+                nm.cancel(summaryId)
+                return
+            }
+
+            val locCtx = localizedContext(appCtx)
+            val title = when (groupKey) {
+                GROUP_FAMILY -> locCtx.getString(R.string.notif_group_summary_family, children.size)
+                GROUP_PAYMENTS -> locCtx.getString(R.string.notif_group_summary_payments, children.size)
+                else -> locCtx.getString(R.string.notif_group_summary_reminders, children.size)
+            }
+            val body = locCtx.getString(R.string.notif_group_summary_body)
+
+            val inboxStyle = NotificationCompat.InboxStyle().setSummaryText(title)
+            children.take(5).forEach { sbn ->
+                val childTitle = sbn.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                if (childTitle.isNotBlank()) inboxStyle.addLine(childTitle)
+            }
+
+            val tapIntent = Intent(appCtx, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_SCREEN, defaultScreenForGroup(groupKey))
+            }
+            val pi = PendingIntent.getActivity(
+                appCtx,
+                summaryId,
+                tapIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val summary = NotificationCompat.Builder(appCtx, channelId)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(inboxStyle)
+                .setGroup(groupKey)
+                .setGroupSummary(true)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+                .build()
+
+            NotificationManagerCompat.from(appCtx).notify(summaryId, summary)
+        } catch (_: Throwable) {
         }
     }
 
@@ -182,9 +321,11 @@ object NotificationHelper {
         bypassMasterCheck: Boolean = false,
         extraWarrantyId: String? = null,
         extraInviteId: String? = null,
-        extraInviteCode: String? = null
+        extraInviteCode: String? = null,
+        groupKey: String? = defaultGroupForChannel(channelId),
+        enableGrouping: Boolean = true
     ): Boolean {
-        val appCtx = context.applicationContext
+        val appCtx = context.applicationContext ?: context
         val settings = loadSettings(appCtx)
         if (!bypassMasterCheck && !settings.masterEnabled) return false
 
@@ -225,6 +366,12 @@ object NotificationHelper {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
 
+        val effectiveGroup = if (enableGrouping) groupKey else null
+        if (!effectiveGroup.isNullOrBlank()) {
+            builder.setGroup(effectiveGroup)
+            builder.setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+        }
+
         // Android 6.0 - 7.1 (API 23-25) compatibility: explicitly set priority & sound/vibration defaults
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             builder.setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -238,6 +385,9 @@ object NotificationHelper {
 
         return try {
             NotificationManagerCompat.from(appCtx).notify(notificationId, builder.build())
+            if (!effectiveGroup.isNullOrBlank()) {
+                updateGroupSummary(appCtx, effectiveGroup, channelId)
+            }
             true
         } catch (_: SecurityException) {
             false
@@ -246,20 +396,70 @@ object NotificationHelper {
         }
     }
 
-    // --- Instant Alerts (New + Old) ---
+    private fun cancelWithGroupRefresh(context: Context, notificationIds: List<Int>, channelId: String) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            val mgr = NotificationManagerCompat.from(appCtx)
+            notificationIds.forEach { mgr.cancel(it) }
+            defaultGroupForChannel(channelId)?.let { updateGroupSummary(appCtx, it, channelId) }
+        } catch (_: Exception) {
+        }
+    }
 
-    fun notifyRecurringPosted(context: Context, title: String, amount: Double, type: String) {
+    // --- Instant Alerts ---
+
+    fun notifyRecurringPosted(
+        context: Context,
+        title: String,
+        amount: Double,
+        type: String,
+        recId: String = "",
+        ym: String = ""
+    ) {
         val s = loadSettings(context)
         if (!s.masterEnabled || !s.recurringAlerts) return
         val label = if (type == "Income") "Credit" else "Debit"
+        val idKey = if (recId.isNotBlank()) "rec_posted_${recId}_${ym.ifBlank { "now" }}" else "rec_posted_${title}_${ym.ifBlank { System.currentTimeMillis() / 60000 }}"
         showNotification(
             context = context,
             channelId = CHANNEL_INSTANT,
-            notificationId = ("rec_$title").hashCode(),
+            notificationId = stableNotificationId(idKey),
             title = "Auto-Entry Added ($label)",
             body = "Auto-Entry Added: ${fmtInr(amount)} for $title",
             openScreen = "recurring"
         )
+    }
+
+    fun notifyRecurringReminder(
+        context: Context,
+        recId: String,
+        title: String,
+        amount: Double,
+        type: String,
+        dayOfMonth: Int
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.recurringAlerts) return
+        val locCtx = localizedContext(context)
+        val nTitle = locCtx.getString(R.string.rec_notif_title, title)
+        val nBody = locCtx.getString(R.string.rec_notif_body, title, type, fmtInr(amount), dayOfMonth)
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = stableNotificationId("rec_rem_${recId}_$dayOfMonth"),
+            title = nTitle,
+            body = nBody,
+            openScreen = "recurring"
+        )
+    }
+
+    fun cancelRecurringNotifications(context: Context, recId: String, dayOfMonth: Int = -1) {
+        val ids = if (dayOfMonth in 1..31) {
+            listOf(stableNotificationId("rec_rem_${recId}_$dayOfMonth"))
+        } else {
+            (1..28).map { stableNotificationId("rec_rem_${recId}_$it") }
+        }
+        cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
     }
 
     fun notifyUdhaarPartialPayment(
@@ -279,11 +479,38 @@ object NotificationHelper {
         showNotification(
             context = context,
             channelId = CHANNEL_INSTANT,
-            notificationId = ("ud_part_$personName").hashCode(),
+            notificationId = stableNotificationId("ud_part_${personName}_${System.currentTimeMillis() / 1000}"),
             title = if (isSettled) "Udhaar Settled ✅" else "Udhaar Part Payment",
             body = msg,
             openScreen = "udhaar"
         )
+    }
+
+    fun notifyUdhaarSingleOverdue(
+        context: Context,
+        udhaarId: String,
+        personName: String,
+        remainingAmount: Double,
+        daysOld: Int
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.udhaarOverdue) return
+        val locCtx = localizedContext(context)
+        val nTitle = locCtx.getString(R.string.udhaar_notif_single_title, personName, daysOld)
+        val nBody = locCtx.getString(R.string.udhaar_notif_single_body, personName, fmtInr(remainingAmount))
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = stableNotificationId("ud_${udhaarId}_$daysOld"),
+            title = nTitle,
+            body = nBody,
+            openScreen = "udhaar"
+        )
+    }
+
+    fun cancelUdhaarNotifications(context: Context, udhaarId: String) {
+        val ids = listOf(7, 15).map { stableNotificationId("ud_${udhaarId}_$it") }
+        cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
     }
 
     fun notifyGroupSplitAdded(context: Context, totalAmount: Double, personCount: Int, note: String) {
@@ -292,7 +519,7 @@ object NotificationHelper {
         showNotification(
             context = context,
             channelId = CHANNEL_INSTANT,
-            notificationId = ("split_${System.currentTimeMillis() / 1000}").hashCode(),
+            notificationId = stableNotificationId("split_${System.currentTimeMillis() / 1000}"),
             title = "Group Bill Split Added",
             body = "${fmtInr(totalAmount)} split across $personCount people (${note.ifBlank { "Group Split" }}) added to Udhaar.",
             openScreen = "udhaar"
@@ -316,7 +543,7 @@ object NotificationHelper {
         showNotification(
             context = context,
             channelId = CHANNEL_SUMMARY,
-            notificationId = ("fuel_$vehicleName").hashCode(),
+            notificationId = stableNotificationId("fuel_$vehicleName"),
             title = "$vehicleName Mileage Update ⛽",
             body = "$mileagePart | Monthly Fuel: ${fmtInr(monthlyFuelTotal)}",
             openScreen = "fuel_mileage"
@@ -330,21 +557,28 @@ object NotificationHelper {
         showNotification(
             context = context,
             channelId = CHANNEL_INSTANT,
-            notificationId = ("budget_$category").hashCode(),
+            notificationId = stableNotificationId("budget_${category}_$percent"),
             title = title,
             body = "Spent ${fmtInr(spent)} of ${fmtInr(limit)} monthly limit.",
             openScreen = "budgets"
         )
     }
 
-    fun notifyHighExpense(context: Context, amount: Double, category: String, note: String) {
+    fun notifyHighExpense(
+        context: Context,
+        amount: Double,
+        category: String,
+        note: String,
+        txId: String = ""
+    ) {
         val s = loadSettings(context)
         if (!s.masterEnabled || !s.highExpense) return
         if (amount < s.highExpenseLimit) return
+        val idKey = if (txId.isNotBlank()) "high_$txId" else "high_${amount}_${category}_${System.currentTimeMillis() / 1000}"
         showNotification(
             context = context,
             channelId = CHANNEL_INSTANT,
-            notificationId = 4101,
+            notificationId = stableNotificationId(idKey),
             title = "High Expense Alert (${fmtInr(amount)})",
             body = "${note.ifBlank { category }} crossed your ${fmtInr(s.highExpenseLimit)} threshold.",
             openScreen = "finance"
@@ -377,7 +611,7 @@ object NotificationHelper {
         showNotification(
             context = context,
             channelId = CHANNEL_SUMMARY,
-            notificationId = ("gullak_${goalTitle}_$percent").hashCode(),
+            notificationId = stableNotificationId("gullak_${goalTitle}_$percent"),
             title = "Gullak $percent% Reached! $emoji",
             body = "$goalTitle: ${fmtInr(saved)} saved out of ${fmtInr(target)}. Keep going!",
             openScreen = "goals"
@@ -403,22 +637,116 @@ object NotificationHelper {
         )
     }
 
-    fun notifyUpcomingDue(context: Context, title: String, amount: Double, daysLeft: Int) {
+    fun notifyUpcomingDue(
+        context: Context,
+        title: String,
+        amount: Double,
+        daysLeft: Int,
+        itemId: String = "",
+        dueDate: String = ""
+    ) {
         val s = loadSettings(context)
         if (!s.masterEnabled || !s.upcomingBills) return
-        val whenLabel = when (daysLeft) {
-            0 -> "due TODAY"
-            1 -> "due TOMORROW"
-            else -> "due in $daysLeft days"
+        val locCtx = localizedContext(context)
+        val nTitle = when (daysLeft) {
+            0 -> locCtx.getString(R.string.up_notif_title_today, title)
+            1 -> locCtx.getString(R.string.up_notif_title_tomorrow, title)
+            else -> locCtx.getString(R.string.up_notif_title_days, title, daysLeft)
         }
+        val displayDate = if (dueDate.isNotBlank()) WarrantyVaultHelper.formatDisplayDate(dueDate) else when (daysLeft) {
+            0 -> "Today"
+            1 -> "Tomorrow"
+            else -> "in $daysLeft days"
+        }
+        val nBody = locCtx.getString(R.string.up_notif_body, title, fmtInr(amount), displayDate)
+        val idKey = if (itemId.isNotBlank()) "up_${itemId}_$daysLeft" else "up_${title}_$daysLeft"
         showNotification(
             context = context,
             channelId = CHANNEL_REMINDERS,
-            notificationId = ("up_${title}_$daysLeft").hashCode(),
-            title = "Upcoming Bill Reminder",
-            body = "$title (${fmtInr(amount)}) is $whenLabel.",
+            notificationId = stableNotificationId(idKey),
+            title = nTitle,
+            body = nBody,
             openScreen = "upcoming"
         )
+    }
+
+    fun cancelUpcomingNotifications(context: Context, itemId: String) {
+        val ids = listOf(3, 1, 0).map { stableNotificationId("up_${itemId}_$it") }
+        cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
+    }
+
+    fun notifySubscriptionRenewal(
+        context: Context,
+        subId: String,
+        name: String,
+        amount: Double,
+        daysLeft: Int,
+        renewalDate: String
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.upcomingBills) return
+        val locCtx = localizedContext(context)
+        val displayDate = if (renewalDate.isNotBlank()) WarrantyVaultHelper.formatDisplayDate(renewalDate) else when (daysLeft) {
+            0 -> "Today"
+            1 -> "Tomorrow"
+            else -> "in $daysLeft days"
+        }
+        val nTitle = when (daysLeft) {
+            0 -> locCtx.getString(R.string.sub_notif_title_today, name)
+            1 -> locCtx.getString(R.string.sub_notif_title_tomorrow, name)
+            else -> locCtx.getString(R.string.sub_notif_title_days, name, daysLeft)
+        }
+        val nBody = locCtx.getString(R.string.sub_notif_body, name, fmtInr(amount), displayDate)
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = stableNotificationId("sub_${subId}_$daysLeft"),
+            title = nTitle,
+            body = nBody,
+            openScreen = "subscriptions"
+        )
+    }
+
+    fun cancelSubscriptionNotifications(context: Context, subId: String) {
+        val ids = listOf(3, 1, 0).map { stableNotificationId("sub_${subId}_$it") }
+        cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
+    }
+
+    fun notifyLoanEmiDue(
+        context: Context,
+        loanId: String,
+        loanName: String,
+        emiAmount: Double,
+        daysLeft: Int,
+        dueDate: String
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.upcomingBills) return
+        val locCtx = localizedContext(context)
+        val displayDate = if (dueDate.isNotBlank()) WarrantyVaultHelper.formatDisplayDate(dueDate) else when (daysLeft) {
+            0 -> "Today"
+            1 -> "Tomorrow"
+            else -> "in $daysLeft days"
+        }
+        val nTitle = when (daysLeft) {
+            0 -> locCtx.getString(R.string.loan_notif_title_today, loanName)
+            1 -> locCtx.getString(R.string.loan_notif_title_tomorrow, loanName)
+            else -> locCtx.getString(R.string.loan_notif_title_days, loanName, daysLeft)
+        }
+        val nBody = locCtx.getString(R.string.loan_notif_body, loanName, fmtInr(emiAmount), displayDate)
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = stableNotificationId("loan_${loanId}_$daysLeft"),
+            title = nTitle,
+            body = nBody,
+            openScreen = "loans"
+        )
+    }
+
+    fun cancelLoanNotifications(context: Context, loanId: String) {
+        val ids = listOf(3, 1, 0).map { stableNotificationId("loan_${loanId}_$it") }
+        cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
     }
 
     fun notifyDailyHisabReminder(context: Context) {
@@ -479,7 +807,7 @@ object NotificationHelper {
      */
     fun clearUpdateNotifications(context: Context) {
         try {
-            val appCtx = context.applicationContext
+            val appCtx = context.applicationContext ?: context
             NotificationManagerCompat.from(appCtx).cancel(NOTIFICATION_ID_APP_UPDATE)
             val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -499,13 +827,23 @@ object NotificationHelper {
         }
     }
 
-    fun notifyFamilyTransaction(context: Context, addedBy: String, amount: Double, category: String, note: String) {
+    // --- Family & Partner Alerts (High-Priority Separate Channel) ---
+
+    fun notifyFamilyTransaction(
+        context: Context,
+        addedBy: String,
+        amount: Double,
+        category: String,
+        note: String,
+        txId: String = ""
+    ) {
         val s = loadSettings(context)
         if (!s.masterEnabled || !s.smsFamilyAlerts) return
+        val idKey = if (txId.isNotBlank()) "fam_tx_$txId" else "fam_${addedBy}_${amount}_${System.currentTimeMillis() / 1000}"
         showNotification(
             context = context,
-            channelId = CHANNEL_INSTANT,
-            notificationId = ("fam_${addedBy}_${amount}_${System.currentTimeMillis() / 10000}").hashCode(),
+            channelId = CHANNEL_FAMILY,
+            notificationId = stableNotificationId(idKey),
             title = "Family Room Update 👨‍👩‍👧‍👦",
             body = "$addedBy added ${fmtInr(amount)} for ${note.ifBlank { category }}.",
             openScreen = "partner"
@@ -523,19 +861,15 @@ object NotificationHelper {
         if (!s.masterEnabled) return
         val markerKey = "fam_inv_notified_$inviteId"
         if (hasSentMarker(context, markerKey, "1")) return
-        val localizedCtx = try {
-            AppLanguageManager.wrapContext(context.applicationContext ?: context)
-        } catch (_: Throwable) {
-            context
-        }
+        val locCtx = localizedContext(context)
         val safeName = fromName.ifBlank { "Family Member" }
         val safeGroup = groupName.ifBlank { "Family Group" }
-        val title = localizedCtx.getString(R.string.family_notif_invite_title, safeName)
-        val body = localizedCtx.getString(R.string.family_notif_invite_body, safeName, safeGroup, inviteCode)
+        val title = locCtx.getString(R.string.family_notif_invite_title, safeName)
+        val body = locCtx.getString(R.string.family_notif_invite_body, safeName, safeGroup, inviteCode)
         val shown = showNotification(
             context = context,
-            channelId = CHANNEL_FAMILY_INVITES,
-            notificationId = ("fam_inv_$inviteId").hashCode(),
+            channelId = CHANNEL_FAMILY,
+            notificationId = stableNotificationId("fam_inv_$inviteId"),
             title = title,
             body = body,
             openScreen = "partner",
@@ -547,6 +881,87 @@ object NotificationHelper {
         }
     }
 
+    // --- Admin & Payment Updates (High-Priority Separate Channel) ---
+
+    fun notifyAdminNewPayment(
+        context: Context,
+        paymentId: String,
+        userName: String,
+        planName: String,
+        amount: Double,
+        isLegacyRequest: Boolean = false
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled) return
+        val prefix = if (isLegacyRequest) "admin_req" else "admin_pay"
+        val markerKey = "${prefix}_notified_$paymentId"
+        if (hasSentMarker(context, markerKey, "1")) return
+        val locCtx = localizedContext(context)
+        val safeUser = userName.ifBlank { "User" }
+        val safePlan = planName.ifBlank { "Plan" }
+        val title = locCtx.getString(R.string.admin_notif_new_payment_title, safePlan)
+        val body = locCtx.getString(R.string.admin_notif_new_payment_body, safeUser, fmtInr(amount), safePlan)
+        val shown = showNotification(
+            context = context,
+            channelId = CHANNEL_ADMIN_PAYMENTS,
+            notificationId = stableNotificationId("${prefix}_$paymentId"),
+            title = title,
+            body = body,
+            openScreen = "admin_desk"
+        )
+        if (shown) {
+            markSent(context, markerKey, "1")
+        }
+    }
+
+    fun notifyPaymentStatusUpdate(
+        context: Context,
+        paymentId: String,
+        planName: String,
+        amount: Double,
+        status: String,
+        adminNote: String = ""
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled) return
+        val normalized = status.trim().uppercase(Locale.US)
+        if (normalized.isBlank()) return
+        val markerKey = "user_pay_status_${paymentId}_$normalized"
+        if (hasSentMarker(context, markerKey, "1")) return
+
+        val locCtx = localizedContext(context)
+        val safePlan = planName.ifBlank { "Plan" }
+        val formattedAmt = fmtInr(amount)
+        val isApproved = normalized == "VERIFIED" || normalized == "APPROVED" || normalized == "PAID" || normalized == "ACTIVE"
+        val isRejected = normalized == "REJECTED" || normalized == "DECLINED"
+
+        val title = when {
+            isApproved -> locCtx.getString(R.string.pay_notif_status_verified_title, safePlan)
+            isRejected -> locCtx.getString(R.string.pay_notif_status_rejected_title, safePlan)
+            else -> locCtx.getString(R.string.pay_notif_status_pending_title, safePlan)
+        }
+        val extraNote = if (adminNote.isNotBlank()) " ($adminNote)" else ""
+        val body = when {
+            isApproved -> locCtx.getString(R.string.pay_notif_status_body_verified, safePlan, formattedAmt)
+            isRejected -> locCtx.getString(R.string.pay_notif_status_body_rejected, safePlan, formattedAmt, extraNote)
+            else -> locCtx.getString(R.string.pay_notif_status_body_pending, safePlan, formattedAmt)
+        }
+
+        val shown = showNotification(
+            context = context,
+            channelId = CHANNEL_ADMIN_PAYMENTS,
+            notificationId = stableNotificationId("pay_stat_${paymentId}_$normalized"),
+            title = title,
+            body = body,
+            openScreen = "notifications"
+        )
+        if (shown) {
+            markSent(context, markerKey, "1")
+        }
+    }
+
+    // --- Smart Folder Reminders ---
+
     fun notifyWarrantyExpiry(
         context: Context,
         warrantyId: String,
@@ -556,26 +971,22 @@ object NotificationHelper {
     ) {
         val s = loadSettings(context)
         if (!s.masterEnabled) return
-        val localizedCtx = try {
-            AppLanguageManager.wrapContext(context.applicationContext ?: context)
-        } catch (_: Throwable) {
-            context
-        }
+        val locCtx = localizedContext(context)
         val displayDate = WarrantyVaultHelper.formatDisplayDate(expiryDate)
         val title = when (daysBefore) {
-            0 -> localizedCtx.getString(R.string.warranty_notif_title_today, productName)
-            1 -> localizedCtx.getString(R.string.warranty_notif_title_tomorrow, productName)
-            else -> localizedCtx.getString(R.string.warranty_notif_title_days, productName, daysBefore)
+            0 -> locCtx.getString(R.string.warranty_notif_title_today, productName)
+            1 -> locCtx.getString(R.string.warranty_notif_title_tomorrow, productName)
+            else -> locCtx.getString(R.string.warranty_notif_title_days, productName, daysBefore)
         }
         val body = when (daysBefore) {
-            0 -> localizedCtx.getString(R.string.warranty_notif_body_today, productName, displayDate)
-            1 -> localizedCtx.getString(R.string.warranty_notif_body_tomorrow, productName, displayDate)
-            else -> localizedCtx.getString(R.string.warranty_notif_body_days, productName, daysBefore, displayDate)
+            0 -> locCtx.getString(R.string.warranty_notif_body_today, productName, displayDate)
+            1 -> locCtx.getString(R.string.warranty_notif_body_tomorrow, productName, displayDate)
+            else -> locCtx.getString(R.string.warranty_notif_body_days, productName, daysBefore, displayDate)
         }
         showNotification(
             context = context,
             channelId = CHANNEL_REMINDERS,
-            notificationId = ("war_${warrantyId}_$daysBefore").hashCode(),
+            notificationId = stableNotificationId("war_${warrantyId}_$daysBefore"),
             title = title,
             body = body,
             openScreen = "warranty_vault",
@@ -584,13 +995,8 @@ object NotificationHelper {
     }
 
     fun cancelWarrantyReminderNotifications(context: Context, warrantyId: String) {
-        try {
-            val mgr = NotificationManagerCompat.from(context.applicationContext ?: context)
-            listOf(15, 7, 1, 0).forEach { d ->
-                mgr.cancel(("war_${warrantyId}_$d").hashCode())
-            }
-        } catch (_: Exception) {
-        }
+        val ids = listOf(15, 7, 1, 0).map { stableNotificationId("war_${warrantyId}_$it") }
+        cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
     }
 
     fun notifyInvestmentAlert(
@@ -603,35 +1009,31 @@ object NotificationHelper {
     ) {
         val s = loadSettings(context)
         if (!s.masterEnabled) return
-        val localizedCtx = try {
-            AppLanguageManager.wrapContext(context.applicationContext ?: context)
-        } catch (_: Throwable) {
-            context
-        }
+        val locCtx = localizedContext(context)
         val displayDate = WarrantyVaultHelper.formatDisplayDate(targetDate)
         val title = if (isMaturity) {
             when (daysBefore) {
-                0 -> localizedCtx.getString(R.string.inv_notif_mat_title_today, name)
-                1 -> localizedCtx.getString(R.string.inv_notif_mat_title_tomorrow, name)
-                else -> localizedCtx.getString(R.string.inv_notif_mat_title_days, name, daysBefore)
+                0 -> locCtx.getString(R.string.inv_notif_mat_title_today, name)
+                1 -> locCtx.getString(R.string.inv_notif_mat_title_tomorrow, name)
+                else -> locCtx.getString(R.string.inv_notif_mat_title_days, name, daysBefore)
             }
         } else {
             when (daysBefore) {
-                0 -> localizedCtx.getString(R.string.inv_notif_due_title_today, name)
-                1 -> localizedCtx.getString(R.string.inv_notif_due_title_tomorrow, name)
-                else -> localizedCtx.getString(R.string.inv_notif_due_title_days, name, daysBefore)
+                0 -> locCtx.getString(R.string.inv_notif_due_title_today, name)
+                1 -> locCtx.getString(R.string.inv_notif_due_title_tomorrow, name)
+                else -> locCtx.getString(R.string.inv_notif_due_title_days, name, daysBefore)
             }
         }
         val body = if (isMaturity) {
-            localizedCtx.getString(R.string.inv_notif_mat_body, name, displayDate)
+            locCtx.getString(R.string.inv_notif_mat_body, name, displayDate)
         } else {
-            localizedCtx.getString(R.string.inv_notif_due_body, name, displayDate)
+            locCtx.getString(R.string.inv_notif_due_body, name, displayDate)
         }
         val kindTag = if (isMaturity) "mat" else "due"
         showNotification(
             context = context,
             channelId = CHANNEL_REMINDERS,
-            notificationId = ("inv_${investmentId}_${kindTag}_$daysBefore").hashCode(),
+            notificationId = stableNotificationId("inv_${investmentId}_${kindTag}_$daysBefore"),
             title = title,
             body = body,
             openScreen = "investments"
@@ -639,14 +1041,12 @@ object NotificationHelper {
     }
 
     fun cancelInvestmentNotifications(context: Context, investmentId: String) {
-        try {
-            val mgr = NotificationManagerCompat.from(context.applicationContext ?: context)
-            listOf(15, 7, 3, 1, 0).forEach { d ->
-                mgr.cancel(("inv_${investmentId}_due_$d").hashCode())
-                mgr.cancel(("inv_${investmentId}_mat_$d").hashCode())
-            }
-        } catch (_: Exception) {
+        val ids = mutableListOf<Int>()
+        listOf(15, 7, 3, 1, 0).forEach { d ->
+            ids.add(stableNotificationId("inv_${investmentId}_due_$d"))
+            ids.add(stableNotificationId("inv_${investmentId}_mat_$d"))
         }
+        cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
     }
 
     fun notifyCreditCardDue(
@@ -660,27 +1060,23 @@ object NotificationHelper {
     ) {
         val s = loadSettings(context)
         if (!s.masterEnabled) return
-        val localizedCtx = try {
-            AppLanguageManager.wrapContext(context.applicationContext ?: context)
-        } catch (_: Throwable) {
-            context
-        }
+        val locCtx = localizedContext(context)
         val cardLabel = if (last4.isNotBlank()) "$cardName (••$last4)" else cardName
         val displayDate = WarrantyVaultHelper.formatDisplayDate(dueDate)
         val title = when (daysBefore) {
-            0 -> localizedCtx.getString(R.string.cc_notif_title_today, cardLabel)
-            1 -> localizedCtx.getString(R.string.cc_notif_title_tomorrow, cardLabel)
-            else -> localizedCtx.getString(R.string.cc_notif_title_days, cardLabel, daysBefore)
+            0 -> locCtx.getString(R.string.cc_notif_title_today, cardLabel)
+            1 -> locCtx.getString(R.string.cc_notif_title_tomorrow, cardLabel)
+            else -> locCtx.getString(R.string.cc_notif_title_days, cardLabel, daysBefore)
         }
         val body = if (billAmount > 0.0) {
-            localizedCtx.getString(R.string.cc_notif_body_amount, cardLabel, fmtInr(billAmount), displayDate)
+            locCtx.getString(R.string.cc_notif_body_amount, cardLabel, fmtInr(billAmount), displayDate)
         } else {
-            localizedCtx.getString(R.string.cc_notif_body_no_amount, cardLabel, displayDate)
+            locCtx.getString(R.string.cc_notif_body_no_amount, cardLabel, displayDate)
         }
         showNotification(
             context = context,
             channelId = CHANNEL_REMINDERS,
-            notificationId = ("cc_${billId}_$daysBefore").hashCode(),
+            notificationId = stableNotificationId("cc_${billId}_$daysBefore"),
             title = title,
             body = body,
             openScreen = "credit_card_bills"
@@ -688,13 +1084,8 @@ object NotificationHelper {
     }
 
     fun cancelCreditCardNotifications(context: Context, billId: String) {
-        try {
-            val mgr = NotificationManagerCompat.from(context.applicationContext ?: context)
-            listOf(7, 3, 1, 0).forEach { d ->
-                mgr.cancel(("cc_${billId}_$d").hashCode())
-            }
-        } catch (_: Exception) {
-        }
+        val ids = listOf(7, 3, 1, 0).map { stableNotificationId("cc_${billId}_$it") }
+        cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
     }
 
     fun notifyVehicleDocExpiry(
@@ -707,27 +1098,23 @@ object NotificationHelper {
     ) {
         val s = loadSettings(context)
         if (!s.masterEnabled) return
-        val localizedCtx = try {
-            AppLanguageManager.wrapContext(context.applicationContext ?: context)
-        } catch (_: Throwable) {
-            context
-        }
+        val locCtx = localizedContext(context)
         val label = "$titleText ($docType)"
         val displayDate = WarrantyVaultHelper.formatDisplayDate(expiryDate)
         val title = when (daysBefore) {
-            0 -> localizedCtx.getString(R.string.vdoc_notif_title_today, label)
-            1 -> localizedCtx.getString(R.string.vdoc_notif_title_tomorrow, label)
-            else -> localizedCtx.getString(R.string.vdoc_notif_title_days, label, daysBefore)
+            0 -> locCtx.getString(R.string.vdoc_notif_title_today, label)
+            1 -> locCtx.getString(R.string.vdoc_notif_title_tomorrow, label)
+            else -> locCtx.getString(R.string.vdoc_notif_title_days, label, daysBefore)
         }
         val body = when (daysBefore) {
-            0 -> localizedCtx.getString(R.string.vdoc_notif_body_today, label, displayDate)
-            1 -> localizedCtx.getString(R.string.vdoc_notif_body_tomorrow, label, displayDate)
-            else -> localizedCtx.getString(R.string.vdoc_notif_body_days, label, daysBefore, displayDate)
+            0 -> locCtx.getString(R.string.vdoc_notif_body_today, label, displayDate)
+            1 -> locCtx.getString(R.string.vdoc_notif_body_tomorrow, label, displayDate)
+            else -> locCtx.getString(R.string.vdoc_notif_body_days, label, daysBefore, displayDate)
         }
         showNotification(
             context = context,
             channelId = CHANNEL_REMINDERS,
-            notificationId = ("vdoc_${docId}_$daysBefore").hashCode(),
+            notificationId = stableNotificationId("vdoc_${docId}_$daysBefore"),
             title = title,
             body = body,
             openScreen = "vehicle_docs"
@@ -735,35 +1122,48 @@ object NotificationHelper {
     }
 
     fun cancelVehicleDocNotifications(context: Context, docId: String) {
-        try {
-            val mgr = NotificationManagerCompat.from(context.applicationContext ?: context)
-            listOf(15, 7, 3, 1, 0).forEach { d ->
-                mgr.cancel(("vdoc_${docId}_$d").hashCode())
-            }
-        } catch (_: Exception) {
-        }
+        val ids = listOf(15, 7, 3, 1, 0).map { stableNotificationId("vdoc_${docId}_$it") }
+        cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
     }
 
+    // --- Test Notifications ---
+
     fun sendTestNotification(context: Context): Boolean {
+        val locCtx = localizedContext(context)
         return showNotification(
             context = context,
-            channelId = CHANNEL_INSTANT,
-            notificationId = 9999,
-            title = "ExpensePro Alerts Active ✅",
-            body = "Your Android notifications are configured properly for Udhaar, Budgets, Recurring & Daily Reminders!",
-            openScreen = "notif_settings",
-            bypassMasterCheck = true
+            channelId = CHANNEL_REMINDERS,
+            notificationId = NOTIFICATION_ID_TEST_INSTANT,
+            title = locCtx.getString(R.string.notif_test_instant_title),
+            body = locCtx.getString(R.string.notif_test_instant_body),
+            openScreen = "notifications",
+            bypassMasterCheck = true,
+            enableGrouping = false
         )
     }
 
-    // Deduplication helpers for WorkManager daily/weekly/monthly alerts
+    fun notifyDelayedTestNotification(context: Context): Boolean {
+        val locCtx = localizedContext(context)
+        return showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = NOTIFICATION_ID_TEST_DELAYED,
+            title = locCtx.getString(R.string.notif_test_delayed_title),
+            body = locCtx.getString(R.string.notif_test_delayed_body),
+            openScreen = "notifications",
+            bypassMasterCheck = true,
+            enableGrouping = false
+        )
+    }
+
+    // Deduplication helpers for alarms, WorkManager & cloud event listeners
     fun hasSentMarker(context: Context, key: String, markerValue: String): Boolean {
-        val p = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val p = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return p.getString("sent_$key", "") == markerValue
     }
 
     fun markSent(context: Context, key: String, markerValue: String) {
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString("sent_$key", markerValue)
             .apply()

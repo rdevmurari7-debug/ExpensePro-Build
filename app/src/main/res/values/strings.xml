@@ -866,4 +866,81 @@
     <string name="settings_section_tools_reports">Tools &amp; Reports</string>
     <string name="settings_section_preferences_security">Preferences &amp; Security</string>
     <string name="settings_section_cloud_updates_support">Cloud, Updates &amp; Support</string>
+
+    <!-- Notification Engine v4.1 -->
+    <string name="notif_channel_reminders_name">Reminders &amp; Due Alerts</string>
+    <string name="notif_channel_reminders_desc">Bills, investments, warranties, vehicle documents, subscriptions, EMIs, and Udhaar reminders</string>
+    <string name="notif_channel_family_name">Family &amp; Partner Alerts</string>
+    <string name="notif_channel_family_desc">High-priority family invites and shared expense updates</string>
+    <string name="notif_channel_admin_payments_name">Subscription &amp; Payment Updates</string>
+    <string name="notif_channel_admin_payments_desc">Payment requests for admins and plan approval/rejection updates</string>
+    <string name="notif_channel_instant_name">Instant Alerts</string>
+    <string name="notif_channel_instant_desc">Budget alerts, high expense, low balance, and instant activity alerts</string>
+    <string name="notif_channel_summary_name">Summaries &amp; Milestones</string>
+    <string name="notif_channel_summary_desc">Gullak milestones, mileage updates, weekly and monthly summaries</string>
+
+    <string name="notif_group_summary_reminders">%1$d ExpensePro Reminders</string>
+    <string name="notif_group_summary_family">%1$d Family Alerts</string>
+    <string name="notif_group_summary_payments">%1$d Payment Updates</string>
+    <string name="notif_group_summary_body">Tap to view all pending alerts in ExpensePro</string>
+
+    <string name="sub_notif_title_today">Subscription Renews Today: %1$s</string>
+    <string name="sub_notif_title_tomorrow">Subscription Renews Tomorrow: %1$s</string>
+    <string name="sub_notif_title_days">%1$s Renews in %2$d Days</string>
+    <string name="sub_notif_body">%1$s (%2$s) renewal date is %3$s.</string>
+
+    <string name="up_notif_title_today">Bill Due Today: %1$s</string>
+    <string name="up_notif_title_tomorrow">Bill Due Tomorrow: %1$s</string>
+    <string name="up_notif_title_days">%1$s Due in %2$d Days</string>
+    <string name="up_notif_body">%1$s (%2$s) is due on %3$s.</string>
+
+    <string name="rec_notif_title">Recurring Entry Due: %1$s</string>
+    <string name="rec_notif_body">%1$s (%2$s) for %3$s is scheduled today (Day %4$d).</string>
+
+    <string name="udhaar_notif_single_title">Udhaar Pending %2$d Days: %1$s</string>
+    <string name="udhaar_notif_single_body">Pending amount with %1$s is %2$s. Tap to review or send a reminder.</string>
+
+    <string name="loan_notif_title_today">EMI Due Today: %1$s</string>
+    <string name="loan_notif_title_tomorrow">EMI Due Tomorrow: %1$s</string>
+    <string name="loan_notif_title_days">%1$s EMI Due in %2$d Days</string>
+    <string name="loan_notif_body">%1$s EMI (%2$s) due date is %3$s.</string>
+
+    <string name="admin_notif_new_payment_title">New Payment Request (%1$s)</string>
+    <string name="admin_notif_new_payment_body">%1$s submitted %2$s for %3$s. Tap to review in Admin Desk.</string>
+    <string name="pay_notif_status_verified_title">Plan Activated: %1$s</string>
+    <string name="pay_notif_status_rejected_title">Payment Rejected: %1$s</string>
+    <string name="pay_notif_status_pending_title">Payment Received: %1$s</string>
+    <string name="pay_notif_status_body_verified">Your %1$s payment of %2$s is verified. Enjoy your plan!</string>
+    <string name="pay_notif_status_body_rejected">Your %1$s payment of %2$s was rejected.%3$s</string>
+    <string name="pay_notif_status_body_pending">Your %1$s payment of %2$s is awaiting admin approval.</string>
+
+    <string name="notif_test_instant_title">ExpensePro Alerts Active</string>
+    <string name="notif_test_instant_body">Instant notifications are working properly for reminders, family invites, and payment updates.</string>
+    <string name="notif_test_delayed_title">Background Exact Alarm Working</string>
+    <string name="notif_test_delayed_body">This 10-second scheduled reminder arrived reliably via AlarmManager!</string>
+
+    <string name="notif_health_title">Notification Health &amp; Fix</string>
+    <string name="notif_health_subtitle">Ensure reminders arrive even when the app is closed or restarted</string>
+    <string name="notif_health_badge_ok">All Set</string>
+    <string name="notif_health_badge_fix">Action Needed</string>
+    <string name="notif_health_perm_title">Notification Permission</string>
+    <string name="notif_health_perm_desc_ok">Allowed — alerts can appear in the status bar</string>
+    <string name="notif_health_perm_desc_off">Disabled — tap Enable to allow alerts</string>
+    <string name="notif_health_exact_title">Exact Alarm Permission</string>
+    <string name="notif_health_exact_desc_ok">Allowed — reminders trigger on time</string>
+    <string name="notif_health_exact_desc_off">Restricted — tap Fix to open Alarms &amp; reminders</string>
+    <string name="notif_health_battery_title">Battery Optimization</string>
+    <string name="notif_health_battery_desc_ok">Unrestricted — safe from aggressive sleep</string>
+    <string name="notif_health_battery_desc_off">Optimized — tap Fix to allow reliable background alerts</string>
+    <string name="notif_health_btn_ok">OK</string>
+    <string name="notif_health_btn_enable">Enable</string>
+    <string name="notif_health_btn_fix">Fix</string>
+    <string name="notif_health_test_instant">Send Test Now</string>
+    <string name="notif_health_test_10s">Test After 10s</string>
+    <string name="notif_health_toast_instant_sent">Instant test notification sent!</string>
+    <string name="notif_health_toast_enable_first">Please enable Notification Permission first.</string>
+    <string name="notif_health_toast_10s_scheduled">10-second test scheduled! You can close the app now.</string>
+    <string name="notif_health_toast_settings_failed">Could not open system settings on this device.</string>
+    <string name="notif_health_reschedule_btn">Reschedule All Active Reminders</string>
+    <string name="notif_health_reschedule_toast">Refreshing all upcoming reminder alarms…</string>
 </resources>

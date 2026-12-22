@@ -118,6 +118,8 @@ internal fun FirestoreSyncManager.startEnterpriseAndFeatureListeners(uid: String
             }
         }
 
+        val recentCutoffMs = System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(14)
+
         // 5a. Canonical Payment Records for Current User (/payment_records)
         val myRecordsQuery = firestore.collection("payment_records")
             .whereEqualTo("userId", uid)
@@ -127,9 +129,23 @@ internal fun FirestoreSyncManager.startEnterpriseAndFeatureListeners(uid: String
                 return@addSnapshotListener
             }
             if (snapshot != null) {
-                _myPaymentRecords.value = snapshot.documents
+                val records = snapshot.documents
                     .mapNotNull { parsePaymentRecordDoc(it) }
                     .sortedByDescending { it.paymentDate }
+                records.forEach { rec ->
+                    val ts = maxOf(rec.createdAt, rec.paymentDate)
+                    if (ts >= recentCutoffMs && rec.status.isNotBlank()) {
+                        NotificationHelper.notifyPaymentStatusUpdate(
+                            context = appContext,
+                            paymentId = rec.paymentId,
+                            planName = rec.planName,
+                            amount = rec.amount,
+                            status = rec.status,
+                            adminNote = rec.notes
+                        )
+                    }
+                }
+                _myPaymentRecords.value = records
             }
         }
 
@@ -142,9 +158,22 @@ internal fun FirestoreSyncManager.startEnterpriseAndFeatureListeners(uid: String
                 return@addSnapshotListener
             }
             if (snapshot != null) {
-                _myPaymentRequests.value = snapshot.documents
+                val reqs = snapshot.documents
                     .mapNotNull { parsePaymentRequestDoc(it) }
                     .sortedByDescending { it.timestamp }
+                reqs.forEach { req ->
+                    if (req.timestamp >= recentCutoffMs && req.status.isNotBlank()) {
+                        NotificationHelper.notifyPaymentStatusUpdate(
+                            context = appContext,
+                            paymentId = req.id,
+                            planName = req.requestedPlan,
+                            amount = req.amount,
+                            status = req.status,
+                            adminNote = req.adminNote
+                        )
+                    }
+                }
+                _myPaymentRequests.value = reqs
             }
         }
 
@@ -170,9 +199,23 @@ internal fun FirestoreSyncManager.startEnterpriseAndFeatureListeners(uid: String
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
-                    _allPaymentRecordsForAdmin.value = snapshot.documents
+                    val allRecs = snapshot.documents
                         .mapNotNull { parsePaymentRecordDoc(it) }
                         .sortedByDescending { it.paymentDate }
+                    allRecs.forEach { rec ->
+                        val ts = maxOf(rec.createdAt, rec.paymentDate)
+                        if (rec.status.equals("PENDING", ignoreCase = true) && ts >= recentCutoffMs) {
+                            NotificationHelper.notifyAdminNewPayment(
+                                context = appContext,
+                                paymentId = rec.paymentId,
+                                userName = rec.userName,
+                                planName = rec.planName,
+                                amount = rec.amount,
+                                isLegacyRequest = false
+                            )
+                        }
+                    }
+                    _allPaymentRecordsForAdmin.value = allRecs
                 }
             }
 
@@ -183,9 +226,22 @@ internal fun FirestoreSyncManager.startEnterpriseAndFeatureListeners(uid: String
                     return@addSnapshotListener
                 }
                 if (snapshot != null) {
-                    _allPaymentRequestsForAdmin.value = snapshot.documents
+                    val allReqs = snapshot.documents
                         .mapNotNull { parsePaymentRequestDoc(it) }
                         .sortedByDescending { it.timestamp }
+                    allReqs.forEach { req ->
+                        if (req.status.equals("PENDING", ignoreCase = true) && req.timestamp >= recentCutoffMs) {
+                            NotificationHelper.notifyAdminNewPayment(
+                                context = appContext,
+                                paymentId = req.id,
+                                userName = req.userName,
+                                planName = req.requestedPlan,
+                                amount = req.amount,
+                                isLegacyRequest = true
+                            )
+                        }
+                    }
+                    _allPaymentRequestsForAdmin.value = allReqs
                 }
             }
         }

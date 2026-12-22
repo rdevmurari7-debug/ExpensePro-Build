@@ -94,6 +94,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     init {
         try {
             repository.startCloudSync()
+            repository.appContext?.let { ctx ->
+                ExpenseWorkScheduler.enqueueRescheduleAllReminders(ctx)
+            }
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseViewModel", "Failed to start centralized Firestore sync", t)
         }
@@ -832,7 +835,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         if (tx.type != "Expense") return
 
         // 1. High Expense Alert
-        NotificationHelper.notifyHighExpense(ctx, tx.amount, tx.category, tx.note)
+        NotificationHelper.notifyHighExpense(ctx, tx.amount, tx.category, tx.note, txId = tx.id)
 
         // 2. Budget 80% / 100% Instant Alert
         val txYm = tx.date.take(7)
@@ -904,12 +907,18 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             endDate = endDate
         )
         repository.insertSubscription(sub)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleSubscriptionReminders(ctx, sub)
+        }
         _editingSubscription.value = null
         _isSubDialogOpen.value = false
     }
 
     fun deleteSubscription(id: String) {
         repository.deleteSubscription(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelSubscriptionReminders(ctx, id)
+        }
     }
 
     fun saveLoan(name: String, type: String, amount: Double, emi: Double, tenure: Int, startDate: String) {
@@ -923,11 +932,17 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             startDate = startDate
         )
         repository.insertLoan(loan)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleLoanEmiReminders(ctx, loan)
+        }
         _isLoanDialogOpen.value = false
     }
 
     fun deleteLoan(id: String) {
         repository.deleteLoan(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelLoanEmiReminders(ctx, id)
+        }
     }
 
     fun saveUpcoming(desc: String, amount: Double, dueDate: String, status: String) {
@@ -939,11 +954,17 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             status = status
         )
         repository.insertUpcoming(item)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleUpcomingReminders(ctx, item)
+        }
         _isUpcomingDialogOpen.value = false
     }
 
     fun deleteUpcoming(id: String) {
         repository.deleteUpcoming(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelUpcomingReminders(ctx, id)
+        }
     }
 
     fun markUpcomingReceived(item: UpcomingEntity) {
@@ -961,6 +982,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         )
         repository.insertTransaction(tx)
         repository.deleteUpcoming(item.id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelUpcomingReminders(ctx, item.id)
+        }
     }
 
     fun openPdfDialog() {
@@ -998,6 +1022,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             isSettled = false
         )
         repository.saveUdhaarEntry(newEntry)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleUdhaarReminders(ctx, newEntry)
+        }
         notifyIfSavedOffline("Udhaar entry")
     }
 
@@ -1033,9 +1060,12 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             )
             repository.insertTransaction(tx)
         }
-        if (nextSettled) {
-            repository.appContext?.let { ctx ->
+        repository.appContext?.let { ctx ->
+            if (nextSettled) {
+                ExpenseWorkScheduler.cancelUdhaarReminders(ctx, updatedEntry.id)
                 NotificationHelper.notifyUdhaarPartialPayment(ctx, entry.personName, amountToSettle, 0.0, true)
+            } else {
+                ExpenseWorkScheduler.scheduleUdhaarReminders(ctx, updatedEntry)
             }
         }
     }
@@ -1087,6 +1117,11 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         }
 
         repository.appContext?.let { ctx ->
+            if (isNowSettled) {
+                ExpenseWorkScheduler.cancelUdhaarReminders(ctx, updatedEntry.id)
+            } else {
+                ExpenseWorkScheduler.scheduleUdhaarReminders(ctx, updatedEntry)
+            }
             NotificationHelper.notifyUdhaarPartialPayment(
                 ctx,
                 entry.personName,
@@ -1122,6 +1157,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
                 paymentHistory = emptyList()
             )
             repository.saveUdhaarEntry(entry)
+            repository.appContext?.let { ctx ->
+                ExpenseWorkScheduler.scheduleUdhaarReminders(ctx, entry)
+            }
         }
         repository.appContext?.let { ctx ->
             NotificationHelper.notifyGroupSplitAdded(ctx, totalAmount, validSplits.size, note)
@@ -1131,6 +1169,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
     fun deleteUdhaarEntry(id: String) {
         repository.deleteUdhaarEntry(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelUdhaarReminders(ctx, id)
+        }
     }
 
     // 1-Tap Quick Templates (Roz ke Kharche)
@@ -1204,15 +1245,29 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             isActive = isActive
         )
         repository.saveRecurringEntry(entry)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.scheduleRecurringReminder(ctx, entry)
+        }
         notifyIfSavedOffline("Recurring entry")
     }
 
     fun toggleRecurringActive(entry: RecurringEntry) {
-        repository.saveRecurringEntry(entry.copy(isActive = !entry.isActive))
+        val updated = entry.copy(isActive = !entry.isActive)
+        repository.saveRecurringEntry(updated)
+        repository.appContext?.let { ctx ->
+            if (updated.isActive) {
+                ExpenseWorkScheduler.scheduleRecurringReminder(ctx, updated)
+            } else {
+                ExpenseWorkScheduler.cancelRecurringReminder(ctx, updated.id, updated.dayOfMonth)
+            }
+        }
     }
 
     fun deleteRecurringEntry(id: String) {
         repository.deleteRecurringEntry(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelRecurringReminder(ctx, id)
+        }
     }
 
     fun runDueRecurringNow(): Int {

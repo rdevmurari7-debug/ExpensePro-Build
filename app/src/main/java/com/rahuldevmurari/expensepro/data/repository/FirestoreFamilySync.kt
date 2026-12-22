@@ -257,7 +257,7 @@ fun FirestoreSyncManager.startFamilyGroupListener(rawCode: String) {
                                 val amt = (d.get("amount") as? Number)?.toDouble() ?: 0.0
                                 val cat = d.getString("category") ?: "Expense"
                                 val note = d.getString("note") ?: ""
-                                NotificationHelper.notifyFamilyTransaction(appContext, addedBy, amt, cat, note)
+                                NotificationHelper.notifyFamilyTransaction(appContext, addedBy, amt, cat, note, txId = d.id)
                             }
                         }
                     }

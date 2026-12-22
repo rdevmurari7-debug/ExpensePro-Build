@@ -866,4 +866,81 @@
     <string name="settings_section_tools_reports">टूल्स और रिपोर्ट्स</string>
     <string name="settings_section_preferences_security">प्राथमिकताएं और सुरक्षा</string>
     <string name="settings_section_cloud_updates_support">क्लाउड, अपडेट और सहायता</string>
+
+    <!-- Notification Engine v4.1 -->
+    <string name="notif_channel_reminders_name">रिमाइंडर और देय अलर्ट</string>
+    <string name="notif_channel_reminders_desc">बिल, निवेश, वारंटी, वाहन दस्तावेज़, सब्सक्रिप्शन, EMI और उधार रिमाइंडर</string>
+    <string name="notif_channel_family_name">फ़ैमिली और पार्टनर अलर्ट</string>
+    <string name="notif_channel_family_desc">फ़ैमिली आमंत्रण और साझा खर्च अपडेट के हाई-प्रायोरिटी अलर्ट</string>
+    <string name="notif_channel_admin_payments_name">सब्सक्रिप्शन और भुगतान अपडेट</string>
+    <string name="notif_channel_admin_payments_desc">एडमिन के लिए नए भुगतान अनुरोध और प्लान स्वीकृति/अस्वीकृति अपडेट</string>
+    <string name="notif_channel_instant_name">तुरंत अलर्ट</string>
+    <string name="notif_channel_instant_desc">बजट अलर्ट, अधिक खर्च, कम बैलेंस और तुरंत गतिविधि अलर्ट</string>
+    <string name="notif_channel_summary_name">सारांश और उपलब्धियां</string>
+    <string name="notif_channel_summary_desc">गुल्लक लक्ष्य, माइलेज अपडेट, साप्ताहिक और मासिक सारांश</string>
+
+    <string name="notif_group_summary_reminders">%1$d ExpensePro रिमाइंडर</string>
+    <string name="notif_group_summary_family">%1$d फ़ैमिली अलर्ट</string>
+    <string name="notif_group_summary_payments">%1$d भुगतान अपडेट</string>
+    <string name="notif_group_summary_body">ExpensePro में सभी पेंडिंग अलर्ट देखने के लिए टैप करें</string>
+
+    <string name="sub_notif_title_today">सब्सक्रिप्शन आज रिन्यू होगा: %1$s</string>
+    <string name="sub_notif_title_tomorrow">सब्सक्रिप्शन कल रिन्यू होगा: %1$s</string>
+    <string name="sub_notif_title_days">%1$s %2$d दिनों में रिन्यू होगा</string>
+    <string name="sub_notif_body">%1$s (%2$s) की रिन्यूअल तारीख %3$s है।</string>
+
+    <string name="up_notif_title_today">बिल आज देय है: %1$s</string>
+    <string name="up_notif_title_tomorrow">बिल कल देय है: %1$s</string>
+    <string name="up_notif_title_days">%1$s %2$d दिनों में देय है</string>
+    <string name="up_notif_body">%1$s (%2$s) की देय तारीख %3$s है।</string>
+
+    <string name="rec_notif_title">रिकरिंग एंट्री देय: %1$s</string>
+    <string name="rec_notif_body">%3$s के लिए %1$s (%2$s) आज निर्धारित है (दिन %4$d)।</string>
+
+    <string name="udhaar_notif_single_title">उधार %2$d दिनों से बाकी: %1$s</string>
+    <string name="udhaar_notif_single_body">%1$s के पास %2$s बाकी है। देखने या रिमाइंडर भेजने के लिए टैप करें।</string>
+
+    <string name="loan_notif_title_today">EMI आज देय है: %1$s</string>
+    <string name="loan_notif_title_tomorrow">EMI कल देय है: %1$s</string>
+    <string name="loan_notif_title_days">%1$s EMI %2$d दिनों में देय</string>
+    <string name="loan_notif_body">%1$s की EMI (%2$s) की देय तारीख %3$s है।</string>
+
+    <string name="admin_notif_new_payment_title">नया भुगतान अनुरोध (%1$s)</string>
+    <string name="admin_notif_new_payment_body">%1$s ने %3$s के लिए %2$s भेजा है। Admin Desk में देखने के लिए टैप करें।</string>
+    <string name="pay_notif_status_verified_title">प्लान सक्रिय: %1$s</string>
+    <string name="pay_notif_status_rejected_title">भुगतान अस्वीकृत: %1$s</string>
+    <string name="pay_notif_status_pending_title">भुगतान प्राप्त हुआ: %1$s</string>
+    <string name="pay_notif_status_body_verified">%1$s के लिए आपका %2$s भुगतान सत्यापित हो गया है।</string>
+    <string name="pay_notif_status_body_rejected">%1$s के लिए आपका %2$s भुगतान अस्वीकार किया गया।%3$s</string>
+    <string name="pay_notif_status_body_pending">%1$s के लिए आपका %2$s भुगतान एडमिन की मंजूरी के लिए लंबित है।</string>
+
+    <string name="notif_test_instant_title">ExpensePro अलर्ट सक्रिय हैं</string>
+    <string name="notif_test_instant_body">रिमाइंडर, फ़ैमिली आमंत्रण और भुगतान अपडेट के लिए तुरंत नोटिफिकेशन सही काम कर रहे हैं।</string>
+    <string name="notif_test_delayed_title">बैकग्राउंड सटीक अलार्म काम कर रहा है</string>
+    <string name="notif_test_delayed_body">यह 10-सेकंड वाला शेड्यूल्ड रिमाइंडर AlarmManager के ज़रिए समय पर प्राप्त हुआ!</string>
+
+    <string name="notif_health_title">नोटिफिकेशन स्वास्थ्य और सुधार</string>
+    <string name="notif_health_subtitle">ऐप बंद या रीस्टार्ट होने पर भी रिमाइंडर समय पर पाएं</string>
+    <string name="notif_health_badge_ok">सब तैयार</string>
+    <string name="notif_health_badge_fix">ध्यान दें</string>
+    <string name="notif_health_perm_title">नोटिफिकेशन अनुमति</string>
+    <string name="notif_health_perm_desc_ok">चालू — अलर्ट स्टेटस बार में दिख सकते हैं</string>
+    <string name="notif_health_perm_desc_off">बंद — अलर्ट चालू करने के लिए दबाएं</string>
+    <string name="notif_health_exact_title">सटीक अलार्म अनुमति</string>
+    <string name="notif_health_exact_desc_ok">चालू — रिमाइंडर बिल्कुल समय पर मिलेंगे</string>
+    <string name="notif_health_exact_desc_off">सीमित — अलार्म सेटिंग खोलने के लिए दबाएं</string>
+    <string name="notif_health_battery_title">बैटरी ऑप्टिमाइज़ेशन</string>
+    <string name="notif_health_battery_desc_ok">अप्रतिबंधित — बैकग्राउंड में सुरक्षित</string>
+    <string name="notif_health_battery_desc_off">ऑप्टिमाइज़्ड — भरोसेमंद अलर्ट के लिए ठीक करें</string>
+    <string name="notif_health_btn_ok">ठीक है</string>
+    <string name="notif_health_btn_enable">चालू करें</string>
+    <string name="notif_health_btn_fix">ठीक करें</string>
+    <string name="notif_health_test_instant">तुरंत टेस्ट भेजें</string>
+    <string name="notif_health_test_10s">10 सेकंड बाद टेस्ट</string>
+    <string name="notif_health_toast_instant_sent">तुरंत टेस्ट नोटिफिकेशन भेज दिया गया!</string>
+    <string name="notif_health_toast_enable_first">कृपया पहले नोटिफिकेशन अनुमति चालू करें।</string>
+    <string name="notif_health_toast_10s_scheduled">10-सेकंड टेस्ट सेट हो गया! अब आप ऐप बंद कर सकते हैं।</string>
+    <string name="notif_health_toast_settings_failed">इस डिवाइस पर सिस्टम सेटिंग नहीं खुल सकी।</string>
+    <string name="notif_health_reschedule_btn">सभी सक्रिय रिमाइंडर री-शेड्यूल करें</string>
+    <string name="notif_health_reschedule_toast">सभी आगामी रिमाइंडर अलार्म अपडेट हो रहे हैं…</string>
 </resources>
