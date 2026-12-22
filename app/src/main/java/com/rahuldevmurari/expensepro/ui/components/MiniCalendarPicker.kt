@@ -37,7 +37,8 @@ fun DatePickerField(
     date: String,
     onDateChange: (String) -> Unit,
     label: String = "Date",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxDateMillis: Long? = null
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -83,7 +84,8 @@ fun DatePickerField(
                 onDateChange(selected)
                 showDatePicker = false
             },
-            onDismiss = { showDatePicker = false }
+            onDismiss = { showDatePicker = false },
+            maxDateMillis = maxDateMillis
         )
     }
 }
@@ -97,7 +99,8 @@ fun DatePickerField(
 fun MiniCalendarDatePickerDialog(
     initialDateStr: String,
     onDateSelected: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    maxDateMillis: Long? = null
 ) {
     val todayCal = remember { Calendar.getInstance() }
     val todayYear = todayCal.get(Calendar.YEAR)
@@ -132,8 +135,28 @@ fun MiniCalendarDatePickerDialog(
         )
     }
 
+    val maxDateParts = remember(maxDateMillis) {
+        maxDateMillis?.let { ms ->
+            val cal = Calendar.getInstance().apply { timeInMillis = ms }
+            Triple(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+        }
+    }
+
+    fun isAfterMaxDate(year: Int, month0: Int, day: Int): Boolean {
+        val max = maxDateParts ?: return false
+        return when {
+            year != max.first -> year > max.first
+            month0 != max.second -> month0 > max.second
+            else -> day > max.third
+        }
+    }
+
     val currentDisplayYear = displayCal.get(Calendar.YEAR)
     val currentDisplayMonth = displayCal.get(Calendar.MONTH)
+    val canGoNextMonth = remember(currentDisplayYear, currentDisplayMonth, maxDateParts) {
+        val max = maxDateParts ?: return@remember true
+        currentDisplayYear < max.first || (currentDisplayYear == max.first && currentDisplayMonth < max.second)
+    }
 
     val monthHeaderFormat = remember { SimpleDateFormat("MMMM yyyy", Locale.getDefault()) }
     val headerText = remember(displayCal) { monthHeaderFormat.format(displayCal.time) }
@@ -262,18 +285,25 @@ fun MiniCalendarDatePickerDialog(
 
                     IconButton(
                         onClick = {
-                            val newCal = Calendar.getInstance().apply {
-                                time = displayCal.time
-                                add(Calendar.MONTH, 1)
+                            if (canGoNextMonth) {
+                                val newCal = Calendar.getInstance().apply {
+                                    time = displayCal.time
+                                    add(Calendar.MONTH, 1)
+                                }
+                                displayCal = newCal
                             }
-                            displayCal = newCal
                         },
+                        enabled = canGoNextMonth,
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = "Next Month",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = if (canGoNextMonth) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+                            },
                             modifier = Modifier.size(20.dp)
                         )
                     }
@@ -328,9 +358,14 @@ fun MiniCalendarDatePickerDialog(
                                     val isToday = (currentDisplayYear == todayYear &&
                                             currentDisplayMonth == todayMonth &&
                                             currentDayNum == todayDay)
+                                    val isDisabled = isAfterMaxDate(
+                                        currentDisplayYear,
+                                        currentDisplayMonth,
+                                        currentDayNum
+                                    )
 
                                     val bgModifier = when {
-                                        isSelected -> Modifier.background(Color(0xFF2563EB))
+                                        isSelected && !isDisabled -> Modifier.background(Color(0xFF2563EB))
                                         isToday -> Modifier
                                             .background(Color(0xFF2563EB).copy(alpha = 0.15f))
                                             .border(1.dp, Color(0xFF3B82F6), CircleShape)
@@ -342,7 +377,7 @@ fun MiniCalendarDatePickerDialog(
                                             .size(36.dp)
                                             .clip(CircleShape)
                                             .then(bgModifier)
-                                            .clickable {
+                                            .clickable(enabled = !isDisabled) {
                                                 selectedYear = currentDisplayYear
                                                 selectedMonth = currentDisplayMonth
                                                 selectedDay = currentDayNum
@@ -362,12 +397,13 @@ fun MiniCalendarDatePickerDialog(
                                         Text(
                                             text = currentDayNum.toString(),
                                             color = when {
+                                                isDisabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
                                                 isSelected -> Color.White
                                                 isToday -> Color(0xFF2563EB)
                                                 else -> MaterialTheme.colorScheme.onSurface
                                             },
                                             fontSize = 13.sp,
-                                            fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
+                                            fontWeight = if ((isSelected && !isDisabled) || isToday) FontWeight.Bold else FontWeight.Normal
                                         )
                                     }
                                     dayCounter++
@@ -393,16 +429,21 @@ fun MiniCalendarDatePickerDialog(
                         Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                     }
 
+                    val isTodayAllowed = !isAfterMaxDate(todayYear, todayMonth, todayDay)
                     Button(
                         onClick = {
-                            val todayStr = String.format(
+                            val max = maxDateParts
+                            val targetY = if (isTodayAllowed || max == null) todayYear else max.first
+                            val targetM = if (isTodayAllowed || max == null) todayMonth else max.second
+                            val targetD = if (isTodayAllowed || max == null) todayDay else max.third
+                            val targetStr = String.format(
                                 Locale.US,
                                 "%04d-%02d-%02d",
-                                todayYear,
-                                todayMonth + 1,
-                                todayDay
+                                targetY,
+                                targetM + 1,
+                                targetD
                             )
-                            onDateSelected(todayStr)
+                            onDateSelected(targetStr)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
                         shape = RoundedCornerShape(12.dp),

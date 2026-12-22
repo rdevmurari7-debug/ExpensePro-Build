@@ -354,7 +354,7 @@ fun UtilityMeterScreen(viewModel: ExpenseViewModel) {
                                         prefilledAmount = billAmt.takeIf { it > 0.0 },
                                         prefilledNote = "${reading.meterName} ${reading.meterType} Bill",
                                         prefilledType = "Expense",
-                                        prefilledDate = reading.readingDate
+                                        prefilledDate = MoneyAndDateUtils.clampToTodayIso(reading.readingDate)
                                     )
                                 },
                                 shape = RoundedCornerShape(10.dp),

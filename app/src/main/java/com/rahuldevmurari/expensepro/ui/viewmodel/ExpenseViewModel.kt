@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.rahuldevmurari.expensepro.BuildConfig
+import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.AdminConfig
 import com.rahuldevmurari.expensepro.data.model.AppSubscriptionConfig
 import com.rahuldevmurari.expensepro.data.model.BillSplitEntity
@@ -629,9 +630,10 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     }
 
     fun setMonthAndYear(year: Int, monthZeroIndexed: Int) {
+        val maxYear = Calendar.getInstance().get(Calendar.YEAR) + 25
         val newCal = Calendar.getInstance().apply {
             set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.YEAR, year.coerceIn(2020, 2035))
+            set(Calendar.YEAR, year.coerceIn(2015, maxYear))
             set(Calendar.MONTH, monthZeroIndexed.coerceIn(0, 11))
         }
         _filterCalendar.value = newCal
@@ -882,6 +884,19 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     // --- Direct Firestore CRUD Dispatches (works online & offline via persistent cache) ---
 
     fun addTransaction(tx: TransactionEntity) {
+        if (MoneyAndDateUtils.isFutureIsoDate(tx.date)) {
+            val ctx = repository.appContext
+            if (ctx != null) {
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(
+                        ctx,
+                        ctx.getString(R.string.tx_future_date_error),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            return
+        }
         repository.insertTransaction(tx)
     }
 
@@ -906,6 +921,19 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         tripId: String? = null,
         categorySplits: List<CategorySplit>? = null
     ) {
+        if (MoneyAndDateUtils.isFutureIsoDate(date)) {
+            val ctx = repository.appContext
+            if (ctx != null) {
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(
+                        ctx,
+                        ctx.getString(R.string.tx_future_date_error),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            return
+        }
         val nowMs = System.currentTimeMillis()
         val finalId = id ?: ("tx_" + nowMs)
         val existingTx = _editingTransaction.value?.takeIf { it.id == id }

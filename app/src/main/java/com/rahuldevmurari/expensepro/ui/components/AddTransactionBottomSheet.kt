@@ -188,7 +188,11 @@ fun AddTransactionBottomSheet(
     var noteText by remember(editingTx, prefilledNote) { mutableStateOf(editingTx?.note ?: prefilledNote ?: "") }
     var selectedAccount by remember(editingTx) { mutableStateOf(initialFromAcc) }
     var selectedToAccount by remember(editingTx) { mutableStateOf(initialToAcc) }
-    var dateText by remember(editingTx, prefilledDate) { mutableStateOf(editingTx?.date ?: prefilledDate ?: todayStr) }
+    var dateText by remember(editingTx, prefilledDate) {
+        mutableStateOf(
+            editingTx?.date ?: MoneyAndDateUtils.clampToTodayIso(prefilledDate ?: todayStr)
+        )
+    }
     var selectedScope by remember(editingTx, prefilledScope) { mutableStateOf(editingTx?.scope ?: prefilledScope) }
 
     val categories = when (selectedType) {
@@ -299,8 +303,14 @@ fun AddTransactionBottomSheet(
                         amountText = MoneyAndDateUtils.formatEditableDecimal(extracted.amount)
                         filledAny = true
                     }
+                    var clampedFutureOcrDate = false
                     if (extracted.dateIso.isNotBlank()) {
-                        dateText = extracted.dateIso
+                        if (MoneyAndDateUtils.isFutureIsoDate(extracted.dateIso)) {
+                            dateText = todayStr
+                            clampedFutureOcrDate = true
+                        } else {
+                            dateText = extracted.dateIso
+                        }
                         filledAny = true
                     }
                     if (extracted.merchantOrNote.isNotBlank()) {
@@ -311,7 +321,11 @@ fun AddTransactionBottomSheet(
                         selectedCategory = extracted.suggestedCategory
                         filledAny = true
                     }
-                    val toastRes = if (filledAny) R.string.ocr_autofilled else R.string.ocr_no_fields
+                    val toastRes = when {
+                        clampedFutureOcrDate -> R.string.ocr_future_date_clamped
+                        filledAny -> R.string.ocr_autofilled
+                        else -> R.string.ocr_no_fields
+                    }
                     Toast.makeText(context, context.getString(toastRes), Toast.LENGTH_SHORT).show()
                 } else {
                     Toast.makeText(context, context.getString(R.string.ocr_failed), Toast.LENGTH_SHORT).show()
@@ -374,6 +388,14 @@ fun AddTransactionBottomSheet(
     }
 
     fun commitSave(amt: Double) {
+        if (MoneyAndDateUtils.isFutureIsoDate(dateText)) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.tx_future_date_error),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         val finalAccount = if (selectedType == "Transfer") {
             "$selectedAccount -> $selectedToAccount"
         } else {
@@ -803,7 +825,8 @@ fun AddTransactionBottomSheet(
                     date = dateText,
                     onDateChange = { dateText = it },
                     label = "Transfer Date (Tap to Pick)",
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    maxDateMillis = MoneyAndDateUtils.todayEndMillis()
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -854,7 +877,8 @@ fun AddTransactionBottomSheet(
                         date = dateText,
                         onDateChange = { dateText = it },
                         label = "Date (Tap to Pick)",
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
+                        maxDateMillis = MoneyAndDateUtils.todayEndMillis()
                     )
 
                     // Account field (Cash, Bank, Credit Card) — entire box clickable
@@ -1443,6 +1467,14 @@ fun AddTransactionBottomSheet(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
                     if (amt != null && amt > 0) {
+                        if (MoneyAndDateUtils.isFutureIsoDate(dateText)) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.tx_future_date_error),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@Button
+                        }
                         if (selectedType == "Expense" && isSplitEnabled) {
                             val assigned = splitDrafts.sumOf { it.second.toDoubleOrNull() ?: 0.0 }
                             val validCount = splitDrafts.count { (it.second.toDoubleOrNull() ?: 0.0) > 0.0 }

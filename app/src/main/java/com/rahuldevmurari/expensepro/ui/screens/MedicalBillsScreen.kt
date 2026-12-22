@@ -433,7 +433,7 @@ fun MedicalBillsScreen(viewModel: ExpenseViewModel) {
                                     category = "Health & Medical",
                                     note = noteText,
                                     account = bill.paymentAccount.ifBlank { "Bank" },
-                                    date = bill.visitDate.ifBlank { WarrantyVaultHelper.todayIsoDate() }
+                                    date = MoneyAndDateUtils.clampToTodayIso(bill.visitDate.ifBlank { WarrantyVaultHelper.todayIsoDate() })
                                 )
                             )
                             viewModel.saveMedicalBill(bill.copy(linkedTransactionId = txId, timestamp = System.currentTimeMillis()))

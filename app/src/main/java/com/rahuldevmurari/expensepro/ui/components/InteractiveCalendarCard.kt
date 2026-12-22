@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,10 +59,11 @@ private data class DayAggregate(
  */
 fun formatCompactInr(amount: Double): String {
     val value = abs(amount)
+    if (value < 0.5) return ""
     return when {
         value < 1000.0 -> {
             val rounded = value.roundToInt()
-            "₹$rounded"
+            if (rounded <= 0) "" else "₹$rounded"
         }
         value < 100_000.0 -> {
             val k = value / 1000.0
@@ -382,38 +384,42 @@ fun InteractiveCalendarCard(
                                     else -> MaterialTheme.colorScheme.onSurface
                                 }
 
+                                val cellHeight = if (showDotsMode) 44.dp else 56.dp
+
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 48.dp)
+                                        .height(cellHeight)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(bgColor)
                                         .border(borderWidth, borderColor, RoundedCornerShape(10.dp))
                                         .clickable { onDayClick(dayNum) }
-                                        .padding(horizontal = 1.dp, vertical = 4.dp)
+                                        .padding(horizontal = 2.dp, vertical = 4.dp)
                                         .testTag("calendar_day_$dayNum"),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
+                                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
                                     ) {
                                         Text(
                                             text = "$dayNum",
                                             color = dayTextColor,
                                             fontSize = 12.sp,
                                             fontWeight = if (isToday || isSelected || hasAnyActivity) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            style = LocalTextStyle.current.copy(
+                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                lineHeight = 14.sp
+                                            )
                                         )
-
-                                        Spacer(modifier = Modifier.height(2.dp))
 
                                         if (agg != null && hasAnyActivity) {
                                             if (showDotsMode) {
                                                 Row(
                                                     horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier.height(12.dp)
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     if (agg.hasExpense) {
                                                         Box(
@@ -441,38 +447,68 @@ fun InteractiveCalendarCard(
                                                     }
                                                 }
                                             } else {
-                                                val (displayText, tintColor) = when {
-                                                    agg.hasExpense && !agg.hasIncome ->
-                                                        formatCompactInr(agg.outSum) to Color(0xFFEF4444)
-                                                    agg.hasIncome && !agg.hasExpense ->
-                                                        formatCompactInr(agg.inSum) to Color(0xFF10B981)
+                                                val displayText: String
+                                                val tintColor: Color
+                                                val secondaryDotColor: Color?
+                                                when {
+                                                    agg.hasExpense && !agg.hasIncome -> {
+                                                        displayText = formatCompactInr(agg.outSum)
+                                                        tintColor = Color(0xFFEF4444)
+                                                        secondaryDotColor = null
+                                                    }
+                                                    agg.hasIncome && !agg.hasExpense -> {
+                                                        displayText = formatCompactInr(agg.inSum)
+                                                        tintColor = Color(0xFF10B981)
+                                                        secondaryDotColor = null
+                                                    }
                                                     agg.hasIncome && agg.hasExpense -> {
-                                                        val net = agg.inSum - agg.outSum
-                                                        if (net < 0.0) {
-                                                            formatCompactInr(-net) to Color(0xFFEF4444)
-                                                        } else if (net > 0.0) {
-                                                            formatCompactInr(net) to Color(0xFF10B981)
+                                                        if (agg.outSum >= agg.inSum) {
+                                                            displayText = formatCompactInr(agg.outSum)
+                                                            tintColor = Color(0xFFEF4444)
+                                                            secondaryDotColor = if (agg.inSum >= 0.5) Color(0xFF10B981) else null
                                                         } else {
-                                                            formatCompactInr(agg.outSum) to MaterialTheme.colorScheme.onSurfaceVariant
+                                                            displayText = formatCompactInr(agg.inSum)
+                                                            tintColor = Color(0xFF10B981)
+                                                            secondaryDotColor = if (agg.outSum >= 0.5) Color(0xFFEF4444) else null
                                                         }
                                                     }
-                                                    else -> "Trf" to Color(0xFF3B82F6)
+                                                    else -> {
+                                                        displayText = "Trf"
+                                                        tintColor = Color(0xFF3B82F6)
+                                                        secondaryDotColor = null
+                                                    }
                                                 }
 
-                                                Text(
-                                                    text = displayText,
-                                                    color = tintColor,
-                                                    fontSize = 8.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    letterSpacing = (-0.2).sp,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Clip,
-                                                    modifier = Modifier.height(12.dp)
-                                                )
+                                                if (displayText.isNotEmpty()) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
+                                                    ) {
+                                                        Text(
+                                                            text = displayText,
+                                                            color = tintColor,
+                                                            fontSize = if (displayText.length >= 6) 8.sp else 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            letterSpacing = (-0.2).sp,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                            overflow = TextOverflow.Clip,
+                                                            style = LocalTextStyle.current.copy(
+                                                                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                                lineHeight = 10.sp
+                                                            )
+                                                        )
+                                                        if (secondaryDotColor != null) {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(4.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(secondaryDotColor)
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
-                                        } else {
-                                            Spacer(modifier = Modifier.height(12.dp))
                                         }
                                     }
                                 }
@@ -480,7 +516,7 @@ fun InteractiveCalendarCard(
                                 Spacer(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
+                                        .height(if (showDotsMode) 44.dp else 56.dp)
                                 )
                             }
                         }
@@ -548,13 +584,21 @@ private fun MonthYearPickerDialog(
     onDismiss: () -> Unit,
     onApply: (year: Int, monthZeroIndexed: Int) -> Unit
 ) {
-    var selectedYear by remember { mutableStateOf(initialYear.coerceIn(2020, 2035)) }
+    val minYear = 2015
+    val maxYear = remember { Calendar.getInstance().get(Calendar.YEAR) + 25 }
+    val years = remember(maxYear) { (minYear..maxYear).toList() }
+
+    var selectedYear by remember { mutableStateOf(initialYear.coerceIn(minYear, maxYear)) }
     var selectedMonth by remember { mutableStateOf(initialMonthZeroIndexed.coerceIn(0, 11)) }
 
-    val years = remember { (2020..2035).toList() }
     val yearListState = rememberLazyListState(
-        initialFirstVisibleItemIndex = (selectedYear - 2020 - 1).coerceAtLeast(0)
+        initialFirstVisibleItemIndex = (selectedYear - minYear - 1).coerceIn(0, years.lastIndex)
     )
+    LaunchedEffect(selectedYear) {
+        val targetIndex = (selectedYear - minYear - 1).coerceIn(0, years.lastIndex)
+        yearListState.animateScrollToItem(targetIndex)
+    }
+
     val shortMonths = remember(Locale.getDefault()) {
         DateFormatSymbols.getInstance(Locale.getDefault()).shortMonths.take(12)
     }
@@ -577,37 +621,77 @@ private fun MonthYearPickerDialog(
                     fontWeight = FontWeight.Bold
                 )
 
-                LazyRow(
-                    state = yearListState,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    items(years, key = { it }) { yr ->
-                        val isSel = yr == selectedYear
-                        Surface(
-                            color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                            ),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { selectedYear = yr }
-                                .testTag("calendar_year_$yr")
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    IconButton(
+                        onClick = { if (selectedYear > minYear) selectedYear -= 1 },
+                        enabled = selectedYear > minYear,
+                        modifier = Modifier.testTag("calendar_year_prev")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronLeft,
+                            contentDescription = stringResource(R.string.cal_prev_month),
+                            tint = if (selectedYear > minYear) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+                            }
+                        )
+                    }
+
+                    LazyRow(
+                        state = yearListState,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(years, key = { it }) { yr ->
+                            val isSel = yr == selectedYear
+                            Surface(
+                                color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                ),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { selectedYear = yr }
+                                    .testTag("calendar_year_$yr")
                             ) {
-                                Text(
-                                    text = "$yr",
-                                    color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "$yr",
+                                        color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
+                    }
+
+                    IconButton(
+                        onClick = { if (selectedYear < maxYear) selectedYear += 1 },
+                        enabled = selectedYear < maxYear,
+                        modifier = Modifier.testTag("calendar_year_next")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = stringResource(R.string.cal_next_month),
+                            tint = if (selectedYear < maxYear) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+                            }
+                        )
                     }
                 }
 
@@ -812,26 +896,49 @@ fun DayTransactionsBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Quick Add Entry on this Date
-            Button(
-                onClick = { onAddEntryOnDate(formattedDateStr) },
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 50.dp)
-                    .testTag("calendar_day_add_entry_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = stringResource(R.string.cal_add_entry_on_date),
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            // Quick Add Entry on this Date (blocked for future dates)
+            val isFutureDate = remember(formattedDateStr) {
+                MoneyAndDateUtils.isFutureIsoDate(formattedDateStr)
+            }
+            if (isFutureDate) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("calendar_day_future_hint")
+                ) {
+                    Text(
+                        text = stringResource(R.string.cal_future_date_no_tx),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                    )
+                }
+            } else {
+                Button(
+                    onClick = { onAddEntryOnDate(formattedDateStr) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("calendar_day_add_entry_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.cal_add_entry_on_date),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         }
     }

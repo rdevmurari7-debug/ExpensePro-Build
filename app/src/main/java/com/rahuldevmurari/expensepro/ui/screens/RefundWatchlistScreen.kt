@@ -295,6 +295,7 @@ fun RefundWatchlistScreen(viewModel: ExpenseViewModel) {
             onDismiss = { receivingItem = null },
             onConfirm = { actualAmt, receivedDate, account ->
                 val txId = "tx_ref_${UUID.randomUUID().toString().take(8)}"
+                val safeReceivedDate = MoneyAndDateUtils.clampToTodayIso(receivedDate)
                 val creditTx = TransactionEntity(
                     id = txId,
                     amount = actualAmt,
@@ -302,7 +303,7 @@ fun RefundWatchlistScreen(viewModel: ExpenseViewModel) {
                     category = "↩️ Refund",
                     note = "${target.title}${if (target.platformOrMerchant.isNotBlank()) " (${target.platformOrMerchant})" else ""}",
                     account = account,
-                    date = receivedDate,
+                    date = safeReceivedDate,
                     remarks = listOfNotNull(
                         target.refundType,
                         target.orderOrRefNo.takeIf { it.isNotBlank() }?.let { "Ref: $it" }
@@ -313,7 +314,7 @@ fun RefundWatchlistScreen(viewModel: ExpenseViewModel) {
                 val updated = target.copy(
                     status = "Received",
                     receivedAmount = actualAmt,
-                    receivedDate = receivedDate,
+                    receivedDate = safeReceivedDate,
                     targetAccount = account,
                     linkedTransactionId = txId
                 )

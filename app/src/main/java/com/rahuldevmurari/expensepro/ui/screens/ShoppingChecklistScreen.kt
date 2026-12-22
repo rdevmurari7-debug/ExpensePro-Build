@@ -303,7 +303,7 @@ fun ShoppingChecklistScreen(viewModel: ExpenseViewModel) {
                             category = category,
                             note = selectedList.title,
                             account = account,
-                            date = dateIso,
+                            date = MoneyAndDateUtils.clampToTodayIso(dateIso),
                             remarks = summaryItems,
                             receiptLocalFileName = savedFileName,
                             timestamp = System.currentTimeMillis()

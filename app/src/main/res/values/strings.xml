@@ -1572,5 +1572,10 @@
     <string name="ca_medical_count">%1$d record(s) in FY %2$s</string>
     <string name="ca_medical_disclaimer">Read-only reference summary. Tax deduction eligibility depends on applicable tax rules and policy type — please verify with a CA.</string>
     <string name="ca_medical_csv_section">MEDICAL BILLS &amp; HEALTH INSURANCE CLAIMS (READ-ONLY REFERENCE)</string>
+
+    <!-- Future Transaction Date Guards -->
+    <string name="tx_future_date_error">Future dates are not allowed</string>
+    <string name="cal_future_date_no_tx">Cannot add transactions for future dates</string>
+    <string name="ocr_future_date_clamped">Future date on bill adjusted to today</string>
 </resources>
 

@@ -294,6 +294,64 @@ object MoneyAndDateUtils {
     }
 
     /**
+     * Local device calendar today as a civil epoch day (timezone-safe, API 23+).
+     */
+    fun todayEpochDay(): Long {
+        val cal = Calendar.getInstance()
+        return toEpochDay(
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    /**
+     * Local device calendar today formatted canonically as yyyy-MM-dd.
+     */
+    fun todayIsoString(): String {
+        val cal = Calendar.getInstance()
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    /**
+     * End of local today (23:59:59.999) in epoch milliseconds.
+     */
+    fun todayEndMillis(): Long {
+        return Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+    }
+
+    /**
+     * Returns true strictly when [dateStr] parses to a calendar day after local today.
+     */
+    fun isFutureIsoDate(dateStr: String?): Boolean {
+        val parts = parseDateParts(dateStr) ?: return false
+        return parts.epochDay > todayEpochDay()
+    }
+
+    /**
+     * Returns local today's ISO date when [dateStr] is blank or in the future,
+     * otherwise returns the trimmed [dateStr].
+     */
+    fun clampToTodayIso(dateStr: String?): String {
+        val cleaned = dateStr?.trim().orEmpty()
+        if (cleaned.isEmpty() || isFutureIsoDate(cleaned)) {
+            return todayIsoString()
+        }
+        return cleaned
+    }
+
+    /**
      * App UI ordering: newest transaction date on top (DESC),
      * secondary tie-breaker: createdAt/timestamp DESC, then id DESC.
      */

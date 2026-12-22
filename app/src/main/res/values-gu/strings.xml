@@ -1572,5 +1572,10 @@
     <string name="ca_medical_count">FY %2$s માં %1$d રેકોર્ડ</string>
     <string name="ca_medical_disclaimer">આ ફક્ત સંદર્ભ સારાંશ છે. કર કપાતની પાત્રતા લાગુ કર નિયમો અને પોલિસી પ્રકાર પર આધાર રાખે છે — કૃપા કરીને CA સાથે ચકાસો.</string>
     <string name="ca_medical_csv_section">મેડિકલ બિલ અને હેલ્થ ઇન્શ્યોરન્સ ક્લેમ (ફક્ત સંદર્ભ)</string>
+
+    <!-- Future Transaction Date Guards -->
+    <string name="tx_future_date_error">ભવિષ્યની તારીખો માન્ય નથી</string>
+    <string name="cal_future_date_no_tx">ભવિષ્યની તારીખો માટે વ્યવહાર ઉમેરી શકાતો નથી</string>
+    <string name="ocr_future_date_clamped">બિલની ભવિષ્યની તારીખ આજની તારીખમાં બદલાઈ</string>
 </resources>
 
