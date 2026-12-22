@@ -82,11 +82,20 @@ object ExcelExporter {
                     // Data rows (strictly date ascending)
                     sortedTransactions.forEach { tx ->
                         runningBalance = MoneyAndDateUtils.roundTo2(runningBalance + MoneyAndDateUtils.signedImpact(tx))
+                        val splitNote = tx.categorySplits?.takeIf { it.isNotEmpty() }?.joinToString(" | ") {
+                            "${it.category}: ${MoneyAndDateUtils.formatPlainSmart(it.amount)}" + if (it.note.isNotBlank()) " (${it.note})" else ""
+                        }
+                        val remarksOut = when {
+                            splitNote.isNullOrBlank() -> tx.remarks
+                            tx.remarks.isBlank() -> "Split(${tx.categorySplits!!.size}): $splitNote"
+                            else -> "${tx.remarks} | Split(${tx.categorySplits!!.size}): $splitNote"
+                        }
+                        val catOut = if (!tx.categorySplits.isNullOrEmpty()) "${tx.category} [Split(${tx.categorySplits.size})]" else tx.category
                         val row = listOf(
                             tx.id,
                             tx.date,
                             tx.type,
-                            tx.category,
+                            catOut,
                             MoneyAndDateUtils.formatPlainSmart(tx.amount),
                             MoneyAndDateUtils.formatPlainSmart(runningBalance),
                             tx.note,
@@ -94,7 +103,7 @@ object ExcelExporter {
                             tx.scope,
                             tx.tags,
                             tx.location,
-                            tx.remarks
+                            remarksOut
                         )
                         writer.write(row.joinToString(separator = ",", postfix = "\r\n") { escapeCsv(it) })
                     }

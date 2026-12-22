@@ -12,7 +12,9 @@ import com.rahuldevmurari.expensepro.data.model.AdminConfig
 import com.rahuldevmurari.expensepro.data.model.AppSubscriptionConfig
 import com.rahuldevmurari.expensepro.data.model.BillSplitEntity
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
+import com.rahuldevmurari.expensepro.data.model.ByajEntry
 import com.rahuldevmurari.expensepro.data.model.CategoryComparisonDiff
+import com.rahuldevmurari.expensepro.data.model.CategorySplit
 import com.rahuldevmurari.expensepro.data.model.CreditCardBill
 import com.rahuldevmurari.expensepro.data.model.FamilyGroup
 import com.rahuldevmurari.expensepro.data.model.FamilyInvite
@@ -20,18 +22,24 @@ import com.rahuldevmurari.expensepro.data.model.FeatureKeys
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
+import com.rahuldevmurari.expensepro.data.model.MedicalBillItem
 import com.rahuldevmurari.expensepro.data.model.MonthComparisonPoint
 import com.rahuldevmurari.expensepro.data.model.PaymentRecord
 import com.rahuldevmurari.expensepro.data.model.PaymentRequest
 import com.rahuldevmurari.expensepro.data.model.QuickTemplate
 import com.rahuldevmurari.expensepro.data.model.RecurringEntry
+import com.rahuldevmurari.expensepro.data.model.RefundWatchlistItem
 import com.rahuldevmurari.expensepro.data.model.SavingsGoal
+import com.rahuldevmurari.expensepro.data.model.ShoppingListEntity
+import com.rahuldevmurari.expensepro.data.model.SinkingFundItem
 import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
+import com.rahuldevmurari.expensepro.data.model.TripWalletEntity
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UdhaarPaymentRecord
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
 import com.rahuldevmurari.expensepro.data.model.UserSubscriptionProfile
+import com.rahuldevmurari.expensepro.data.model.UtilityMeterReading
 import com.rahuldevmurari.expensepro.data.model.VehicleDocument
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.data.repository.ExpenseRepository
@@ -233,6 +241,18 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     private val _prefilledTypeForTx = MutableStateFlow<String?>(null)
     val prefilledTypeForTx: StateFlow<String?> = _prefilledTypeForTx.asStateFlow()
 
+    private val _prefilledTripIdForTx = MutableStateFlow<String?>(null)
+    val prefilledTripIdForTx: StateFlow<String?> = _prefilledTripIdForTx.asStateFlow()
+
+    val tripWallets: StateFlow<List<TripWalletEntity>> = repository.tripWallets
+    val shoppingLists: StateFlow<List<ShoppingListEntity>> = repository.shoppingLists
+    val utilityMeters: StateFlow<List<UtilityMeterReading>> = repository.utilityMeters
+    val refundWatchlist: StateFlow<List<RefundWatchlistItem>> = repository.refundWatchlist
+    val byajEntries: StateFlow<List<ByajEntry>> = repository.byajEntries
+    val sinkingFunds: StateFlow<List<SinkingFundItem>> = repository.sinkingFunds
+    val medicalBills: StateFlow<List<MedicalBillItem>> = repository.medicalBills
+    val lowBalanceThreshold: StateFlow<Double> = repository.lowBalanceThreshold
+
     private val _isGlobalSearchOpen = MutableStateFlow(false)
     val isGlobalSearchOpen: StateFlow<Boolean> = _isGlobalSearchOpen.asStateFlow()
 
@@ -399,7 +419,16 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
                 if (tx.type == "Income") prevMonthIn += amt
                 else if (tx.type == "Expense") {
                     prevMonthOut += amt
-                    prevCatMap[tx.category] = (prevCatMap[tx.category] ?: 0.0) + amt
+                    val splits = tx.categorySplits
+                    if (!splits.isNullOrEmpty()) {
+                        splits.forEach { sp ->
+                            if (sp.amount > 0.0) {
+                                prevCatMap[sp.category] = (prevCatMap[sp.category] ?: 0.0) + sp.amount
+                            }
+                        }
+                    } else {
+                        prevCatMap[tx.category] = (prevCatMap[tx.category] ?: 0.0) + amt
+                    }
                 }
             }
 
@@ -409,7 +438,16 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
                     if (tx.account == "Cash") mInCash += amt else mInAcc += amt
                 } else if (tx.type == "Expense") {
                     if (tx.account == "Cash") mOutCash += amt else mOutAcc += amt
-                    catMap[tx.category] = (catMap[tx.category] ?: 0.0) + amt
+                    val splits = tx.categorySplits
+                    if (!splits.isNullOrEmpty()) {
+                        splits.forEach { sp ->
+                            if (sp.amount > 0.0) {
+                                catMap[sp.category] = (catMap[sp.category] ?: 0.0) + sp.amount
+                            }
+                        }
+                    } else {
+                        catMap[tx.category] = (catMap[tx.category] ?: 0.0) + amt
+                    }
                     if (tx.note.isNotBlank()) {
                         merchantMap[tx.note] = (merchantMap[tx.note] ?: 0.0) + amt
                     }
@@ -584,9 +622,23 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     fun changeMonth(offset: Int) {
         val newCal = Calendar.getInstance().apply {
             time = _filterCalendar.value.time
+            set(Calendar.DAY_OF_MONTH, 1)
             add(Calendar.MONTH, offset)
         }
         _filterCalendar.value = newCal
+    }
+
+    fun setMonthAndYear(year: Int, monthZeroIndexed: Int) {
+        val newCal = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.YEAR, year.coerceIn(2020, 2035))
+            set(Calendar.MONTH, monthZeroIndexed.coerceIn(0, 11))
+        }
+        _filterCalendar.value = newCal
+    }
+
+    fun jumpToTodayMonth() {
+        _filterCalendar.value = Calendar.getInstance()
     }
 
     fun setSearchQuery(query: String) {
@@ -638,7 +690,8 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         prefilledScope: String = "personal",
         prefilledAmount: Double? = null,
         prefilledNote: String? = null,
-        prefilledType: String? = null
+        prefilledType: String? = null,
+        prefilledTripId: String? = null
     ) {
         _editingTransaction.value = tx
         _prefilledDateForTx.value = prefilledDate
@@ -647,6 +700,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         _prefilledAmountForTx.value = if (tx == null) prefilledAmount else null
         _prefilledNoteForTx.value = if (tx == null) prefilledNote else null
         _prefilledTypeForTx.value = if (tx == null) prefilledType else null
+        _prefilledTripIdForTx.value = if (tx == null) prefilledTripId else tx.tripId
         _isTxSheetOpen.value = true
     }
 
@@ -658,6 +712,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         _prefilledAmountForTx.value = null
         _prefilledNoteForTx.value = null
         _prefilledTypeForTx.value = null
+        _prefilledTripIdForTx.value = null
     }
 
     fun openGlobalSearch(isOpen: Boolean) {
@@ -826,6 +881,10 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
     // --- Direct Firestore CRUD Dispatches (works online & offline via persistent cache) ---
 
+    fun addTransaction(tx: TransactionEntity) {
+        repository.insertTransaction(tx)
+    }
+
     fun saveTransaction(
         id: String?,
         amount: Double,
@@ -843,7 +902,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         fuelQuantity: Double? = null,
         fuelUnit: String = "L",
         receiptLocalFileName: String = "",
-        receiptCloudUrl: String = ""
+        receiptCloudUrl: String = "",
+        tripId: String? = null,
+        categorySplits: List<CategorySplit>? = null
     ) {
         val nowMs = System.currentTimeMillis()
         val finalId = id ?: ("tx_" + nowMs)
@@ -854,6 +915,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         val finalRemarks = if (isFamilyScope && remarks.isBlank()) userName.value else remarks
         val finalReceiptLocal = receiptLocalFileName.ifBlank { existingTx?.receiptLocalFileName.orEmpty() }
         val finalReceiptCloud = receiptCloudUrl.ifBlank { existingTx?.receiptCloudUrl.orEmpty() }
+        val cleanSplits = categorySplits?.filter { it.category.isNotBlank() && it.amount > 0.0 }?.takeIf { it.size >= 2 }
         val tx = TransactionEntity(
             id = finalId,
             amount = amount,
@@ -868,7 +930,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             remarks = finalRemarks,
             timestamp = preservedTimestamp,
             receiptLocalFileName = finalReceiptLocal,
-            receiptCloudUrl = finalReceiptCloud
+            receiptCloudUrl = finalReceiptCloud,
+            tripId = tripId?.takeIf { it.isNotBlank() },
+            categorySplits = if (type == "Expense") cleanSplits else null
         )
         repository.insertTransaction(tx)
         if (finalReceiptLocal.isNotBlank()) {
@@ -2207,8 +2271,76 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             investments = investments.value,
             creditCardBills = creditCardBills.value,
             vehicleDocs = vehicleDocs.value,
-            billSplits = billSplits.value
+            billSplits = billSplits.value,
+            tripWallets = tripWallets.value,
+            shoppingLists = shoppingLists.value,
+            utilityMeters = utilityMeters.value,
+            refundWatchlist = refundWatchlist.value,
+            byajEntries = byajEntries.value,
+            sinkingFunds = sinkingFunds.value,
+            medicalBills = medicalBills.value
         )
+    }
+
+    // --- v4.3 Part 2 CRUD Helpers ---
+    fun saveTripWallet(trip: TripWalletEntity) {
+        repository.saveTripWallet(trip)
+    }
+
+    fun deleteTripWallet(tripId: String) {
+        repository.deleteTripWallet(tripId)
+    }
+
+    fun saveShoppingList(list: ShoppingListEntity) {
+        repository.saveShoppingList(list)
+    }
+
+    fun deleteShoppingList(id: String) {
+        repository.deleteShoppingList(id)
+    }
+
+    fun saveUtilityMeter(reading: UtilityMeterReading) {
+        repository.saveUtilityMeter(reading)
+    }
+
+    fun deleteUtilityMeter(id: String) {
+        repository.deleteUtilityMeter(id)
+    }
+
+    fun saveRefundWatchlistItem(item: RefundWatchlistItem) {
+        repository.saveRefundWatchlistItem(item)
+    }
+
+    fun deleteRefundWatchlistItem(id: String) {
+        repository.deleteRefundWatchlistItem(id)
+    }
+
+    fun saveByajEntry(entry: ByajEntry) {
+        repository.saveByajEntry(entry)
+    }
+
+    fun deleteByajEntry(id: String) {
+        repository.deleteByajEntry(id)
+    }
+
+    fun saveSinkingFund(item: SinkingFundItem) {
+        repository.saveSinkingFund(item)
+    }
+
+    fun deleteSinkingFund(id: String) {
+        repository.deleteSinkingFund(id)
+    }
+
+    fun saveMedicalBill(item: MedicalBillItem) {
+        repository.saveMedicalBill(item)
+    }
+
+    fun deleteMedicalBill(id: String) {
+        repository.deleteMedicalBill(id)
+    }
+
+    fun updateLowBalanceThreshold(threshold: Double) {
+        repository.updateLowBalanceThreshold(threshold)
     }
 
     fun restoreFromBackup(

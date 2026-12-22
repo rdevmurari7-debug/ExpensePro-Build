@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,14 +39,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.ui.components.CHART_COLORS
-import com.rahuldevmurari.expensepro.ui.components.CalendarGridCard
+import com.rahuldevmurari.expensepro.ui.components.DayTransactionsBottomSheet
 import com.rahuldevmurari.expensepro.ui.components.DonutChart
+import com.rahuldevmurari.expensepro.ui.components.InteractiveCalendarCard
 import com.rahuldevmurari.expensepro.ui.components.TopExpenseCard
 import com.rahuldevmurari.expensepro.ui.components.TransactionItemCard
 import com.rahuldevmurari.expensepro.ui.components.TransactionSearchFilterBar
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.components.matchesTransactionFilters
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun FinanceScreen(
@@ -67,6 +73,10 @@ fun FinanceScreen(
     val filterCalendar by viewModel.filterCalendar.collectAsState()
     var showDateRangeDialog by remember { mutableStateOf(false) }
     var showCalendarPreview by remember { mutableStateOf(false) }
+    val calYear = filterCalendar.get(Calendar.YEAR)
+    val calMonth = filterCalendar.get(Calendar.MONTH)
+    var selectedCalendarDay by remember(calYear, calMonth) { mutableStateOf<Int?>(null) }
+    var activeDaySheetDay by remember(calYear, calMonth) { mutableStateOf<Int?>(null) }
 
     val filteredTxs = remember(
         transactions,
@@ -74,11 +84,14 @@ fun FinanceScreen(
         txTypeFilter,
         txAccountFilter,
         financeStartDate,
-        financeEndDate
+        financeEndDate,
+        showCalendarPreview,
+        calYear,
+        calMonth
     ) {
-        com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(
+        MoneyAndDateUtils.sortTransactionsDescending(
             transactions.filter { tx ->
-                matchesTransactionFilters(
+                val matchesBase = matchesTransactionFilters(
                     tx = tx,
                     query = searchQuery,
                     typeFilter = txTypeFilter,
@@ -86,6 +99,12 @@ fun FinanceScreen(
                     startDate = financeStartDate,
                     endDate = financeEndDate
                 )
+                if (!matchesBase) return@filter false
+                if (showCalendarPreview && financeStartDate.isNullOrBlank() && financeEndDate.isNullOrBlank()) {
+                    MoneyAndDateUtils.matchesYearMonth(tx.date, calYear, calMonth + 1, tx.timestamp)
+                } else {
+                    true
+                }
             }
         )
     }
@@ -425,16 +444,38 @@ fun FinanceScreen(
                             leadingIcon = { Icon(Icons.Default.CalendarMonth, null, modifier = Modifier.size(15.dp)) },
                             modifier = Modifier.testTag("finance_chip_calendar")
                         )
+                        AssistChip(
+                            onClick = {
+                                viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.CASHFLOW_FORECAST) {
+                                    viewModel.navigateTo("cashflow_forecast")
+                                }
+                            },
+                            label = { Text(stringResource(R.string.cashflow_chip), fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Default.TrendingUp, null, modifier = Modifier.size(15.dp)) },
+                            modifier = Modifier.testTag("finance_chip_cashflow")
+                        )
                     }
                 }
             }
 
             if (showCalendarPreview) {
                 item(key = "finance_calendar_view") {
-                    CalendarGridCard(
+                    InteractiveCalendarCard(
                         calendar = filterCalendar,
-                        transactions = metrics.monthTransactions,
-                        onDayClick = { day -> viewModel.setSelectedDayForTx(day) }
+                        transactions = transactions,
+                        selectedDay = selectedCalendarDay,
+                        onPrevMonth = { viewModel.changeMonth(-1) },
+                        onNextMonth = { viewModel.changeMonth(1) },
+                        onSelectMonthYear = { yr, m -> viewModel.setMonthAndYear(yr, m) },
+                        onTodayClick = {
+                            val today = Calendar.getInstance()
+                            viewModel.jumpToTodayMonth()
+                            selectedCalendarDay = today.get(Calendar.DAY_OF_MONTH)
+                        },
+                        onDayClick = { day ->
+                            selectedCalendarDay = day
+                            activeDaySheetDay = day
+                        }
                     )
                 }
             }
@@ -667,6 +708,40 @@ fun FinanceScreen(
             onDismiss = { showDateRangeDialog = false },
             onApplyRange = { start, end -> viewModel.setFinanceDateRange(start, end) },
             onClearRange = { viewModel.clearFinanceDateRange() }
+        )
+    }
+
+    activeDaySheetDay?.let { dayNum ->
+        val monthYearLabel = remember(calYear, calMonth, Locale.getDefault()) {
+            val fmt = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+            val c = Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.YEAR, calYear)
+                set(Calendar.MONTH, calMonth)
+            }
+            fmt.format(c.time)
+        }
+        val isoDate = remember(calYear, calMonth, dayNum) {
+            String.format(Locale.US, "%04d-%02d-%02d", calYear, calMonth + 1, dayNum)
+        }
+        val dayTxs = remember(transactions, calYear, calMonth, dayNum) {
+            transactions.filter { tx ->
+                MoneyAndDateUtils.matchesYearMonth(tx.date, calYear, calMonth + 1, tx.timestamp) &&
+                    MoneyAndDateUtils.extractDayOfMonth(tx.date, tx.timestamp) == dayNum
+            }
+        }
+        DayTransactionsBottomSheet(
+            dayNumber = dayNum,
+            monthYearLabel = monthYearLabel,
+            formattedDateStr = isoDate,
+            transactions = dayTxs,
+            onAddEntryOnDate = { dateStr ->
+                activeDaySheetDay = null
+                viewModel.openAddTransactionSheet(prefilledDate = dateStr)
+            },
+            onEditTx = { tx -> viewModel.openAddTransactionSheet(tx) },
+            onDeleteTx = { id -> viewModel.deleteTransaction(id) },
+            onDismiss = { activeDaySheetDay = null }
         )
     }
 }

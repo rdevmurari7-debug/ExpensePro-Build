@@ -37,8 +37,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.ui.components.*
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -60,10 +64,15 @@ fun HomeScreen(
     val udhaarList by viewModel.udhaarList.collectAsState()
     val savingsGoals by viewModel.savingsGoals.collectAsState()
     val quickTemplates by viewModel.quickTemplates.collectAsState()
+    val allTransactions by viewModel.transactions.collectAsState()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var showManageTemplates by remember { mutableStateOf(false) }
+    val calYear = filterCalendar.get(Calendar.YEAR)
+    val calMonth = filterCalendar.get(Calendar.MONTH)
+    var selectedCalendarDay by remember(calYear, calMonth) { mutableStateOf<Int?>(null) }
+    var activeDaySheetDay by remember(calYear, calMonth) { mutableStateOf<Int?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
@@ -138,7 +147,9 @@ fun HomeScreen(
                 moneyInCash = metrics.moneyInCash,
                 moneyOutAcc = metrics.moneyOutAccount,
                 moneyOutCash = metrics.moneyOutCash,
-                netSaved = metrics.netSavedMonth
+                netSaved = metrics.netSavedMonth,
+                isBalanceHidden = isBalanceHidden,
+                onToggleVisibility = { viewModel.toggleBalanceVisibility() }
             )
         }
 
@@ -248,6 +259,27 @@ fun HomeScreen(
             }
         }
 
+        // Classic Interactive Calendar directly above Recent Activity
+        item(key = "home_interactive_calendar") {
+            InteractiveCalendarCard(
+                calendar = filterCalendar,
+                transactions = allTransactions,
+                selectedDay = selectedCalendarDay,
+                onPrevMonth = { viewModel.changeMonth(-1) },
+                onNextMonth = { viewModel.changeMonth(1) },
+                onSelectMonthYear = { yr, m -> viewModel.setMonthAndYear(yr, m) },
+                onTodayClick = {
+                    val today = Calendar.getInstance()
+                    viewModel.jumpToTodayMonth()
+                    selectedCalendarDay = today.get(Calendar.DAY_OF_MONTH)
+                },
+                onDayClick = { day ->
+                    selectedCalendarDay = day
+                    activeDaySheetDay = day
+                }
+            )
+        }
+
         // Recent Activity Title
         item(key = "recent_title") {
             Row(
@@ -270,13 +302,17 @@ fun HomeScreen(
                     color = Color(0xFF3B82F6),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { viewModel.navigateTo("finance") }
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clickable { viewModel.navigateTo("finance") }
+                        .padding(horizontal = 4.dp, vertical = 8.dp)
                 )
             }
         }
 
-        // Recent Activity List (limit 6)
-        if (metrics.monthTransactions.isEmpty()) {
+        // Recent Activity List (strictly last 5 sorted DESC)
+        val recentFive = MoneyAndDateUtils.sortTransactionsDescending(metrics.monthTransactions).take(5)
+        if (recentFive.isEmpty()) {
             item(key = "empty_recent") {
                 Box(
                     modifier = Modifier
@@ -289,7 +325,7 @@ fun HomeScreen(
             }
         } else {
             items(
-                items = metrics.monthTransactions.take(6),
+                items = recentFive,
                 key = { it.id }
             ) { tx ->
                 TransactionItemCard(
@@ -323,6 +359,40 @@ fun HomeScreen(
             },
             onDelete = { id -> viewModel.deleteQuickTemplate(id) },
             onDismiss = { showManageTemplates = false }
+        )
+    }
+
+    activeDaySheetDay?.let { dayNum ->
+        val monthYearLabel = remember(calYear, calMonth, Locale.getDefault()) {
+            val fmt = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+            val c = Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.YEAR, calYear)
+                set(Calendar.MONTH, calMonth)
+            }
+            fmt.format(c.time)
+        }
+        val isoDate = remember(calYear, calMonth, dayNum) {
+            String.format(Locale.US, "%04d-%02d-%02d", calYear, calMonth + 1, dayNum)
+        }
+        val dayTxs = remember(allTransactions, calYear, calMonth, dayNum) {
+            allTransactions.filter { tx ->
+                MoneyAndDateUtils.matchesYearMonth(tx.date, calYear, calMonth + 1, tx.timestamp) &&
+                    MoneyAndDateUtils.extractDayOfMonth(tx.date, tx.timestamp) == dayNum
+            }
+        }
+        DayTransactionsBottomSheet(
+            dayNumber = dayNum,
+            monthYearLabel = monthYearLabel,
+            formattedDateStr = isoDate,
+            transactions = dayTxs,
+            onAddEntryOnDate = { dateStr ->
+                activeDaySheetDay = null
+                viewModel.openAddTransactionSheet(prefilledDate = dateStr)
+            },
+            onEditTx = { tx -> viewModel.openAddTransactionSheet(tx) },
+            onDeleteTx = { id -> viewModel.deleteTransaction(id) },
+            onDismiss = { activeDaySheetDay = null }
         )
     }
 }

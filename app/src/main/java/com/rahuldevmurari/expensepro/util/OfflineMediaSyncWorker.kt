@@ -58,6 +58,9 @@ class OfflineMediaSyncWorker(
                     MODULE_VEHICLE_DOCS -> "vehicle_docs"
                     MODULE_SUBSCRIPTION_LOGOS -> "subscriptions"
                     MODULE_RECEIPTS -> "transactions"
+                    MODULE_UTILITY_METERS -> "utility_meters"
+                    MODULE_REFUNDS -> "refund_watchlist"
+                    MODULE_MEDICAL -> "medical_bills"
                     else -> null
                 }
                 if (collectionName != null) {
@@ -85,6 +88,9 @@ class OfflineMediaSyncWorker(
         const val MODULE_VEHICLE_DOCS = "vehicle_docs"
         const val MODULE_SUBSCRIPTION_LOGOS = "subscription_logos"
         const val MODULE_RECEIPTS = "receipts"
+        const val MODULE_UTILITY_METERS = "utility_meters"
+        const val MODULE_REFUNDS = "refunds"
+        const val MODULE_MEDICAL = "medical"
         const val MODULE_ADMIN_QR = "admin_qr"
 
         private const val KEY_MODULE = "module"

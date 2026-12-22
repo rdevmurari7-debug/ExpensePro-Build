@@ -121,6 +121,31 @@ fun GoalsScreen(viewModel: ExpenseViewModel) {
                                 softWrap = false
                             )
                         }
+                        OutlinedButton(
+                            onClick = { viewModel.navigateTo("sinking_funds") },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF0F766E)),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .wrapContentWidth()
+                                .testTag("gullak_sinking_shortcut")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Savings,
+                                contentDescription = stringResource(R.string.gullak_sinking_shortcut),
+                                tint = Color(0xFF0F766E),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = stringResource(R.string.gullak_sinking_shortcut),
+                                color = Color(0xFF0F766E),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                         Button(
                             onClick = { showCreateGoalDialog = true },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),

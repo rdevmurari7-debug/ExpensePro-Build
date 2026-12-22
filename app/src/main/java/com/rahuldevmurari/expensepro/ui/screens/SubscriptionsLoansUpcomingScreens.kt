@@ -435,6 +435,8 @@ fun SubscriptionsScreen(viewModel: ExpenseViewModel) {
 @Composable
 fun LoansScreen(viewModel: ExpenseViewModel) {
     val loans by viewModel.loans.collectAsState()
+    var showPrepayDialog by remember { mutableStateOf(false) }
+    var prepayLoanTarget by remember { mutableStateOf<com.rahuldevmurari.expensepro.data.model.LoanEntity?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -456,6 +458,32 @@ fun LoansScreen(viewModel: ExpenseViewModel) {
                     }
                 }
             )
+        }
+
+        item {
+            OutlinedButton(
+                onClick = {
+                    viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.LOAN_PREPAYMENT_CALC) {
+                        prepayLoanTarget = loans.firstOrNull()
+                        showPrepayDialog = true
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Color(0xFF059669)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("loans_prepayment_calc_btn")
+            ) {
+                Icon(Icons.Default.Calculate, contentDescription = null, tint = Color(0xFF059669), modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.loan_prepay_btn),
+                    color = Color(0xFF059669),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         if (loans.isEmpty()) {
@@ -501,8 +529,24 @@ fun LoansScreen(viewModel: ExpenseViewModel) {
                             }
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(formatInr(ln.amount), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            IconButton(
+                                onClick = {
+                                    viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.LOAN_PREPAYMENT_CALC) {
+                                        prepayLoanTarget = ln
+                                        showPrepayDialog = true
+                                    }
+                                },
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Calculate,
+                                    contentDescription = stringResource(R.string.loan_prepay_btn),
+                                    tint = Color(0xFF059669),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             IconButton(onClick = { viewModel.deleteLoan(ln.id) }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
                             }
@@ -511,6 +555,13 @@ fun LoansScreen(viewModel: ExpenseViewModel) {
                 }
             }
         }
+    }
+
+    if (showPrepayDialog) {
+        LoanPrepaymentDialog(
+            loan = prepayLoanTarget,
+            onDismiss = { showPrepayDialog = false }
+        )
     }
 }
 

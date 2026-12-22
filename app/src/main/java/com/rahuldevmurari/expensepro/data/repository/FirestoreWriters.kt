@@ -48,6 +48,18 @@ fun FirestoreSyncManager.uploadTransaction(tx: TransactionEntity) {
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+    if (!tx.tripId.isNullOrBlank()) {
+        payload["tripId"] = tx.tripId
+    }
+    if (!tx.categorySplits.isNullOrEmpty()) {
+        payload["categorySplits"] = tx.categorySplits.map { sp ->
+            hashMapOf<String, Any>(
+                "category" to sp.category.trim().take(100),
+                "amount" to sp.amount.coerceAtLeast(0.0),
+                "note" to sp.note.trim().take(160)
+            )
+        }
+    }
     docRef.set(payload)
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -515,6 +527,8 @@ fun FirestoreSyncManager.uploadCreditCardBill(bill: CreditCardBill) {
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+    bill.creditLimit?.takeIf { it >= 0.0 }?.let { payload["creditLimit"] = it }
+    bill.unbilledSpend?.takeIf { it >= 0.0 }?.let { payload["unbilledSpend"] = it }
     docRef.set(payload)
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -596,7 +610,14 @@ fun FirestoreSyncManager.clearAllUserData() {
             "investments" to investments.value.map { it.id },
             "credit_card_bills" to creditCardBills.value.map { it.id },
             "vehicle_docs" to vehicleDocs.value.map { it.id },
-            "bill_splits" to billSplits.value.map { it.id }
+            "bill_splits" to billSplits.value.map { it.id },
+            "trip_wallets" to tripWallets.value.map { it.id },
+            "shopping_lists" to shoppingLists.value.map { it.id },
+            "utility_meters" to utilityMeters.value.map { it.id },
+            "refund_watchlist" to refundWatchlist.value.map { it.id },
+            "byaj_ledger" to byajEntries.value.map { it.id },
+            "sinking_funds" to sinkingFunds.value.map { it.id },
+            "medical_bills" to medicalBills.value.map { it.id }
         )
 
         val knownRefs = knownCollections.flatMap { (colName, ids) ->

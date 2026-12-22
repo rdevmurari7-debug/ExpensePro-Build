@@ -54,6 +54,8 @@ service cloud.firestore {
              (!('familyCode' in data) || (data.familyCode is string && data.familyCode.size() <= 40)) &&
              (!('receiptLocalFileName' in data) || (data.receiptLocalFileName is string && data.receiptLocalFileName.size() <= 160)) &&
              (!('receiptCloudUrl' in data) || (data.receiptCloudUrl is string && data.receiptCloudUrl.size() <= 800)) &&
+             (!('tripId' in data) || data.tripId == null || (data.tripId is string && data.tripId.size() <= 128)) &&
+             (!('categorySplits' in data) || data.categorySplits == null || (data.categorySplits is list && data.categorySplits.size() <= 10)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -215,6 +217,8 @@ service cloud.firestore {
              data.minimumDue is number && data.minimumDue >= 0 &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
              (!('lastPaidDate' in data) || (data.lastPaidDate is string && data.lastPaidDate.size() <= 20)) &&
+             (!('creditLimit' in data) || data.creditLimit == null || (data.creditLimit is number && data.creditLimit >= 0)) &&
+             (!('unbilledSpend' in data) || data.unbilledSpend == null || (data.unbilledSpend is number && data.unbilledSpend >= 0)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -245,6 +249,148 @@ service cloud.firestore {
              data.participants is list &&
              data.date is string && data.date.size() <= 20 &&
              (!('addedToUdhaar' in data) || data.addedToUdhaar is bool) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTripWallet(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             (!('startDate' in data) || (data.startDate is string && data.startDate.size() <= 20)) &&
+             (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 20)) &&
+             data.budget is number && data.budget >= 0 &&
+             (!('peopleCount' in data) || (data.peopleCount is int && data.peopleCount >= 0)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+             data.status is string && (data.status == 'Active' || data.status == 'Completed') &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidShoppingList(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             (!('monthTag' in data) || (data.monthTag is string && data.monthTag.size() <= 20)) &&
+             data.items is list && data.items.size() <= 250 &&
+             data.status is string && (data.status == 'Active' || data.status == 'Completed') &&
+             (!('finalBillAmount' in data) || (data.finalBillAmount is number && data.finalBillAmount >= 0)) &&
+             (!('expenseTransactionId' in data) || (data.expenseTransactionId is string && data.expenseTransactionId.size() <= 128)) &&
+             (!('receiptLocalFileName' in data) || (data.receiptLocalFileName is string && data.receiptLocalFileName.size() <= 160)) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUtilityMeter(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.meterName is string && data.meterName.size() >= 1 && data.meterName.size() <= 100 &&
+             data.meterType is string && (data.meterType == 'Electricity' || data.meterType == 'Water' || data.meterType == 'Gas' || data.meterType == 'Solar') &&
+             data.readingDate is string && data.readingDate.size() <= 20 &&
+             data.previousReading is number && data.previousReading >= 0 &&
+             data.currentReading is number && data.currentReading >= 0 &&
+             (!('unitRate' in data) || (data.unitRate is number && data.unitRate >= 0)) &&
+             (!('fixedCharge' in data) || (data.fixedCharge is number && data.fixedCharge >= 0)) &&
+             (!('actualBillAmount' in data) || (data.actualBillAmount is number && data.actualBillAmount >= 0)) &&
+             (!('unitsConsumed' in data) || (data.unitsConsumed is number && data.unitsConsumed >= 0)) &&
+             (!('solarPrevImportReading' in data) || (data.solarPrevImportReading is number && data.solarPrevImportReading >= 0)) &&
+             (!('solarImportReading' in data) || (data.solarImportReading is number && data.solarImportReading >= 0)) &&
+             (!('solarPrevExportReading' in data) || (data.solarPrevExportReading is number && data.solarPrevExportReading >= 0)) &&
+             (!('solarExportReading' in data) || (data.solarExportReading is number && data.solarExportReading >= 0)) &&
+             (!('solarTotalGeneration' in data) || (data.solarTotalGeneration is number && data.solarTotalGeneration >= 0)) &&
+             (!('solarExportCreditRate' in data) || (data.solarExportCreditRate is number && data.solarExportCreditRate >= 0)) &&
+             (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
+             (!('reminderDayOfMonth' in data) || (data.reminderDayOfMonth is int && data.reminderDayOfMonth >= 1 && data.reminderDayOfMonth <= 28)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+             (!('localImageFileName' in data) || (data.localImageFileName is string && data.localImageFileName.size() <= 160)) &&
+             (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRefundWatchlistItem(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             (!('platformOrMerchant' in data) || (data.platformOrMerchant is string && data.platformOrMerchant.size() <= 120)) &&
+             data.refundType is string && (data.refundType == 'Order Return' || data.refundType == 'Ticket Cancel' || data.refundType == 'Security Deposit' || data.refundType == 'Other Refund') &&
+             data.amount is number && data.amount >= 0 &&
+             (!('initiatedDate' in data) || (data.initiatedDate is string && data.initiatedDate.size() <= 20)) &&
+             (!('expectedRefundDate' in data) || (data.expectedRefundDate is string && data.expectedRefundDate.size() <= 20)) &&
+             (!('orderOrRefNo' in data) || (data.orderOrRefNo is string && data.orderOrRefNo.size() <= 100)) &&
+             (!('targetAccount' in data) || (data.targetAccount is string && data.targetAccount.size() <= 60)) &&
+             data.status is string && (data.status == 'Pending' || data.status == 'Received' || data.status == 'Disputed / Rejected') &&
+             (!('receivedAmount' in data) || (data.receivedAmount is number && data.receivedAmount >= 0)) &&
+             (!('receivedDate' in data) || (data.receivedDate is string && data.receivedDate.size() <= 20)) &&
+             (!('linkedTransactionId' in data) || (data.linkedTransactionId is string && data.linkedTransactionId.size() <= 128)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+             (!('localImageFileName' in data) || (data.localImageFileName is string && data.localImageFileName.size() <= 160)) &&
+             (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
+             (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidByajEntry(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 120 &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             data.direction is string && (data.direction == 'GIVEN' || data.direction == 'TAKEN') &&
+             data.principalAmount is number && data.principalAmount >= 0 &&
+             data.interestType is string && (data.interestType == 'Simple' || data.interestType == 'Compound') &&
+             (!('compoundingFrequency' in data) || (data.compoundingFrequency is string && data.compoundingFrequency.size() <= 30)) &&
+             data.rate is number && data.rate >= 0 && data.rate <= 500 &&
+             data.rateBasis is string && (data.rateBasis == 'Per Month' || data.rateBasis == 'Per Annum') &&
+             data.startDate is string && data.startDate.size() <= 20 &&
+             (!('dueDate' in data) || (data.dueDate is string && data.dueDate.size() <= 20)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+             (!('payments' in data) || (data.payments is list && data.payments.size() <= 300)) &&
+             (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSinkingFund(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             (!('category' in data) || (data.category is string && data.category.size() <= 60)) &&
+             data.targetAmount is number && data.targetAmount >= 0 &&
+             data.frequency is string && (data.frequency == 'Yearly' || data.frequency == 'Half-Yearly' || data.frequency == 'Quarterly') &&
+             (!('nextDueDate' in data) || (data.nextDueDate is string && data.nextDueDate.size() <= 20)) &&
+             (!('alreadySaved' in data) || (data.alreadySaved is number && data.alreadySaved >= 0)) &&
+             (!('linkedGoalId' in data) || (data.linkedGoalId is string && data.linkedGoalId.size() <= 128)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+             (!('sourceKey' in data) || (data.sourceKey is string && data.sourceKey.size() <= 160)) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMedicalBill(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 100 &&
+             data.billType is string && (data.billType == 'Doctor / OPD' || data.billType == 'Pharmacy / Medicine' || data.billType == 'Lab / Scan' || data.billType == 'Hospitalization' || data.billType == 'Dental / Eye') &&
+             (!('clinicOrHospital' in data) || (data.clinicOrHospital is string && data.clinicOrHospital.size() <= 140)) &&
+             (!('visitDate' in data) || (data.visitDate is string && data.visitDate.size() <= 20)) &&
+             data.totalAmount is number && data.totalAmount >= 0 &&
+             (!('paymentAccount' in data) || (data.paymentAccount is string && data.paymentAccount.size() <= 60)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+             (!('localFileName' in data) || (data.localFileName is string && data.localFileName.size() <= 180)) &&
+             (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 80)) &&
+             (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
+             (!('hasInsuranceClaim' in data) || data.hasInsuranceClaim is bool) &&
+             (!('insurerName' in data) || (data.insurerName is string && data.insurerName.size() <= 120)) &&
+             (!('policyRefNo' in data) || (data.policyRefNo is string && data.policyRefNo.size() <= 80)) &&
+             (!('claimId' in data) || (data.claimId is string && data.claimId.size() <= 100)) &&
+             (!('claimStatus' in data) || (data.claimStatus is string && (data.claimStatus == 'Draft' || data.claimStatus == 'Submitted' || data.claimStatus == 'In Review' || data.claimStatus == 'Query Raised' || data.claimStatus == 'Settled' || data.claimStatus == 'Rejected'))) &&
+             (!('claimedAmount' in data) || (data.claimedAmount is number && data.claimedAmount >= 0)) &&
+             (!('settledAmount' in data) || (data.settledAmount is number && data.settledAmount >= 0)) &&
+             (!('settlementDate' in data) || (data.settlementDate is string && data.settlementDate.size() <= 20)) &&
+             (!('followUpDate' in data) || (data.followUpDate is string && data.followUpDate.size() <= 20)) &&
+             (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
+             (!('linkedTransactionId' in data) || (data.linkedTransactionId is string && data.linkedTransactionId.size() <= 128)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -704,6 +850,104 @@ service cloud.firestore {
                          isValidFuelLog(incoming());
 
         allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Trip / Event Wallets Subcollection (owner read/write, admin read)
+      match /trip_wallets/{tripId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(tripId) &&
+                         incoming().userId == userId &&
+                         isValidTripWallet(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(tripId) &&
+                         incoming().userId == existing().userId &&
+                         isValidTripWallet(incoming());
+        allow delete: if isOwner(userId) && isValidId(tripId);
+      }
+
+      // Monthly Kirana / Shopping Checklists Subcollection (owner read/write, admin read)
+      match /shopping_lists/{listId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(listId) &&
+                         incoming().userId == userId &&
+                         isValidShoppingList(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(listId) &&
+                         incoming().userId == existing().userId &&
+                         isValidShoppingList(incoming());
+        allow delete: if isOwner(userId) && isValidId(listId);
+      }
+
+      // Utility & Solar Meter Readings Subcollection (owner read/write, admin read)
+      match /utility_meters/{meterId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(meterId) &&
+                         incoming().userId == userId &&
+                         isValidUtilityMeter(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(meterId) &&
+                         incoming().userId == existing().userId &&
+                         isValidUtilityMeter(incoming());
+        allow delete: if isOwner(userId) && isValidId(meterId);
+      }
+
+      // Return, Refund & Deposit Watchlist Subcollection (owner read/write, admin read)
+      match /refund_watchlist/{refundId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(refundId) &&
+                         incoming().userId == userId &&
+                         isValidRefundWatchlistItem(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(refundId) &&
+                         incoming().userId == existing().userId &&
+                         isValidRefundWatchlistItem(incoming());
+        allow delete: if isOwner(userId) && isValidId(refundId);
+      }
+
+      // Byaj / Interest Ledger Subcollection (owner read/write, admin read)
+      match /byaj_ledger/{byajId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(byajId) &&
+                         incoming().userId == userId &&
+                         isValidByajEntry(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(byajId) &&
+                         incoming().userId == existing().userId &&
+                         isValidByajEntry(incoming());
+        allow delete: if isOwner(userId) && isValidId(byajId);
+      }
+
+      // Big Yearly Expense Sinking Fund Planner Subcollection (owner read/write, admin read)
+      match /sinking_funds/{fundId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(fundId) &&
+                         incoming().userId == userId &&
+                         isValidSinkingFund(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(fundId) &&
+                         incoming().userId == existing().userId &&
+                         isValidSinkingFund(incoming());
+        allow delete: if isOwner(userId) && isValidId(fundId);
+      }
+
+      // Family Medical Bills & Health Insurance Claims Subcollection (owner read/write, admin read)
+      match /medical_bills/{billId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(billId) &&
+                         incoming().userId == userId &&
+                         isValidMedicalBill(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(billId) &&
+                         incoming().userId == existing().userId &&
+                         isValidMedicalBill(incoming());
+        allow delete: if isOwner(userId) && isValidId(billId);
       }
     }
 

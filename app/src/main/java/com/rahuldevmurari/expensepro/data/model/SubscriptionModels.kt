@@ -30,9 +30,20 @@ object FeatureKeys {
     const val HOME_WIDGET = "homeWidget"
     const val BRAND_LOGO_CATALOG = "brandLogoCatalog"
     const val GLOBAL_SEARCH = "globalSearch"
+    const val TRIP_WALLET = "tripWallet"
+    const val SHOPPING_CHECKLIST = "shoppingChecklist"
+    const val UTILITY_METER_TRACKER = "utilityMeterTracker"
+    const val CASHFLOW_FORECAST = "cashflowForecast"
+    const val LOAN_PREPAYMENT_CALC = "loanPrepaymentCalc"
+    const val REFUND_WATCHLIST = "refundWatchlist"
+    const val BYAJ_LEDGER = "byajLedger"
+    const val MULTI_CATEGORY_SPLIT = "multiCategorySplit"
+    const val CREDIT_CARD_OPTIMIZER = "creditCardOptimizer"
+    const val SINKING_FUND_PLANNER = "sinkingFundPlanner"
+    const val MEDICAL_BILLS_CLAIMS = "medicalBillsClaims"
 
     /**
-     * Newly introduced v4.2 keys default to enabled when absent from older
+     * Newly introduced v4.2 / v4.3 keys default to enabled when absent from older
      * Firestore `app_config/plans` documents so existing users are never locked out.
      */
     val DEFAULT_ENABLED_WHEN_MISSING = setOf(
@@ -41,7 +52,18 @@ object FeatureKeys {
         DUPLICATE_ALERT,
         HOME_WIDGET,
         BRAND_LOGO_CATALOG,
-        GLOBAL_SEARCH
+        GLOBAL_SEARCH,
+        TRIP_WALLET,
+        SHOPPING_CHECKLIST,
+        UTILITY_METER_TRACKER,
+        CASHFLOW_FORECAST,
+        LOAN_PREPAYMENT_CALC,
+        REFUND_WATCHLIST,
+        BYAJ_LEDGER,
+        MULTI_CATEGORY_SPLIT,
+        CREDIT_CARD_OPTIMIZER,
+        SINKING_FUND_PLANNER,
+        MEDICAL_BILLS_CLAIMS
     )
 
     val ALL_ORDERED = listOf(
@@ -62,7 +84,18 @@ object FeatureKeys {
         DUPLICATE_ALERT,
         HOME_WIDGET,
         BRAND_LOGO_CATALOG,
-        GLOBAL_SEARCH
+        GLOBAL_SEARCH,
+        TRIP_WALLET,
+        SHOPPING_CHECKLIST,
+        UTILITY_METER_TRACKER,
+        CASHFLOW_FORECAST,
+        LOAN_PREPAYMENT_CALC,
+        REFUND_WATCHLIST,
+        BYAJ_LEDGER,
+        MULTI_CATEGORY_SPLIT,
+        CREDIT_CARD_OPTIMIZER,
+        SINKING_FUND_PLANNER,
+        MEDICAL_BILLS_CLAIMS
     )
 
     fun displayLabel(key: String): String = when (key) {
@@ -84,6 +117,17 @@ object FeatureKeys {
         HOME_WIDGET -> "Privacy-Safe Home Widget"
         BRAND_LOGO_CATALOG -> "Subscription Brand Logo Catalog"
         GLOBAL_SEARCH -> "Global Quick Search"
+        TRIP_WALLET -> "Trip / Event Wallet"
+        SHOPPING_CHECKLIST -> "Monthly Kirana / Shopping Checklist"
+        UTILITY_METER_TRACKER -> "Utility & Solar Meter Tracker"
+        CASHFLOW_FORECAST -> "30/60-Day Cashflow Forecast"
+        LOAN_PREPAYMENT_CALC -> "Loan Prepayment Calculator"
+        REFUND_WATCHLIST -> "Return, Refund & Deposit Watchlist"
+        BYAJ_LEDGER -> "Byaj / Interest Ledger"
+        MULTI_CATEGORY_SPLIT -> "Multi-Category Bill Split"
+        CREDIT_CARD_OPTIMIZER -> "Credit Card Utilization & Best Card Advisor"
+        SINKING_FUND_PLANNER -> "Sinking Fund Planner"
+        MEDICAL_BILLS_CLAIMS -> "Family Medical Bills & Health Claims"
         else -> key
     }
 }
@@ -213,7 +257,18 @@ data class AppSubscriptionConfig(
                     FeatureKeys.DUPLICATE_ALERT to true,
                     FeatureKeys.HOME_WIDGET to true,
                     FeatureKeys.BRAND_LOGO_CATALOG to true,
-                    FeatureKeys.GLOBAL_SEARCH to true
+                    FeatureKeys.GLOBAL_SEARCH to true,
+                    FeatureKeys.TRIP_WALLET to true,
+                    FeatureKeys.SHOPPING_CHECKLIST to true,
+                    FeatureKeys.UTILITY_METER_TRACKER to true,
+                    FeatureKeys.CASHFLOW_FORECAST to true,
+                    FeatureKeys.LOAN_PREPAYMENT_CALC to true,
+                    FeatureKeys.REFUND_WATCHLIST to true,
+                    FeatureKeys.BYAJ_LEDGER to true,
+                    FeatureKeys.MULTI_CATEGORY_SPLIT to true,
+                    FeatureKeys.CREDIT_CARD_OPTIMIZER to true,
+                    FeatureKeys.SINKING_FUND_PLANNER to true,
+                    FeatureKeys.MEDICAL_BILLS_CLAIMS to true
                 )
             ),
             CustomPlan(
@@ -244,7 +299,18 @@ data class AppSubscriptionConfig(
                     FeatureKeys.DUPLICATE_ALERT to true,
                     FeatureKeys.HOME_WIDGET to true,
                     FeatureKeys.BRAND_LOGO_CATALOG to true,
-                    FeatureKeys.GLOBAL_SEARCH to true
+                    FeatureKeys.GLOBAL_SEARCH to true,
+                    FeatureKeys.TRIP_WALLET to true,
+                    FeatureKeys.SHOPPING_CHECKLIST to true,
+                    FeatureKeys.UTILITY_METER_TRACKER to true,
+                    FeatureKeys.CASHFLOW_FORECAST to true,
+                    FeatureKeys.LOAN_PREPAYMENT_CALC to true,
+                    FeatureKeys.REFUND_WATCHLIST to true,
+                    FeatureKeys.BYAJ_LEDGER to true,
+                    FeatureKeys.MULTI_CATEGORY_SPLIT to true,
+                    FeatureKeys.CREDIT_CARD_OPTIMIZER to true,
+                    FeatureKeys.SINKING_FUND_PLANNER to true,
+                    FeatureKeys.MEDICAL_BILLS_CLAIMS to true
                 )
             ),
             CustomPlan(
@@ -279,7 +345,18 @@ data class AppSubscriptionConfig(
             FeatureKeys.DUPLICATE_ALERT to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
             FeatureKeys.HOME_WIDGET to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
             FeatureKeys.BRAND_LOGO_CATALOG to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
-            FeatureKeys.GLOBAL_SEARCH to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD)
+            FeatureKeys.GLOBAL_SEARCH to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.TRIP_WALLET to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.SHOPPING_CHECKLIST to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.UTILITY_METER_TRACKER to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.CASHFLOW_FORECAST to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.LOAN_PREPAYMENT_CALC to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.REFUND_WATCHLIST to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.BYAJ_LEDGER to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.MULTI_CATEGORY_SPLIT to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.CREDIT_CARD_OPTIMIZER to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.SINKING_FUND_PLANNER to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.MEDICAL_BILLS_CLAIMS to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD)
         )
 
         fun deriveMatrixFromPlans(plans: List<CustomPlan>): Map<String, List<String>> {

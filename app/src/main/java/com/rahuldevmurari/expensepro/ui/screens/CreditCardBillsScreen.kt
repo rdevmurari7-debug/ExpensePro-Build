@@ -35,9 +35,55 @@ import com.rahuldevmurari.expensepro.data.model.CreditCardBill
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import com.rahuldevmurari.expensepro.util.ExpiryBadgeStatus
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 import com.rahuldevmurari.expensepro.util.SmartFoldersHelper
 import com.rahuldevmurari.expensepro.util.WarrantyVaultHelper
+import java.util.Calendar
 import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private fun utilizationColor(pct: Double): Color = when {
+    pct <= 30.0 -> Color(0xFF059669)
+    pct <= 50.0 -> Color(0xFFD97706)
+    else -> Color(0xFFDC2626)
+}
+
+private fun extractDayOfMonth(isoDate: String): Int? {
+    val parts = isoDate.trim().split("-")
+    if (parts.size != 3) return null
+    val day = parts[2].toIntOrNull() ?: return null
+    return day.takeIf { it in 1..31 }
+}
+
+private fun estimateInterestFreeDays(bill: CreditCardBill): Int {
+    val stmtDay = extractDayOfMonth(bill.statementDate) ?: 1
+    val dueDay = extractDayOfMonth(bill.dueDate)
+    val graceDays = if (dueDay != null) {
+        val raw = if (dueDay > stmtDay) dueDay - stmtDay else (30 - stmtDay) + dueDay
+        if (raw in 10..25) raw else 20
+    } else 20
+
+    val today = Calendar.getInstance()
+    val todayDay = today.get(Calendar.DAY_OF_MONTH)
+    val daysInMonth = today.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val effectiveStmtDay = stmtDay.coerceAtMost(daysInMonth)
+    val daysUntilStmt = if (effectiveStmtDay > todayDay) {
+        effectiveStmtDay - todayDay
+    } else {
+        val nextMonth = (today.clone() as Calendar).apply { add(Calendar.MONTH, 1) }
+        val nextMax = nextMonth.getActualMaximum(Calendar.DAY_OF_MONTH)
+        (daysInMonth - todayDay) + stmtDay.coerceAtMost(nextMax)
+    }
+    return (daysUntilStmt + graceDays).coerceIn(1, 55)
+}
+
+private data class CardAdvisorEntry(
+    val bill: CreditCardBill,
+    val freeDays: Int,
+    val usedAmount: Double,
+    val limitAmount: Double,
+    val utilPct: Double
+)
 
 @Composable
 fun CreditCardBillsScreen(viewModel: ExpenseViewModel) {
@@ -58,6 +104,30 @@ fun CreditCardBillsScreen(viewModel: ExpenseViewModel) {
             val st = SmartFoldersHelper.getExpiryBadgeStatus(it.dueDate, soonWindowDays = 7L)
             st == ExpiryBadgeStatus.EXPIRING_SOON || st == ExpiryBadgeStatus.EXPIRED
         }
+    }
+    val advisorEntries = remember(bills) {
+        bills.map { bill ->
+            val used = (bill.billAmount + (bill.unbilledSpend ?: 0.0)).coerceAtLeast(0.0)
+            val limit = (bill.creditLimit ?: 0.0).coerceAtLeast(0.0)
+            val pct = if (limit > 0.0) (used / limit) * 100.0 else 0.0
+            CardAdvisorEntry(
+                bill = bill,
+                freeDays = estimateInterestFreeDays(bill),
+                usedAmount = used,
+                limitAmount = limit,
+                utilPct = pct
+            )
+        }.sortedWith(
+            compareByDescending<CardAdvisorEntry> { it.freeDays }
+                .thenBy { if (it.limitAmount > 0.0) it.utilPct else 999.0 }
+        )
+    }
+    val totalLimit = remember(advisorEntries) { advisorEntries.sumOf { it.limitAmount } }
+    val totalUsedOnLimited = remember(advisorEntries) {
+        advisorEntries.filter { it.limitAmount > 0.0 }.sumOf { it.usedAmount }
+    }
+    val combinedUtilPct = remember(totalLimit, totalUsedOnLimited) {
+        if (totalLimit > 0.0) (totalUsedOnLimited / totalLimit) * 100.0 else 0.0
     }
 
     LazyColumn(
@@ -194,6 +264,201 @@ fun CreditCardBillsScreen(viewModel: ExpenseViewModel) {
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Combined Limit Utilization Bar
+        if (totalLimit > 0.0) {
+            item(key = "cc_combined_util") {
+                val uColor = utilizationColor(combinedUtilPct)
+                val progress = (combinedUtilPct / 100.0).toFloat().coerceIn(0f, 1f)
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("cc_combined_util_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, uColor.copy(alpha = 0.4f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.cc_util_title),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (combinedUtilPct > 30.0) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = uColor.copy(alpha = 0.14f)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.cc_util_high_badge),
+                                        color = uColor,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "${combinedUtilPct.roundToInt()}%",
+                                    color = uColor,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            color = uColor,
+                            trackColor = uColor.copy(alpha = 0.16f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.cc_util_used_of,
+                                formatInr(totalUsedOnLimited),
+                                formatInr(totalLimit),
+                                combinedUtilPct.roundToInt()
+                            ),
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+
+        // Best Card to Use Today Advisor
+        if (advisorEntries.isNotEmpty()) {
+            item(key = "cc_best_card_advisor") {
+                val best = advisorEntries.first()
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("cc_best_card_advisor"),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, Color(0xFF059669).copy(alpha = 0.38f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF059669).copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = Color(0xFF059669),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.cc_best_card_title),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF059669)
+                                )
+                                Text(
+                                    text = best.bill.cardName + if (best.bill.last4Digits.isNotBlank()) " ••${best.bill.last4Digits}" else "",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFF059669).copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.cc_best_card_days, best.freeDays),
+                                    color = Color(0xFF059669),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        if (advisorEntries.size > 1) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            Text(
+                                text = stringResource(R.string.cc_best_card_compare),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            advisorEntries.take(4).forEach { entry ->
+                                val uCol = if (entry.limitAmount > 0.0) utilizationColor(entry.utilPct) else MaterialTheme.colorScheme.onSurfaceVariant
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = entry.bill.cardName + if (entry.bill.last4Digits.isNotBlank()) " ••${entry.bill.last4Digits}" else "",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        if (entry.limitAmount > 0.0) {
+                                            Text(
+                                                text = "${entry.utilPct.roundToInt()}%",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = uCol
+                                            )
+                                        }
+                                        Text(
+                                            text = "~${entry.freeDays}d",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF059669)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = stringResource(R.string.cc_best_card_note),
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            lineHeight = 13.sp
+                        )
                     }
                 }
             }
@@ -442,6 +707,47 @@ private fun CreditCardBillItemCard(
                 }
             }
 
+            if (bill.creditLimit != null && bill.creditLimit > 0.0) {
+                val used = (bill.billAmount + (bill.unbilledSpend ?: 0.0)).coerceAtLeast(0.0)
+                val pct = (used / bill.creditLimit) * 100.0
+                val uColor = utilizationColor(pct)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${stringResource(R.string.cc_util_label)}: ${formatInr(used)} / ${formatInr(bill.creditLimit)}",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = uColor.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = "${pct.roundToInt()}%",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = uColor,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    LinearProgressIndicator(
+                        progress = { (pct / 100.0).toFloat().coerceIn(0f, 1f) },
+                        color = uColor,
+                        trackColor = uColor.copy(alpha = 0.15f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -503,6 +809,20 @@ private fun AddEditCreditCardDialog(
         mutableStateOf(
             if (initialBill != null && initialBill.minimumDue > 0.0) {
                 initialBill.minimumDue.toBigDecimal().stripTrailingZeros().toPlainString()
+            } else ""
+        )
+    }
+    var creditLimitText by remember {
+        mutableStateOf(
+            if (initialBill?.creditLimit != null && initialBill.creditLimit > 0.0) {
+                MoneyAndDateUtils.formatEditableDecimal(initialBill.creditLimit)
+            } else ""
+        )
+    }
+    var unbilledSpendText by remember {
+        mutableStateOf(
+            if (initialBill?.unbilledSpend != null && initialBill.unbilledSpend > 0.0) {
+                MoneyAndDateUtils.formatEditableDecimal(initialBill.unbilledSpend)
             } else ""
         )
     }
@@ -581,6 +901,40 @@ private fun AddEditCreditCardDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = creditLimitText,
+                        onValueChange = { creditLimitText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
+                        label = { Text(stringResource(R.string.cc_field_limit)) },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = unbilledSpendText,
+                        onValueChange = { unbilledSpendText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
+                        label = { Text(stringResource(R.string.cc_field_unbilled)) },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Next
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.cc_card_limit_unbilled_hint),
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    lineHeight = 13.sp
+                )
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -604,7 +958,9 @@ private fun AddEditCreditCardDialog(
                         minimumDue = minDueText.toDoubleOrNull() ?: 0.0,
                         notes = notes.trim(),
                         lastPaidDate = initialBill?.lastPaidDate ?: "",
-                        timestamp = initialBill?.timestamp ?: System.currentTimeMillis()
+                        timestamp = initialBill?.timestamp ?: System.currentTimeMillis(),
+                        creditLimit = creditLimitText.toDoubleOrNull()?.takeIf { it > 0.0 },
+                        unbilledSpend = unbilledSpendText.toDoubleOrNull()?.takeIf { it >= 0.0 }
                     )
                     onSave(saved)
                 },

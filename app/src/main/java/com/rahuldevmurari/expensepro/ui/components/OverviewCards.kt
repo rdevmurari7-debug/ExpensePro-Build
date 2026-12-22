@@ -435,13 +435,13 @@ fun NetWorthCard(
             )
             IconButton(
                 onClick = onToggleVisibility,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.testTag("net_worth_eye_toggle")
             ) {
                 Icon(
                     imageVector = if (isBalanceHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                    contentDescription = "Toggle Balance",
+                    contentDescription = stringResource(R.string.privacy_toggle_desc),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
@@ -505,10 +505,18 @@ fun MonthlyFlowCard(
     moneyInCash: Double,
     moneyOutAcc: Double,
     moneyOutCash: Double,
-    netSaved: Double
+    netSaved: Double,
+    isBalanceHidden: Boolean = true,
+    onToggleVisibility: (() -> Unit)? = null
 ) {
     val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
     val monthText = monthFormat.format(calendar.time)
+    val maskedDots = "••••••"
+    val inColor = Color(0xFF10B981)
+    val outColor = Color(0xFFEF4444)
+    val maskedInColor = inColor.copy(alpha = 0.55f)
+    val maskedOutColor = outColor.copy(alpha = 0.55f)
+    val maskedNeutralColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
 
     Column(
         modifier = Modifier
@@ -519,22 +527,27 @@ fun MonthlyFlowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 8.dp),
+                .padding(vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
                 onClick = onPrevMonth,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                modifier = Modifier.testTag("monthly_flow_prev_month")
             ) {
-                Icon(
-                    imageVector = Icons.Default.ChevronLeft,
-                    contentDescription = "Previous Month",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ChevronLeft,
+                        contentDescription = stringResource(R.string.cal_prev_month),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Surface(
@@ -554,16 +567,21 @@ fun MonthlyFlowCard(
 
             IconButton(
                 onClick = onNextMonth,
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                modifier = Modifier.testTag("monthly_flow_next_month")
             ) {
-                Icon(
-                    imageVector = Icons.Default.ChevronRight,
-                    contentDescription = "Next Month",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = stringResource(R.string.cal_next_month),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
 
@@ -574,13 +592,47 @@ fun MonthlyFlowCard(
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = if (onToggleVisibility != null) 4.dp else 16.dp, bottom = 16.dp)) {
+                if (onToggleVisibility != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.overview_monthly_summary_title),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        )
+                        IconButton(
+                            onClick = onToggleVisibility,
+                            modifier = Modifier.testTag("monthly_summary_eye_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (isBalanceHidden) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = stringResource(R.string.privacy_toggle_desc),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(stringResource(R.string.overview_money_in_account), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text("+ ${formatInr(moneyInAcc)}", color = Color(0xFF10B981), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isBalanceHidden) maskedDots else "+ ${formatInr(moneyInAcc)}",
+                        color = if (isBalanceHidden) maskedInColor else inColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
@@ -588,7 +640,12 @@ fun MonthlyFlowCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(stringResource(R.string.overview_money_in_cash), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text("+ ${formatInr(moneyInCash)}", color = Color(0xFF10B981), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isBalanceHidden) maskedDots else "+ ${formatInr(moneyInCash)}",
+                        color = if (isBalanceHidden) maskedInColor else inColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
@@ -600,7 +657,12 @@ fun MonthlyFlowCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(stringResource(R.string.overview_money_out_account), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text("- ${formatInr(moneyOutAcc)}", color = Color(0xFFEF4444), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isBalanceHidden) maskedDots else "- ${formatInr(moneyOutAcc)}",
+                        color = if (isBalanceHidden) maskedOutColor else outColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Row(
@@ -608,7 +670,12 @@ fun MonthlyFlowCard(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(stringResource(R.string.overview_money_out_cash), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Text("- ${formatInr(moneyOutCash)}", color = Color(0xFFEF4444), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (isBalanceHidden) maskedDots else "- ${formatInr(moneyOutCash)}",
+                        color = if (isBalanceHidden) maskedOutColor else outColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -622,8 +689,14 @@ fun MonthlyFlowCard(
                 ) {
                     Text(stringResource(R.string.overview_net_saved_month), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "= ${formatInr(netSaved)}",
-                        color = if (netSaved >= 0) MaterialTheme.colorScheme.onSurface else Color(0xFFEF4444),
+                        text = if (isBalanceHidden) maskedDots else "= ${formatInr(netSaved)}",
+                        color = if (isBalanceHidden) {
+                            maskedNeutralColor
+                        } else if (netSaved >= 0) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            outColor
+                        },
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold
                     )

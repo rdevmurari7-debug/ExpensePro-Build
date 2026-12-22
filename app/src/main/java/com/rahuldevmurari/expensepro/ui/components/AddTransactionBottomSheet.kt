@@ -42,7 +42,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
 import coil.compose.rememberAsyncImagePainter
 import com.rahuldevmurari.expensepro.R
+import com.rahuldevmurari.expensepro.data.model.CategorySplit
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
+import com.rahuldevmurari.expensepro.data.model.TripWalletEntity
 import com.rahuldevmurari.expensepro.util.DeviceHelpers
 import com.rahuldevmurari.expensepro.util.DuplicateDetector
 import com.rahuldevmurari.expensepro.util.ImageCompressorUtil
@@ -90,6 +92,10 @@ fun AddTransactionBottomSheet(
     isDuplicateAlertAllowed: Boolean = true,
     onBillOcrLocked: (() -> Unit)? = null,
     onViewExistingTransaction: ((TransactionEntity) -> Unit)? = null,
+    prefilledTripId: String? = null,
+    availableTrips: List<TripWalletEntity> = emptyList(),
+    onTripSelected: ((String?) -> Unit)? = null,
+    onCategorySplitsChanged: ((List<CategorySplit>?) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (
         id: String?,
@@ -136,6 +142,41 @@ fun AddTransactionBottomSheet(
 
     var selectedType by remember(editingTx, prefilledType) {
         mutableStateOf(editingTx?.type ?: prefilledType ?: "Expense")
+    }
+    var selectedTripId by remember(editingTx, prefilledTripId) {
+        mutableStateOf(editingTx?.tripId ?: prefilledTripId)
+    }
+    var isSplitEnabled by remember(editingTx) {
+        mutableStateOf(!editingTx?.categorySplits.isNullOrEmpty())
+    }
+    var splitDrafts by remember(editingTx) {
+        val existing = editingTx?.categorySplits
+        mutableStateOf(
+            if (!existing.isNullOrEmpty() && existing.size >= 2) {
+                existing.map { Triple(it.category, MoneyAndDateUtils.formatEditableDecimal(it.amount), it.note) }
+            } else {
+                listOf(
+                    Triple(EXPENSE_CATEGORIES.getOrElse(0) { "Groceries" }, "", ""),
+                    Triple(EXPENSE_CATEGORIES.getOrElse(1) { "Food" }, "", "")
+                )
+            }
+        )
+    }
+    var splitErrorText by remember { mutableStateOf<String?>(null) }
+    var splitDropdownIndex by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(selectedTripId) {
+        onTripSelected?.invoke(selectedTripId)
+    }
+    LaunchedEffect(isSplitEnabled, splitDrafts, selectedType) {
+        if (selectedType == "Expense" && isSplitEnabled) {
+            val mapped = splitDrafts.mapNotNull { (c, a, n) ->
+                val v = a.toDoubleOrNull() ?: 0.0
+                if (c.isNotBlank() && v > 0.0) CategorySplit(category = c, amount = v, note = n.trim()) else null
+            }
+            onCategorySplitsChanged?.invoke(mapped.takeIf { it.size >= 2 })
+        } else {
+            onCategorySplitsChanged?.invoke(null)
+        }
     }
     var amountText by remember(editingTx, prefilledAmount) {
         mutableStateOf(
@@ -1139,7 +1180,257 @@ fun AddTransactionBottomSheet(
                 )
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            // Trip / Event Tag Selector (optional)
+            val activeTrips = remember(availableTrips, selectedTripId) {
+                availableTrips.filter { it.status == "Active" || it.id == selectedTripId }
+            }
+            if (activeTrips.isNotEmpty() && selectedType == "Expense") {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = stringResource(R.string.trip_tag_label),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedTripId == null,
+                        onClick = { selectedTripId = null },
+                        label = { Text(stringResource(R.string.trip_tag_none), fontSize = 12.sp) },
+                        modifier = Modifier.testTag("tx_trip_chip_none")
+                    )
+                    activeTrips.forEach { trip ->
+                        FilterChip(
+                            selected = selectedTripId == trip.id,
+                            onClick = { selectedTripId = if (selectedTripId == trip.id) null else trip.id },
+                            label = { Text(trip.title, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Icon(Icons.Default.Luggage, null, modifier = Modifier.size(15.dp)) },
+                            modifier = Modifier.testTag("tx_trip_chip_${trip.id}")
+                        )
+                    }
+                }
+            }
+
+            // Feature 1: 1 Bill -> Multi-Category Split (Expense/Debit only)
+            if (selectedType == "Expense") {
+                val totalBill = amountText.toDoubleOrNull() ?: 0.0
+                val assignedSum = splitDrafts.sumOf { it.second.toDoubleOrNull() ?: 0.0 }
+                val remaining = totalBill - assignedSum
+                val isMatched = totalBill > 0.0 && kotlin.math.abs(remaining) <= 0.01
+
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSplitEnabled && !isMatched && totalBill > 0.0) Color(0xFFEF4444).copy(alpha = 0.6f)
+                        else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.CallSplit, null, tint = Color(0xFF0284C7), modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = stringResource(R.string.tx_split_toggle),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Switch(
+                                checked = isSplitEnabled,
+                                onCheckedChange = { checked ->
+                                    isSplitEnabled = checked
+                                    splitErrorText = null
+                                    if (checked && splitDrafts.size < 2) {
+                                        splitDrafts = listOf(
+                                            Triple(selectedCategory, if (totalBill > 0) "" else "", ""),
+                                            Triple(EXPENSE_CATEGORIES.firstOrNull { it != selectedCategory } ?: "Food", "", "")
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.testTag("tx_split_toggle_switch")
+                            )
+                        }
+
+                        if (isSplitEnabled) {
+                            // Live assigned/remaining bar
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.tx_split_assigned_of,
+                                        formatInr(assignedSum),
+                                        formatInr(totalBill)
+                                    ),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = when {
+                                        isMatched -> stringResource(R.string.tx_split_matched)
+                                        remaining > 0.01 -> stringResource(R.string.tx_split_remaining, formatInr(remaining))
+                                        else -> stringResource(R.string.tx_split_over, formatInr(-remaining))
+                                    },
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = when {
+                                        isMatched -> Color(0xFF059669)
+                                        remaining > 0.01 -> Color(0xFFD97706)
+                                        else -> Color(0xFFDC2626)
+                                    }
+                                )
+                            }
+
+                            splitDrafts.forEachIndexed { idx, row ->
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Box(modifier = Modifier.weight(1.3f)) {
+                                            OutlinedButton(
+                                                onClick = { splitDropdownIndex = idx },
+                                                shape = RoundedCornerShape(10.dp),
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                            ) {
+                                                Text(
+                                                    text = row.first,
+                                                    fontSize = 11.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Icon(Icons.Default.ArrowDropDown, null, modifier = Modifier.size(16.dp))
+                                            }
+                                            DropdownMenu(
+                                                expanded = splitDropdownIndex == idx,
+                                                onDismissRequest = { splitDropdownIndex = null }
+                                            ) {
+                                                EXPENSE_CATEGORIES.forEach { catOption ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(catOption, fontSize = 13.sp) },
+                                                        onClick = {
+                                                            splitDrafts = splitDrafts.toMutableList().apply {
+                                                                this[idx] = row.copy(first = catOption)
+                                                            }
+                                                            splitDropdownIndex = null
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        OutlinedTextField(
+                                            value = row.second,
+                                            onValueChange = { raw ->
+                                                val clean = MoneyAndDateUtils.sanitizeDecimalInput(raw)
+                                                splitDrafts = splitDrafts.toMutableList().apply {
+                                                    this[idx] = row.copy(second = clean)
+                                                }
+                                                splitErrorText = null
+                                            },
+                                            placeholder = { Text(stringResource(R.string.tx_split_row_amount), fontSize = 11.sp) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = Modifier.weight(1f).testTag("tx_split_amt_$idx")
+                                        )
+                                        if (splitDrafts.size > 2) {
+                                            IconButton(
+                                                onClick = {
+                                                    splitDrafts = splitDrafts.toMutableList().apply { removeAt(idx) }
+                                                    splitErrorText = null
+                                                },
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(Icons.Default.Close, contentDescription = "Remove", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = row.third,
+                                        onValueChange = { n ->
+                                            splitDrafts = splitDrafts.toMutableList().apply {
+                                                this[idx] = row.copy(third = n.take(60))
+                                            }
+                                        },
+                                        placeholder = { Text(stringResource(R.string.tx_split_row_note), fontSize = 11.sp) },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (splitDrafts.size < 5) {
+                                    TextButton(
+                                        onClick = {
+                                            val used = splitDrafts.map { it.first }.toSet()
+                                            val nextCat = EXPENSE_CATEGORIES.firstOrNull { it !in used } ?: EXPENSE_CATEGORIES.first()
+                                            splitDrafts = splitDrafts + Triple(nextCat, "", "")
+                                        },
+                                        modifier = Modifier.testTag("tx_split_add_row_btn")
+                                    ) {
+                                        Text(stringResource(R.string.tx_split_add_row), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Spacer(Modifier.weight(1f))
+                                if (remaining > 0.01) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            val targetIdx = splitDrafts.indexOfLast { it.second.isBlank() || (it.second.toDoubleOrNull() ?: 0.0) == 0.0 }
+                                                .takeIf { it >= 0 } ?: splitDrafts.lastIndex
+                                            val curVal = splitDrafts[targetIdx].second.toDoubleOrNull() ?: 0.0
+                                            val filled = MoneyAndDateUtils.formatEditableDecimal(curVal + remaining)
+                                            splitDrafts = splitDrafts.toMutableList().apply {
+                                                this[targetIdx] = this[targetIdx].copy(second = filled)
+                                            }
+                                            splitErrorText = null
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier.testTag("tx_split_fill_remaining_btn")
+                                    ) {
+                                        Text(stringResource(R.string.tx_split_fill_remaining), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+
+                            splitErrorText?.let { err ->
+                                Text(err, color = Color(0xFFDC2626), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
 
             // Save Button
             val saveBtnColor = when (selectedType) {
@@ -1152,6 +1443,22 @@ fun AddTransactionBottomSheet(
                 onClick = {
                     val amt = amountText.toDoubleOrNull()
                     if (amt != null && amt > 0) {
+                        if (selectedType == "Expense" && isSplitEnabled) {
+                            val assigned = splitDrafts.sumOf { it.second.toDoubleOrNull() ?: 0.0 }
+                            val validCount = splitDrafts.count { (it.second.toDoubleOrNull() ?: 0.0) > 0.0 }
+                            if (validCount < 2 || kotlin.math.abs(assigned - amt) > 0.01) {
+                                splitErrorText = context.getString(R.string.tx_split_validation_mismatch, formatInr(amt))
+                                return@Button
+                            }
+                            onCategorySplitsChanged?.invoke(
+                                splitDrafts.mapNotNull { (c, a, n) ->
+                                    val v = a.toDoubleOrNull() ?: 0.0
+                                    if (c.isNotBlank() && v > 0.0) CategorySplit(c, v, n.trim()) else null
+                                }
+                            )
+                        } else {
+                            onCategorySplitsChanged?.invoke(null)
+                        }
                         val finalAccount = if (selectedType == "Transfer") {
                             "$selectedAccount -> $selectedToAccount"
                         } else {

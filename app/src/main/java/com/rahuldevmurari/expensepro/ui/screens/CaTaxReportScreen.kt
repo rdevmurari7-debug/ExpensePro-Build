@@ -36,6 +36,7 @@ fun CaTaxReportScreen(viewModel: ExpenseViewModel) {
     val context = LocalContext.current
     val transactions by viewModel.transactions.collectAsState()
     val investments by viewModel.investments.collectAsState()
+    val medicalBills by viewModel.medicalBills.collectAsState()
     val userName by viewModel.userName.collectAsState()
 
     val financialYears = remember { CaTaxReportExporter.availableFinancialYears() }
@@ -44,11 +45,12 @@ fun CaTaxReportScreen(viewModel: ExpenseViewModel) {
 
     BackHandler { viewModel.navigateTo("smart_folder") }
 
-    val summary = remember(selectedStartYear, transactions, investments) {
+    val summary = remember(selectedStartYear, transactions, investments, medicalBills) {
         CaTaxReportExporter.computeSummary(
             startYear = selectedStartYear,
             transactions = transactions,
-            investments = investments
+            investments = investments,
+            medicalBills = medicalBills
         )
     }
 
@@ -315,6 +317,72 @@ fun CaTaxReportScreen(viewModel: ExpenseViewModel) {
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
             )
+        }
+
+        if (summary.medicalSummary.count > 0) {
+            item(key = "ca_medical_ref") {
+                val ms = summary.medicalSummary
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, Color(0xFFBE123C).copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("ca_medical_reference_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Default.MedicalServices, contentDescription = null, tint = Color(0xFFBE123C), modifier = Modifier.size(18.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.ca_medical_title),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = stringResource(R.string.ca_medical_count, ms.count, summary.fyLabel),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(stringResource(R.string.medical_summary_spend), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(formatInr(ms.totalSpend), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(stringResource(R.string.medical_summary_settled), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(formatInr(ms.totalSettled), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(stringResource(R.string.medical_summary_oop), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(formatInr(ms.netOutOfPocket), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFBE123C))
+                            }
+                        }
+                        if (ms.totalPending > 0.0) {
+                            Text(
+                                text = "${stringResource(R.string.medical_summary_pending)}: ${formatInr(ms.totalPending)}",
+                                fontSize = 11.sp,
+                                color = Color(0xFFB45309),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.ca_medical_disclaimer),
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         }
 
         if (summary.categoryRows.isEmpty()) {

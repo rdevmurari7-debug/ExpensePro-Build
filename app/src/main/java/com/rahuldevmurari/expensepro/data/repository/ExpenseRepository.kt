@@ -4,22 +4,29 @@ import android.content.Context
 import com.rahuldevmurari.expensepro.data.model.AppSubscriptionConfig
 import com.rahuldevmurari.expensepro.data.model.BillSplitEntity
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
+import com.rahuldevmurari.expensepro.data.model.ByajEntry
 import com.rahuldevmurari.expensepro.data.model.FamilyGroup
 import com.rahuldevmurari.expensepro.data.model.FamilyInvite
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
+import com.rahuldevmurari.expensepro.data.model.MedicalBillItem
 import com.rahuldevmurari.expensepro.data.model.PaymentRecord
 import com.rahuldevmurari.expensepro.data.model.PaymentRequest
 import com.rahuldevmurari.expensepro.data.model.QuickTemplate
 import com.rahuldevmurari.expensepro.data.model.RecurringEntry
+import com.rahuldevmurari.expensepro.data.model.RefundWatchlistItem
 import com.rahuldevmurari.expensepro.data.model.SavingsGoal
+import com.rahuldevmurari.expensepro.data.model.ShoppingListEntity
+import com.rahuldevmurari.expensepro.data.model.SinkingFundItem
 import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import com.rahuldevmurari.expensepro.data.model.CreditCardBill
 import com.rahuldevmurari.expensepro.data.model.InvestmentItem
+import com.rahuldevmurari.expensepro.data.model.TripWalletEntity
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
 import com.rahuldevmurari.expensepro.data.model.UserSubscriptionProfile
+import com.rahuldevmurari.expensepro.data.model.UtilityMeterReading
 import com.rahuldevmurari.expensepro.data.model.VehicleDocument
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.util.StartupSafety
@@ -61,6 +68,14 @@ class ExpenseRepository(
     val creditCardBills: StateFlow<List<CreditCardBill>> = firestoreSyncManager.creditCardBills
     val vehicleDocs: StateFlow<List<VehicleDocument>> = firestoreSyncManager.vehicleDocs
     val billSplits: StateFlow<List<BillSplitEntity>> = firestoreSyncManager.billSplits
+    val tripWallets: StateFlow<List<TripWalletEntity>> = firestoreSyncManager.tripWallets
+    val shoppingLists: StateFlow<List<ShoppingListEntity>> = firestoreSyncManager.shoppingLists
+    val utilityMeters: StateFlow<List<UtilityMeterReading>> = firestoreSyncManager.utilityMeters
+    val refundWatchlist: StateFlow<List<RefundWatchlistItem>> = firestoreSyncManager.refundWatchlist
+    val byajEntries: StateFlow<List<ByajEntry>> = firestoreSyncManager.byajEntries
+    val sinkingFunds: StateFlow<List<SinkingFundItem>> = firestoreSyncManager.sinkingFunds
+    val medicalBills: StateFlow<List<MedicalBillItem>> = firestoreSyncManager.medicalBills
+    val lowBalanceThreshold: StateFlow<Double> = firestoreSyncManager.lowBalanceThreshold
     val subscriptionConfig: StateFlow<AppSubscriptionConfig> = firestoreSyncManager.subscriptionConfig
     val currentUserProfile: StateFlow<UserSubscriptionProfile> = firestoreSyncManager.currentUserProfile
     val allUsersForAdmin: StateFlow<List<UserSubscriptionProfile>> = firestoreSyncManager.allUsersForAdmin
@@ -435,6 +450,73 @@ class ExpenseRepository(
         bundle.creditCardBills.forEach { firestoreSyncManager.uploadCreditCardBill(it) }
         bundle.vehicleDocs.forEach { firestoreSyncManager.uploadVehicleDoc(it) }
         bundle.billSplits.forEach { firestoreSyncManager.uploadBillSplit(it) }
+        bundle.tripWallets.forEach { firestoreSyncManager.uploadTripWallet(it) }
+        bundle.shoppingLists.forEach { firestoreSyncManager.uploadShoppingList(it) }
+        bundle.utilityMeters.forEach { firestoreSyncManager.uploadUtilityMeter(it) }
+        bundle.refundWatchlist.forEach { firestoreSyncManager.uploadRefundWatchlistItem(it) }
+        bundle.byajEntries.forEach { firestoreSyncManager.uploadByajEntry(it) }
+        bundle.sinkingFunds.forEach { firestoreSyncManager.uploadSinkingFund(it) }
+        bundle.medicalBills.forEach { firestoreSyncManager.uploadMedicalBill(it) }
+    }
+
+    fun saveTripWallet(trip: TripWalletEntity) {
+        firestoreSyncManager.uploadTripWallet(trip)
+    }
+
+    fun deleteTripWallet(tripId: String) {
+        firestoreSyncManager.deleteTripWalletFromCloud(tripId)
+    }
+
+    fun saveShoppingList(list: ShoppingListEntity) {
+        firestoreSyncManager.uploadShoppingList(list)
+    }
+
+    fun deleteShoppingList(id: String) {
+        firestoreSyncManager.deleteShoppingListFromCloud(id)
+    }
+
+    fun saveRefundWatchlistItem(item: RefundWatchlistItem) {
+        firestoreSyncManager.uploadRefundWatchlistItem(item)
+    }
+
+    fun deleteRefundWatchlistItem(id: String) {
+        firestoreSyncManager.deleteRefundWatchlistItemFromCloud(id)
+    }
+
+    fun saveByajEntry(entry: ByajEntry) {
+        firestoreSyncManager.uploadByajEntry(entry)
+    }
+
+    fun deleteByajEntry(id: String) {
+        firestoreSyncManager.deleteByajEntryFromCloud(id)
+    }
+
+    fun saveSinkingFund(item: SinkingFundItem) {
+        firestoreSyncManager.uploadSinkingFund(item)
+    }
+
+    fun deleteSinkingFund(id: String) {
+        firestoreSyncManager.deleteSinkingFundFromCloud(id)
+    }
+
+    fun saveMedicalBill(item: MedicalBillItem) {
+        firestoreSyncManager.uploadMedicalBill(item)
+    }
+
+    fun deleteMedicalBill(id: String) {
+        firestoreSyncManager.deleteMedicalBillFromCloud(id)
+    }
+
+    fun saveUtilityMeter(reading: UtilityMeterReading) {
+        firestoreSyncManager.uploadUtilityMeter(reading)
+    }
+
+    fun deleteUtilityMeter(id: String) {
+        firestoreSyncManager.deleteUtilityMeterFromCloud(id)
+    }
+
+    fun updateLowBalanceThreshold(threshold: Double) {
+        firestoreSyncManager.updateLowBalanceThresholdCloud(threshold)
     }
 
     fun reloadSampleData() {

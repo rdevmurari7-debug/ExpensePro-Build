@@ -6,18 +6,28 @@ import com.rahuldevmurari.expensepro.BuildConfig
 import com.rahuldevmurari.expensepro.data.model.BillSplitEntity
 import com.rahuldevmurari.expensepro.data.model.BillSplitParticipant
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
+import com.rahuldevmurari.expensepro.data.model.ByajEntry
+import com.rahuldevmurari.expensepro.data.model.ByajPayment
+import com.rahuldevmurari.expensepro.data.model.CategorySplit
 import com.rahuldevmurari.expensepro.data.model.CreditCardBill
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
+import com.rahuldevmurari.expensepro.data.model.MedicalBillItem
 import com.rahuldevmurari.expensepro.data.model.QuickTemplate
 import com.rahuldevmurari.expensepro.data.model.RecurringEntry
+import com.rahuldevmurari.expensepro.data.model.RefundWatchlistItem
 import com.rahuldevmurari.expensepro.data.model.SavingsGoal
+import com.rahuldevmurari.expensepro.data.model.ShoppingListEntity
+import com.rahuldevmurari.expensepro.data.model.ShoppingListItem
+import com.rahuldevmurari.expensepro.data.model.SinkingFundItem
 import com.rahuldevmurari.expensepro.data.model.SubscriptionEntity
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
+import com.rahuldevmurari.expensepro.data.model.TripWalletEntity
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UdhaarPaymentRecord
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
+import com.rahuldevmurari.expensepro.data.model.UtilityMeterReading
 import com.rahuldevmurari.expensepro.data.model.VehicleDocument
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import kotlinx.coroutines.Dispatchers
@@ -46,14 +56,22 @@ data class BackupDataBundle(
     val investments: List<InvestmentItem> = emptyList(),
     val creditCardBills: List<CreditCardBill> = emptyList(),
     val vehicleDocs: List<VehicleDocument> = emptyList(),
-    val billSplits: List<BillSplitEntity> = emptyList()
+    val billSplits: List<BillSplitEntity> = emptyList(),
+    val tripWallets: List<TripWalletEntity> = emptyList(),
+    val shoppingLists: List<ShoppingListEntity> = emptyList(),
+    val utilityMeters: List<UtilityMeterReading> = emptyList(),
+    val refundWatchlist: List<RefundWatchlistItem> = emptyList(),
+    val byajEntries: List<ByajEntry> = emptyList(),
+    val sinkingFunds: List<SinkingFundItem> = emptyList(),
+    val medicalBills: List<MedicalBillItem> = emptyList()
 ) {
     val totalItemCount: Int
         get() = transactions.size + udhaarEntries.size + quickTemplates.size +
                 savingsGoals.size + fuelLogs.size + budgets.size +
                 subscriptions.size + loans.size + upcomingPayments.size + recurringEntries.size +
                 warrantyItems.size + investments.size + creditCardBills.size + vehicleDocs.size +
-                billSplits.size
+                billSplits.size + tripWallets.size + shoppingLists.size + utilityMeters.size +
+                refundWatchlist.size + byajEntries.size + sinkingFunds.size + medicalBills.size
 }
 
 object BackupRestoreManager {
@@ -86,6 +104,19 @@ object BackupRestoreManager {
                             put("location", tx.location)
                             put("remarks", tx.remarks)
                             put("timestamp", tx.timestamp)
+                            if (!tx.tripId.isNullOrBlank()) {
+                                put("tripId", tx.tripId)
+                            }
+                            if (!tx.categorySplits.isNullOrEmpty()) {
+                                put("categorySplits", JSONArray().apply {
+                                    tx.categorySplits.forEach { sp ->
+                                        put(JSONObject().apply {
+                                            put("category", sp.category)
+                                            put("amount", sp.amount)
+                                        })
+                                    }
+                                })
+                            }
                         })
                     }
                 })
@@ -283,6 +314,12 @@ object BackupRestoreManager {
                             put("notes", cc.notes)
                             put("lastPaidDate", cc.lastPaidDate)
                             put("timestamp", cc.timestamp)
+                            if (cc.creditLimit != null) {
+                                put("creditLimit", cc.creditLimit)
+                            }
+                            if (cc.unbilledSpend != null) {
+                                put("unbilledSpend", cc.unbilledSpend)
+                            }
                         })
                     }
                 })
@@ -325,6 +362,186 @@ object BackupRestoreManager {
                                     })
                                 }
                             })
+                        })
+                    }
+                })
+
+                put("trip_wallets", JSONArray().apply {
+                    bundle.tripWallets.forEach { t ->
+                        put(JSONObject().apply {
+                            put("id", t.id)
+                            put("title", t.title)
+                            put("startDate", t.startDate)
+                            put("endDate", t.endDate)
+                            put("budget", t.budget)
+                            put("peopleCount", t.peopleCount)
+                            put("notes", t.notes)
+                            put("status", t.status)
+                            put("timestamp", t.timestamp)
+                        })
+                    }
+                })
+
+                put("shopping_lists", JSONArray().apply {
+                    bundle.shoppingLists.forEach { sl ->
+                        put(JSONObject().apply {
+                            put("id", sl.id)
+                            put("title", sl.title)
+                            put("monthTag", sl.monthTag)
+                            put("status", sl.status)
+                            put("finalBillAmount", sl.finalBillAmount)
+                            put("expenseTransactionId", sl.expenseTransactionId)
+                            put("receiptLocalFileName", sl.receiptLocalFileName)
+                            put("timestamp", sl.timestamp)
+                            put("items", JSONArray().apply {
+                                sl.items.forEach { item ->
+                                    put(JSONObject().apply {
+                                        put("id", item.id)
+                                        put("name", item.name)
+                                        put("qty", item.qty)
+                                        put("unit", item.unit)
+                                        put("estimatedRate", item.estimatedRate)
+                                        put("isChecked", item.isChecked)
+                                    })
+                                }
+                            })
+                        })
+                    }
+                })
+
+                put("utility_meters", JSONArray().apply {
+                    bundle.utilityMeters.forEach { m ->
+                        put(JSONObject().apply {
+                            put("id", m.id)
+                            put("meterName", m.meterName)
+                            put("meterType", m.meterType)
+                            put("readingDate", m.readingDate)
+                            put("previousReading", m.previousReading)
+                            put("currentReading", m.currentReading)
+                            put("unitRate", m.unitRate)
+                            put("fixedCharge", m.fixedCharge)
+                            put("actualBillAmount", m.actualBillAmount)
+                            put("unitsConsumed", m.unitsConsumed)
+                            put("solarPrevImportReading", m.solarPrevImportReading)
+                            put("solarImportReading", m.solarImportReading)
+                            put("solarPrevExportReading", m.solarPrevExportReading)
+                            put("solarExportReading", m.solarExportReading)
+                            put("solarTotalGeneration", m.solarTotalGeneration)
+                            put("solarExportCreditRate", m.solarExportCreditRate)
+                            put("reminderEnabled", m.reminderEnabled)
+                            put("reminderDayOfMonth", m.reminderDayOfMonth)
+                            put("notes", m.notes)
+                            put("localImageFileName", m.localImageFileName)
+                            put("cloudUrl", m.cloudUrl)
+                            put("timestamp", m.timestamp)
+                        })
+                    }
+                })
+
+                put("refund_watchlist", JSONArray().apply {
+                    bundle.refundWatchlist.forEach { r ->
+                        put(JSONObject().apply {
+                            put("id", r.id)
+                            put("title", r.title)
+                            put("platformOrMerchant", r.platformOrMerchant)
+                            put("refundType", r.refundType)
+                            put("amount", r.amount)
+                            put("initiatedDate", r.initiatedDate)
+                            put("expectedRefundDate", r.expectedRefundDate)
+                            put("orderOrRefNo", r.orderOrRefNo)
+                            put("targetAccount", r.targetAccount)
+                            put("status", r.status)
+                            put("receivedAmount", r.receivedAmount)
+                            put("receivedDate", r.receivedDate)
+                            put("linkedTransactionId", r.linkedTransactionId)
+                            put("notes", r.notes)
+                            put("localImageFileName", r.localImageFileName)
+                            put("cloudUrl", r.cloudUrl)
+                            put("reminderEnabled", r.reminderEnabled)
+                            put("timestamp", r.timestamp)
+                        })
+                    }
+                })
+
+                put("byaj_ledger", JSONArray().apply {
+                    bundle.byajEntries.forEach { b ->
+                        put(JSONObject().apply {
+                            put("id", b.id)
+                            put("personName", b.personName)
+                            put("phone", b.phone)
+                            put("direction", b.direction)
+                            put("principalAmount", b.principalAmount)
+                            put("interestType", b.interestType)
+                            put("compoundingFrequency", b.compoundingFrequency)
+                            put("rate", b.rate)
+                            put("rateBasis", b.rateBasis)
+                            put("startDate", b.startDate)
+                            put("dueDate", b.dueDate)
+                            put("notes", b.notes)
+                            put("reminderEnabled", b.reminderEnabled)
+                            put("timestamp", b.timestamp)
+                            put("payments", JSONArray().apply {
+                                b.payments.forEach { p ->
+                                    put(JSONObject().apply {
+                                        put("paymentId", p.paymentId)
+                                        put("date", p.date)
+                                        put("totalAmount", p.totalAmount)
+                                        put("interestPortion", p.interestPortion)
+                                        put("principalPortion", p.principalPortion)
+                                        put("allocationMode", p.allocationMode)
+                                        put("note", p.note)
+                                        put("accountId", p.accountId)
+                                    })
+                                }
+                            })
+                        })
+                    }
+                })
+
+                put("sinking_funds", JSONArray().apply {
+                    bundle.sinkingFunds.forEach { sf ->
+                        put(JSONObject().apply {
+                            put("id", sf.id)
+                            put("title", sf.title)
+                            put("category", sf.category)
+                            put("targetAmount", sf.targetAmount)
+                            put("frequency", sf.frequency)
+                            put("nextDueDate", sf.nextDueDate)
+                            put("alreadySaved", sf.alreadySaved)
+                            put("linkedGoalId", sf.linkedGoalId)
+                            put("notes", sf.notes)
+                            put("sourceKey", sf.sourceKey)
+                            put("timestamp", sf.timestamp)
+                        })
+                    }
+                })
+
+                put("medical_bills", JSONArray().apply {
+                    bundle.medicalBills.forEach { m ->
+                        put(JSONObject().apply {
+                            put("id", m.id)
+                            put("memberName", m.memberName)
+                            put("billType", m.billType)
+                            put("clinicOrHospital", m.clinicOrHospital)
+                            put("visitDate", m.visitDate)
+                            put("totalAmount", m.totalAmount)
+                            put("paymentAccount", m.paymentAccount)
+                            put("notes", m.notes)
+                            put("localFileName", m.localFileName)
+                            put("mimeType", m.mimeType)
+                            put("cloudUrl", m.cloudUrl)
+                            put("hasInsuranceClaim", m.hasInsuranceClaim)
+                            put("insurerName", m.insurerName)
+                            put("policyRefNo", m.policyRefNo)
+                            put("claimId", m.claimId)
+                            put("claimStatus", m.claimStatus)
+                            put("claimedAmount", m.claimedAmount)
+                            put("settledAmount", m.settledAmount)
+                            put("settlementDate", m.settlementDate)
+                            put("followUpDate", m.followUpDate)
+                            put("reminderEnabled", m.reminderEnabled)
+                            put("linkedTransactionId", m.linkedTransactionId)
+                            put("timestamp", m.timestamp)
                         })
                     }
                 })
@@ -376,6 +593,13 @@ object BackupRestoreManager {
             val creditCardList = parseCreditCardBills(root.optJSONArray("credit_card_bills"))
             val vehicleDocList = parseVehicleDocs(root.optJSONArray("vehicle_docs"))
             val billSplitList = parseBillSplits(root.optJSONArray("bill_splits"))
+            val tripWalletList = parseTripWallets(root.optJSONArray("trip_wallets"))
+            val shoppingListList = parseShoppingLists(root.optJSONArray("shopping_lists"))
+            val utilityMeterList = parseUtilityMeters(root.optJSONArray("utility_meters"))
+            val refundList = parseRefundWatchlist(root.optJSONArray("refund_watchlist"))
+            val byajList = parseByajEntries(root.optJSONArray("byaj_ledger"))
+            val sinkingList = parseSinkingFunds(root.optJSONArray("sinking_funds"))
+            val medicalList = parseMedicalBills(root.optJSONArray("medical_bills"))
 
             val bundle = BackupDataBundle(
                 exportedAt = root.optString("exportedAt", ""),
@@ -394,7 +618,14 @@ object BackupRestoreManager {
                 investments = investmentList,
                 creditCardBills = creditCardList,
                 vehicleDocs = vehicleDocList,
-                billSplits = billSplitList
+                billSplits = billSplitList,
+                tripWallets = tripWalletList,
+                shoppingLists = shoppingListList,
+                utilityMeters = utilityMeterList,
+                refundWatchlist = refundList,
+                byajEntries = byajList,
+                sinkingFunds = sinkingList,
+                medicalBills = medicalList
             )
 
             if (bundle.totalItemCount == 0 && !root.has("transactions") && !root.has("udhaar_entries")) {
@@ -413,6 +644,20 @@ object BackupRestoreManager {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id", "").trim().ifBlank { "tx_imp_${System.currentTimeMillis()}_$i" }
+            val splitsArr = o.optJSONArray("categorySplits")
+            val parsedSplits = if (splitsArr != null && splitsArr.length() > 0) {
+                buildList {
+                    for (j in 0 until splitsArr.length()) {
+                        val sObj = splitsArr.optJSONObject(j) ?: continue
+                        val sCat = sObj.optString("category", "").trim()
+                        val sAmt = sObj.optDouble("amount", 0.0)
+                        if (sCat.isNotBlank() && sAmt > 0.0) {
+                            add(CategorySplit(category = sCat, amount = sAmt))
+                        }
+                    }
+                }.takeIf { it.isNotEmpty() }
+            } else null
+            val tripId = o.optString("tripId", "").trim().takeIf { it.isNotBlank() }
             val entity = TransactionEntity(
                 id = id,
                 amount = o.optDouble("amount", 0.0).coerceAtLeast(0.0),
@@ -425,7 +670,9 @@ object BackupRestoreManager {
                 tags = o.optString("tags", ""),
                 location = o.optString("location", ""),
                 remarks = o.optString("remarks", ""),
-                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+                timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                tripId = tripId,
+                categorySplits = parsedSplits
             )
             seen[id] = entity
         }
@@ -721,7 +968,9 @@ object BackupRestoreManager {
                 minimumDue = o.optDouble("minimumDue", 0.0).coerceAtLeast(0.0),
                 notes = o.optString("notes", ""),
                 lastPaidDate = o.optString("lastPaidDate", ""),
-                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+                timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                creditLimit = if (o.has("creditLimit") && !o.isNull("creditLimit")) o.optDouble("creditLimit", 0.0).takeIf { it > 0.0 } else null,
+                unbilledSpend = if (o.has("unbilledSpend") && !o.isNull("unbilledSpend")) o.optDouble("unbilledSpend", 0.0).takeIf { it >= 0.0 } else null
             )
         }
         return seen.values.toList()
@@ -787,6 +1036,250 @@ object BackupRestoreManager {
                 participants = parts,
                 date = o.optString("date", ""),
                 addedToUdhaar = o.optBoolean("addedToUdhaar", false),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseTripWallets(arr: JSONArray?): List<TripWalletEntity> {
+        if (arr == null) return emptyList()
+        val seen = LinkedHashMap<String, TripWalletEntity>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim().ifBlank { "trip_imp_${System.currentTimeMillis()}_$i" }
+            val title = o.optString("title", "").trim()
+            if (title.isBlank()) continue
+            seen[id] = TripWalletEntity(
+                id = id,
+                title = title,
+                startDate = o.optString("startDate", ""),
+                endDate = o.optString("endDate", ""),
+                budget = o.optDouble("budget", 0.0).coerceAtLeast(0.0),
+                peopleCount = o.optInt("peopleCount", 1).coerceAtLeast(1),
+                notes = o.optString("notes", ""),
+                status = o.optString("status", "Active").ifBlank { "Active" },
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseShoppingLists(arr: JSONArray?): List<ShoppingListEntity> {
+        if (arr == null) return emptyList()
+        val seen = LinkedHashMap<String, ShoppingListEntity>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim().ifBlank { "shop_imp_${System.currentTimeMillis()}_$i" }
+            val title = o.optString("title", "").trim()
+            if (title.isBlank()) continue
+            val itemsArr = o.optJSONArray("items")
+            val parsedItems = mutableListOf<ShoppingListItem>()
+            if (itemsArr != null) {
+                for (j in 0 until itemsArr.length()) {
+                    val itObj = itemsArr.optJSONObject(j) ?: continue
+                    val name = itObj.optString("name", "").trim()
+                    if (name.isBlank()) continue
+                    parsedItems.add(
+                        ShoppingListItem(
+                            id = itObj.optString("id", "item_${i}_$j"),
+                            name = name,
+                            qty = itObj.optDouble("qty", 1.0).coerceAtLeast(0.0),
+                            unit = itObj.optString("unit", "pcs").ifBlank { "pcs" },
+                            estimatedRate = itObj.optDouble("estimatedRate", 0.0).coerceAtLeast(0.0),
+                            isChecked = itObj.optBoolean("isChecked", false)
+                        )
+                    )
+                }
+            }
+            seen[id] = ShoppingListEntity(
+                id = id,
+                title = title,
+                monthTag = o.optString("monthTag", ""),
+                items = parsedItems,
+                status = o.optString("status", "Active").ifBlank { "Active" },
+                finalBillAmount = o.optDouble("finalBillAmount", 0.0).coerceAtLeast(0.0),
+                expenseTransactionId = o.optString("expenseTransactionId", ""),
+                receiptLocalFileName = o.optString("receiptLocalFileName", ""),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseUtilityMeters(arr: JSONArray?): List<UtilityMeterReading> {
+        if (arr == null) return emptyList()
+        val seen = LinkedHashMap<String, UtilityMeterReading>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim().ifBlank { "meter_imp_${System.currentTimeMillis()}_$i" }
+            val meterName = o.optString("meterName", "").trim()
+            val readingDate = o.optString("readingDate", "").trim()
+            if (meterName.isBlank() || readingDate.isBlank()) continue
+            val prev = o.optDouble("previousReading", 0.0).coerceAtLeast(0.0)
+            val curr = o.optDouble("currentReading", 0.0).coerceAtLeast(0.0)
+            seen[id] = UtilityMeterReading(
+                id = id,
+                meterName = meterName,
+                meterType = o.optString("meterType", "Electricity").ifBlank { "Electricity" },
+                readingDate = readingDate,
+                previousReading = prev,
+                currentReading = curr,
+                unitRate = o.optDouble("unitRate", 0.0).coerceAtLeast(0.0),
+                fixedCharge = o.optDouble("fixedCharge", 0.0).coerceAtLeast(0.0),
+                actualBillAmount = o.optDouble("actualBillAmount", 0.0).coerceAtLeast(0.0),
+                unitsConsumed = o.optDouble("unitsConsumed", (curr - prev).coerceAtLeast(0.0)).coerceAtLeast(0.0),
+                solarPrevImportReading = o.optDouble("solarPrevImportReading", 0.0).coerceAtLeast(0.0),
+                solarImportReading = o.optDouble("solarImportReading", 0.0).coerceAtLeast(0.0),
+                solarPrevExportReading = o.optDouble("solarPrevExportReading", 0.0).coerceAtLeast(0.0),
+                solarExportReading = o.optDouble("solarExportReading", 0.0).coerceAtLeast(0.0),
+                solarTotalGeneration = o.optDouble("solarTotalGeneration", 0.0).coerceAtLeast(0.0),
+                solarExportCreditRate = o.optDouble("solarExportCreditRate", 0.0).coerceAtLeast(0.0),
+                reminderEnabled = o.optBoolean("reminderEnabled", false),
+                reminderDayOfMonth = o.optInt("reminderDayOfMonth", 1).coerceIn(1, 28),
+                notes = o.optString("notes", ""),
+                localImageFileName = o.optString("localImageFileName", ""),
+                cloudUrl = o.optString("cloudUrl", ""),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseRefundWatchlist(arr: JSONArray?): List<RefundWatchlistItem> {
+        if (arr == null) return emptyList()
+        val seen = LinkedHashMap<String, RefundWatchlistItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim().ifBlank { "ref_imp_${System.currentTimeMillis()}_$i" }
+            val title = o.optString("title", "").trim()
+            if (title.isBlank()) continue
+            seen[id] = RefundWatchlistItem(
+                id = id,
+                title = title,
+                platformOrMerchant = o.optString("platformOrMerchant", ""),
+                refundType = o.optString("refundType", "Order Return").ifBlank { "Order Return" },
+                amount = o.optDouble("amount", 0.0).coerceAtLeast(0.0),
+                initiatedDate = o.optString("initiatedDate", ""),
+                expectedRefundDate = o.optString("expectedRefundDate", ""),
+                orderOrRefNo = o.optString("orderOrRefNo", ""),
+                targetAccount = o.optString("targetAccount", "Bank").ifBlank { "Bank" },
+                status = o.optString("status", "Pending").ifBlank { "Pending" },
+                receivedAmount = o.optDouble("receivedAmount", 0.0).coerceAtLeast(0.0),
+                receivedDate = o.optString("receivedDate", ""),
+                linkedTransactionId = o.optString("linkedTransactionId", ""),
+                notes = o.optString("notes", ""),
+                localImageFileName = o.optString("localImageFileName", ""),
+                cloudUrl = o.optString("cloudUrl", ""),
+                reminderEnabled = o.optBoolean("reminderEnabled", true),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseByajEntries(arr: JSONArray?): List<ByajEntry> {
+        if (arr == null) return emptyList()
+        val seen = LinkedHashMap<String, ByajEntry>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id", "").trim().ifBlank { "byaj_imp_${System.currentTimeMillis()}_$i" }
+            val personName = o.optString("personName", "").trim()
+            if (personName.isBlank()) continue
+            val paymentsArr = o.optJSONArray("payments")
+            val payments = mutableListOf<ByajPayment>()
+            if (paymentsArr != null) {
+                for (j in 0 until paymentsArr.length()) {
+                    val p = paymentsArr.optJSONObject(j) ?: continue
+                    payments.add(
+                        ByajPayment(
+                            paymentId = p.optString("paymentId", "bp_${i}_$j"),
+                            date = p.optString("date", ""),
+                            totalAmount = p.optDouble("totalAmount", 0.0).coerceAtLeast(0.0),
+                            interestPortion = p.optDouble("interestPortion", 0.0).coerceAtLeast(0.0),
+                            principalPortion = p.optDouble("principalPortion", 0.0).coerceAtLeast(0.0),
+                            allocationMode = p.optString("allocationMode", "Interest First").ifBlank { "Interest First" },
+                            note = p.optString("note", ""),
+                            accountId = p.optString("accountId", "Cash").ifBlank { "Cash" }
+                        )
+                    )
+                }
+            }
+            seen[id] = ByajEntry(
+                id = id,
+                personName = personName,
+                phone = o.optString("phone", ""),
+                direction = o.optString("direction", "GIVEN").ifBlank { "GIVEN" },
+                principalAmount = o.optDouble("principalAmount", 0.0).coerceAtLeast(0.0),
+                interestType = o.optString("interestType", "Simple").ifBlank { "Simple" },
+                compoundingFrequency = o.optString("compoundingFrequency", "Yearly").ifBlank { "Yearly" },
+                rate = o.optDouble("rate", 0.0).coerceAtLeast(0.0),
+                rateBasis = o.optString("rateBasis", "Per Month").ifBlank { "Per Month" },
+                startDate = o.optString("startDate", ""),
+                dueDate = o.optString("dueDate", ""),
+                notes = o.optString("notes", ""),
+                payments = payments,
+                reminderEnabled = o.optBoolean("reminderEnabled", false),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseSinkingFunds(arr: JSONArray?): List<SinkingFundItem> {
+        if (arr == null) return emptyList()
+        val seen = linkedMapOf<String, SinkingFundItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").trim().ifBlank { continue }
+            val title = o.optString("title").trim().ifBlank { continue }
+            seen[id] = SinkingFundItem(
+                id = id,
+                title = title,
+                category = o.optString("category", "Other").ifBlank { "Other" },
+                targetAmount = o.optDouble("targetAmount", 0.0).coerceAtLeast(0.0),
+                frequency = o.optString("frequency", "Yearly").ifBlank { "Yearly" },
+                nextDueDate = o.optString("nextDueDate", ""),
+                alreadySaved = o.optDouble("alreadySaved", 0.0).coerceAtLeast(0.0),
+                linkedGoalId = o.optString("linkedGoalId", ""),
+                notes = o.optString("notes", ""),
+                sourceKey = o.optString("sourceKey", ""),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseMedicalBills(arr: JSONArray?): List<MedicalBillItem> {
+        if (arr == null) return emptyList()
+        val seen = linkedMapOf<String, MedicalBillItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").trim().ifBlank { continue }
+            val memberName = o.optString("memberName").trim().ifBlank { continue }
+            seen[id] = MedicalBillItem(
+                id = id,
+                memberName = memberName,
+                billType = o.optString("billType", "Doctor / OPD").ifBlank { "Doctor / OPD" },
+                clinicOrHospital = o.optString("clinicOrHospital", ""),
+                visitDate = o.optString("visitDate", ""),
+                totalAmount = o.optDouble("totalAmount", 0.0).coerceAtLeast(0.0),
+                paymentAccount = o.optString("paymentAccount", "Bank").ifBlank { "Bank" },
+                notes = o.optString("notes", ""),
+                localFileName = o.optString("localFileName", ""),
+                mimeType = o.optString("mimeType", "image/jpeg").ifBlank { "image/jpeg" },
+                cloudUrl = o.optString("cloudUrl", ""),
+                hasInsuranceClaim = o.optBoolean("hasInsuranceClaim", false),
+                insurerName = o.optString("insurerName", ""),
+                policyRefNo = o.optString("policyRefNo", ""),
+                claimId = o.optString("claimId", ""),
+                claimStatus = o.optString("claimStatus", "Draft").ifBlank { "Draft" },
+                claimedAmount = o.optDouble("claimedAmount", 0.0).coerceAtLeast(0.0),
+                settledAmount = o.optDouble("settledAmount", 0.0).coerceAtLeast(0.0),
+                settlementDate = o.optString("settlementDate", ""),
+                followUpDate = o.optString("followUpDate", ""),
+                reminderEnabled = o.optBoolean("reminderEnabled", false),
+                linkedTransactionId = o.optString("linkedTransactionId", ""),
                 timestamp = o.optLong("timestamp", System.currentTimeMillis())
             )
         }

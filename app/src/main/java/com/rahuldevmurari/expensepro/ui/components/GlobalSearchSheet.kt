@@ -48,7 +48,14 @@ private enum class SearchModule(val labelRes: Int, val color: Color) {
     CARDS(R.string.gs_filter_cards, Color(0xFFEC4899)),
     VEHICLE(R.string.gs_filter_vehicle, Color(0xFF14B8A6)),
     FUEL(R.string.gs_filter_fuel, Color(0xFFF97316)),
-    GULLAK(R.string.gs_filter_gullak, Color(0xFFD97706))
+    GULLAK(R.string.gs_filter_gullak, Color(0xFFD97706)),
+    TRIPS(R.string.gs_filter_trips, Color(0xFF0EA5E9)),
+    SHOPPING(R.string.gs_filter_shopping, Color(0xFF10B981)),
+    METERS(R.string.gs_filter_meters, Color(0xFF6366F1)),
+    REFUNDS(R.string.gs_filter_refunds, Color(0xFFF59E0B)),
+    BYAJ(R.string.gs_filter_byaj, Color(0xFF7C3AED)),
+    SINKING(R.string.gs_filter_sinking, Color(0xFF0F766E)),
+    MEDICAL(R.string.gs_filter_medical, Color(0xFFBE123C))
 }
 
 private data class GlobalSearchResult(
@@ -85,6 +92,13 @@ fun GlobalSearchSheet(
     val vehicleDocs by viewModel.vehicleDocs.collectAsState()
     val fuelLogs by viewModel.fuelLogs.collectAsState()
     val savingsGoals by viewModel.savingsGoals.collectAsState()
+    val tripWallets by viewModel.tripWallets.collectAsState()
+    val shoppingLists by viewModel.shoppingLists.collectAsState()
+    val utilityMeters by viewModel.utilityMeters.collectAsState()
+    val refundWatchlist by viewModel.refundWatchlist.collectAsState()
+    val byajEntries by viewModel.byajEntries.collectAsState()
+    val sinkingFunds by viewModel.sinkingFunds.collectAsState()
+    val medicalBills by viewModel.medicalBills.collectAsState()
 
     LaunchedEffect(Unit) {
         delay(120L)
@@ -103,7 +117,14 @@ fun GlobalSearchSheet(
         creditCardBills,
         vehicleDocs,
         fuelLogs,
-        savingsGoals
+        savingsGoals,
+        tripWallets,
+        shoppingLists,
+        utilityMeters,
+        refundWatchlist,
+        byajEntries,
+        sinkingFunds,
+        medicalBills
     ) {
         if (normalizedQuery.isEmpty()) {
             emptyList()
@@ -312,6 +333,163 @@ fun GlobalSearchSheet(
                             onClick = {
                                 onDismiss()
                                 viewModel.navigateTo("goals")
+                            }
+                        )
+                    )
+                }
+            }
+
+            // 10. Trip / Event Wallets
+            tripWallets.forEach { trip ->
+                val budgetStr = MoneyAndDateUtils.formatEditableDecimal(trip.budget)
+                if (matches(trip.title, trip.notes, trip.status, trip.startDate, trip.endDate, budgetStr)) {
+                    out.add(
+                        GlobalSearchResult(
+                            key = "trip_${trip.id}",
+                            module = SearchModule.TRIPS,
+                            title = trip.title,
+                            subtitle = "${trip.status} • ${trip.startDate}${if (trip.endDate.isNotBlank()) " → ${trip.endDate}" else ""}",
+                            trailingText = if (trip.budget > 0.0) formatInr(trip.budget) else "",
+                            trailingColor = Color(0xFF0EA5E9),
+                            icon = Icons.Default.Luggage,
+                            onClick = {
+                                onDismiss()
+                                viewModel.navigateTo("trip_wallet")
+                            }
+                        )
+                    )
+                }
+            }
+
+            // 11. Kirana & Shopping Lists
+            shoppingLists.forEach { list ->
+                val itemNames = list.items.joinToString(" ") { it.name }
+                if (matches(list.title, list.monthTag, list.status, itemNames)) {
+                    out.add(
+                        GlobalSearchResult(
+                            key = "shop_${list.id}",
+                            module = SearchModule.SHOPPING,
+                            title = list.title,
+                            subtitle = "${list.checkedCount}/${list.items.size} items • ${list.status}",
+                            trailingText = formatInr(if (list.finalBillAmount > 0.0) list.finalBillAmount else list.estimatedTotal),
+                            trailingColor = Color(0xFF10B981),
+                            icon = Icons.Default.ShoppingCart,
+                            onClick = {
+                                onDismiss()
+                                viewModel.navigateTo("shopping_lists")
+                            }
+                        )
+                    )
+                }
+            }
+
+            // 12. Utility & Solar Meters
+            utilityMeters.forEach { meter ->
+                if (matches(meter.meterName, meter.meterType, meter.readingDate, meter.notes)) {
+                    out.add(
+                        GlobalSearchResult(
+                            key = "meter_${meter.id}",
+                            module = SearchModule.METERS,
+                            title = "${meter.meterName} (${meter.meterType})",
+                            subtitle = "${meter.readingDate} • ${if (meter.isSolar) "Net ${meter.solarNetUnits}" else "${meter.unitsConsumed} units"}",
+                            trailingText = formatInr(if (meter.actualBillAmount > 0.0) meter.actualBillAmount else meter.estimatedBillAmount),
+                            trailingColor = Color(0xFF6366F1),
+                            icon = Icons.Default.ElectricMeter,
+                            onClick = {
+                                onDismiss()
+                                viewModel.navigateTo("utility_meters")
+                            }
+                        )
+                    )
+                }
+            }
+
+            // 13. Refund & Deposit Watchlist
+            refundWatchlist.forEach { item ->
+                val amtStr = MoneyAndDateUtils.formatEditableDecimal(item.amount)
+                if (matches(item.title, item.platformOrMerchant, item.refundType, item.orderOrRefNo, item.status, item.notes, amtStr)) {
+                    out.add(
+                        GlobalSearchResult(
+                            key = "ref_${item.id}",
+                            module = SearchModule.REFUNDS,
+                            title = item.title,
+                            subtitle = "${item.status} • ${item.platformOrMerchant.ifBlank { item.refundType }}",
+                            trailingText = formatInr(item.amount),
+                            trailingColor = Color(0xFFF59E0B),
+                            icon = Icons.Default.AssignmentReturn,
+                            onClick = {
+                                onDismiss()
+                                viewModel.navigateTo("refund_watchlist")
+                            }
+                        )
+                    )
+                }
+            }
+
+            // 14. Byaj / Interest Ledger
+            byajEntries.forEach { entry ->
+                val principalStr = MoneyAndDateUtils.formatEditableDecimal(entry.principalAmount)
+                if (matches(entry.personName, entry.phone, entry.direction, entry.interestType, entry.notes, principalStr)) {
+                    out.add(
+                        GlobalSearchResult(
+                            key = "byaj_${entry.id}",
+                            module = SearchModule.BYAJ,
+                            title = entry.personName,
+                            subtitle = "${entry.direction} • ${entry.interestType} ${entry.rate}% (${entry.rateBasis})",
+                            trailingText = formatInr(entry.principalAmount),
+                            trailingColor = Color(0xFF7C3AED),
+                            icon = Icons.Default.Percent,
+                            onClick = {
+                                onDismiss()
+                                viewModel.navigateTo("byaj_ledger")
+                            }
+                        )
+                    )
+                }
+            }
+
+            // 15. Sinking Fund Planner
+            sinkingFunds.forEach { sf ->
+                val amtStr = MoneyAndDateUtils.formatEditableDecimal(sf.targetAmount)
+                if (matches(sf.title, sf.category, sf.frequency, sf.notes, sf.nextDueDate, amtStr)) {
+                    out.add(
+                        GlobalSearchResult(
+                            key = "sf_${sf.id}",
+                            module = SearchModule.SINKING,
+                            title = sf.title,
+                            subtitle = "${sf.category} • ${sf.frequency} • ${sf.nextDueDate}",
+                            trailingText = formatInr(sf.targetAmount),
+                            trailingColor = Color(0xFF0F766E),
+                            icon = Icons.Default.Savings,
+                            onClick = {
+                                onDismiss()
+                                viewModel.navigateTo("sinking_funds")
+                            }
+                        )
+                    )
+                }
+            }
+
+            // 16. Family Medical Bills & Health Claims
+            medicalBills.forEach { bill ->
+                val amtStr = MoneyAndDateUtils.formatEditableDecimal(bill.totalAmount)
+                if (matches(bill.memberName, bill.billType, bill.clinicOrHospital, bill.insurerName, bill.policyRefNo, bill.claimId, bill.claimStatus, bill.notes, amtStr)) {
+                    out.add(
+                        GlobalSearchResult(
+                            key = "med_${bill.id}",
+                            module = SearchModule.MEDICAL,
+                            title = "${bill.memberName} • ${bill.billType}",
+                            subtitle = listOfNotNull(
+                                bill.clinicOrHospital.takeIf { it.isNotBlank() },
+                                bill.visitDate.takeIf { it.isNotBlank() },
+                                if (bill.hasInsuranceClaim) bill.claimStatus else null
+                            ).joinToString(" • "),
+                            trailingText = formatInr(bill.totalAmount),
+                            trailingColor = Color(0xFFBE123C),
+                            icon = Icons.Default.MedicalServices,
+                            onClick = {
+                                onDismiss()
+                                viewModel.navigateTo("medical_bills")
                             }
                         )
                     )

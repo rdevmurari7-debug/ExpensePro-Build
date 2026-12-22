@@ -76,6 +76,13 @@ class FirestoreSyncManager(
     private var investmentsListener: ListenerRegistration? = null
     private var creditCardBillsListener: ListenerRegistration? = null
     private var vehicleDocsListener: ListenerRegistration? = null
+    internal var tripWalletsListener: ListenerRegistration? = null
+    internal var shoppingListsListener: ListenerRegistration? = null
+    internal var utilityMetersListener: ListenerRegistration? = null
+    internal var refundWatchlistListener: ListenerRegistration? = null
+    internal var byajLedgerListener: ListenerRegistration? = null
+    internal var sinkingFundsListener: ListenerRegistration? = null
+    internal var medicalBillsListener: ListenerRegistration? = null
     internal var billSplitsListener: ListenerRegistration? = null
     internal var subscriptionConfigListener: ListenerRegistration? = null
     internal var customPlansListener: ListenerRegistration? = null
@@ -141,6 +148,30 @@ class FirestoreSyncManager(
 
     internal val _billSplits = MutableStateFlow<List<BillSplitEntity>>(emptyList())
     val billSplits: StateFlow<List<BillSplitEntity>> = _billSplits.asStateFlow()
+
+    internal val _tripWallets = MutableStateFlow<List<TripWalletEntity>>(emptyList())
+    val tripWallets: StateFlow<List<TripWalletEntity>> = _tripWallets.asStateFlow()
+
+    internal val _shoppingLists = MutableStateFlow<List<ShoppingListEntity>>(emptyList())
+    val shoppingLists: StateFlow<List<ShoppingListEntity>> = _shoppingLists.asStateFlow()
+
+    internal val _utilityMeters = MutableStateFlow<List<UtilityMeterReading>>(emptyList())
+    val utilityMeters: StateFlow<List<UtilityMeterReading>> = _utilityMeters.asStateFlow()
+
+    internal val _refundWatchlist = MutableStateFlow<List<RefundWatchlistItem>>(emptyList())
+    val refundWatchlist: StateFlow<List<RefundWatchlistItem>> = _refundWatchlist.asStateFlow()
+
+    internal val _byajEntries = MutableStateFlow<List<ByajEntry>>(emptyList())
+    val byajEntries: StateFlow<List<ByajEntry>> = _byajEntries.asStateFlow()
+
+    internal val _sinkingFunds = MutableStateFlow<List<SinkingFundItem>>(emptyList())
+    val sinkingFunds: StateFlow<List<SinkingFundItem>> = _sinkingFunds.asStateFlow()
+
+    internal val _medicalBills = MutableStateFlow<List<MedicalBillItem>>(emptyList())
+    val medicalBills: StateFlow<List<MedicalBillItem>> = _medicalBills.asStateFlow()
+
+    private val _lowBalanceThreshold = MutableStateFlow(5000.0)
+    val lowBalanceThreshold: StateFlow<Double> = _lowBalanceThreshold.asStateFlow()
 
     internal val _subscriptionConfig = MutableStateFlow(AppSubscriptionConfig())
     val subscriptionConfig: StateFlow<AppSubscriptionConfig> = _subscriptionConfig.asStateFlow()
@@ -217,7 +248,7 @@ class FirestoreSyncManager(
         }
     }
 
-    private fun countPendingWrites(snapshot: com.google.firebase.firestore.QuerySnapshot): Int {
+    internal fun countPendingWrites(snapshot: com.google.firebase.firestore.QuerySnapshot): Int {
         val docPending = snapshot.documents.count { it.metadata.hasPendingWrites() }
         return if (docPending > 0) docPending else if (snapshot.metadata.hasPendingWrites()) 1 else 0
     }
@@ -418,6 +449,11 @@ class FirestoreSyncManager(
                     )
                 }
 
+                val cloudLowBal = (snapshot.get("lowBalanceThreshold") as? Number)?.toDouble()
+                if (cloudLowBal != null && cloudLowBal >= 0.0) {
+                    _lowBalanceThreshold.value = cloudLowBal
+                }
+
                 val cloudLimit = (snapshot.get("monthlySpendLimit") as? Number)?.toDouble()
                 if (cloudLimit != null && cloudLimit > 0.0) {
                     _monthlySpendLimit.value = cloudLimit
@@ -481,6 +517,15 @@ class FirestoreSyncManager(
                             ?: doc.getString("addedBy")?.takeIf { it.isNotBlank() }
                             ?: ""
 
+                        @Suppress("UNCHECKED_CAST")
+                        val rawSplits = doc.get("categorySplits") as? List<Map<String, Any?>>
+                        val parsedSplits = rawSplits?.mapNotNull { sm ->
+                            val sc = (sm["category"] as? String)?.trim().orEmpty()
+                            val sa = (sm["amount"] as? Number)?.toDouble() ?: 0.0
+                            if (sc.isBlank() || sa <= 0.0) null
+                            else CategorySplit(category = sc, amount = sa, note = (sm["note"] as? String).orEmpty())
+                        }?.takeIf { it.isNotEmpty() }
+
                         TransactionEntity(
                             id = docId,
                             amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0,
@@ -495,7 +540,9 @@ class FirestoreSyncManager(
                             remarks = remarksVal,
                             timestamp = cloudTs,
                             receiptLocalFileName = doc.getString("receiptLocalFileName") ?: "",
-                            receiptCloudUrl = doc.getString("receiptCloudUrl") ?: (doc.getString("cloudUrl") ?: "")
+                            receiptCloudUrl = doc.getString("receiptCloudUrl") ?: (doc.getString("cloudUrl") ?: ""),
+                            tripId = doc.getString("tripId")?.takeIf { it.isNotBlank() },
+                            categorySplits = parsedSplits
                         )
                     } catch (e: Exception) {
                         Log.e(TAG, "Error mapping transaction from Firestore", e)
@@ -897,7 +944,9 @@ class FirestoreSyncManager(
                             minimumDue = (doc.get("minimumDue") as? Number)?.toDouble() ?: 0.0,
                             notes = doc.getString("notes") ?: "",
                             lastPaidDate = doc.getString("lastPaidDate") ?: "",
-                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis()
+                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis(),
+                            creditLimit = (doc.get("creditLimit") as? Number)?.toDouble(),
+                            unbilledSpend = (doc.get("unbilledSpend") as? Number)?.toDouble()
                         )
                     } catch (_: Exception) {
                         null
@@ -942,6 +991,8 @@ class FirestoreSyncManager(
 
         // 15. Bill Splits, Dynamic Plans Config, Family Invites, Payment Requests & Admin Desk Listeners
         startEnterpriseAndFeatureListeners(uid)
+        // 16. v4.3 Part 2 Listeners (Trip Wallets, Shopping Checklists, Utility & Solar Meters)
+        startV43Listeners(uid)
         } catch (t: Throwable) {
             StartupSafety.recordException(TAG, "Failed while attaching Firestore snapshot listeners", t)
             _isCloudConnected.value = false
@@ -1064,6 +1115,7 @@ class FirestoreSyncManager(
         creditCardBillsListener = null
         vehicleDocsListener?.remove()
         vehicleDocsListener = null
+        stopV43Listeners()
         stopEnterpriseAndFeatureListeners()
     }
 
@@ -1092,6 +1144,13 @@ class FirestoreSyncManager(
         _creditCardBills.value = emptyList()
         _vehicleDocs.value = emptyList()
         _billSplits.value = emptyList()
+        _tripWallets.value = emptyList()
+        _shoppingLists.value = emptyList()
+        _utilityMeters.value = emptyList()
+        _refundWatchlist.value = emptyList()
+        _byajEntries.value = emptyList()
+        _sinkingFunds.value = emptyList()
+        _medicalBills.value = emptyList()
         _currentUserProfile.value = UserSubscriptionProfile()
         _allUsersForAdmin.value = emptyList()
         _pendingFamilyInvites.value = emptyList()
@@ -1210,6 +1269,15 @@ class FirestoreSyncManager(
         } catch (t: Throwable) {
             StartupSafety.recordException(TAG, "Failed to save user profile to Firestore", t)
         }
+    }
+
+    fun updateLowBalanceThresholdCloud(threshold: Double) {
+        val safe = threshold.coerceAtLeast(0.0)
+        _lowBalanceThreshold.value = safe
+        val firestore = db ?: return
+        val uid = auth?.currentUser?.uid ?: return
+        firestore.collection("users").document(uid)
+            .set(mapOf("lowBalanceThreshold" to safe, "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
     }
 }
 

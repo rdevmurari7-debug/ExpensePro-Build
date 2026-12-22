@@ -79,6 +79,7 @@ fun UdhaarScreen(viewModel: ExpenseViewModel) {
     var showUdhaarDateRangeDialog by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var defaultDialogType by remember { mutableStateOf("GAVE") }
+    var activeUdhaarTab by remember { mutableStateOf(0) } // 0 = Regular 0%, 1 = Byaj Ledger
     var showSplitBillDialog by remember { mutableStateOf(false) }
 
     // New Power Feature Dialog States
@@ -136,44 +137,127 @@ fun UdhaarScreen(viewModel: ExpenseViewModel) {
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp)
-    ) {
-        item {
-            SubScreenHeader(
-                title = stringResource(R.string.udhaar_title),
-                subtitle = stringResource(R.string.udhaar_subtitle),
-                onBack = { viewModel.navigateTo("home") },
-                actionButton = {
-                    OutlinedButton(
-                        onClick = { showSplitBillDialog = true },
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, Color(0xFF2563EB)),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .wrapContentWidth()
-                            .testTag("udhaar_split_bill_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.GroupAdd,
-                            contentDescription = "Split Bill",
-                            tint = Color(0xFF2563EB),
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "Split Bill",
-                            color = Color(0xFF2563EB),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+    Column(modifier = Modifier.fillMaxSize()) {
+        SubScreenHeader(
+            title = stringResource(R.string.udhaar_title),
+            subtitle = stringResource(R.string.udhaar_subtitle),
+            onBack = { viewModel.navigateTo("home") },
+            actionButton = {
+                OutlinedButton(
+                    onClick = { showSplitBillDialog = true },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFF2563EB)),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .wrapContentWidth()
+                        .testTag("udhaar_split_bill_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.GroupAdd,
+                        contentDescription = "Split Bill",
+                        tint = Color(0xFF2563EB),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = "Split Bill",
+                        color = Color(0xFF2563EB),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
+            }
+        )
+
+        // Top tab switcher: Regular 0% | Byaj Ledger + Refunds shortcut
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FilterChip(
+                selected = activeUdhaarTab == 0,
+                onClick = { activeUdhaarTab = 0 },
+                label = {
+                    Text(
+                        text = stringResource(R.string.udhaar_tab_regular),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF2563EB).copy(alpha = 0.16f),
+                    selectedLabelColor = Color(0xFF2563EB)
+                ),
+                modifier = Modifier.testTag("udhaar_tab_regular")
+            )
+            FilterChip(
+                selected = activeUdhaarTab == 1,
+                onClick = {
+                    viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.BYAJ_LEDGER) {
+                        activeUdhaarTab = 1
+                    }
+                },
+                label = {
+                    Text(
+                        text = stringResource(R.string.udhaar_tab_byaj),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF7C3AED).copy(alpha = 0.16f),
+                    selectedLabelColor = Color(0xFF7C3AED)
+                ),
+                modifier = Modifier.testTag("udhaar_tab_byaj")
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            AssistChip(
+                onClick = {
+                    viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.REFUND_WATCHLIST) {
+                        viewModel.navigateTo("refund_watchlist")
+                    }
+                },
+                label = {
+                    Text(
+                        text = stringResource(R.string.refund_shortcut_udhaar),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.AssignmentReturn,
+                        contentDescription = null,
+                        tint = Color(0xFFF59E0B),
+                        modifier = Modifier.size(15.dp)
+                    )
+                },
+                modifier = Modifier.testTag("udhaar_refunds_shortcut")
             )
         }
+
+        if (activeUdhaarTab == 1) {
+            ByajLedgerContent(
+                viewModel = viewModel,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
 
         // Top Summary Cards: Lena Hai (You Gave) vs Dena Hai (You Got)
         item {
@@ -870,6 +954,8 @@ fun UdhaarScreen(viewModel: ExpenseViewModel) {
                     }
                 }
             }
+        }
+        }
         }
     }
 

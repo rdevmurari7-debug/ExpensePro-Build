@@ -596,6 +596,111 @@ class RescheduleAllRemindersWorker(
         } catch (_: Exception) {
         }
 
+        val nowMs = System.currentTimeMillis()
+        val isoSdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        fun isoTo9Am(iso: String): Long = runCatching {
+            val d = isoSdf.parse(iso) ?: return@runCatching 0L
+            Calendar.getInstance().apply {
+                time = d
+                set(Calendar.HOUR_OF_DAY, 9)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        }.getOrDefault(0L)
+
+        // Reschedule pending Refund Watchlist alerts
+        try {
+            val snap = userRef.collection("refund_watchlist").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val status = doc.getString("status") ?: "Pending"
+                val enabled = doc.getBoolean("reminderEnabled") ?: true
+                val expectedDate = doc.getString("expectedRefundDate").orEmpty()
+                if (status != "Pending" || !enabled || expectedDate.isBlank()) continue
+                val triggerMs = isoTo9Am(expectedDate)
+                if (triggerMs <= nowMs) continue
+                val title = doc.getString("title") ?: "Refund"
+                val platform = doc.getString("platformOrMerchant").orEmpty()
+                val amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
+                ExpenseWorkScheduler.scheduleExactAlarm(
+                    context = ctx,
+                    triggerAtMs = triggerMs,
+                    module = "refund_watchlist",
+                    itemId = id,
+                    offsetDay = 0,
+                    title = "Refund Expected: $title",
+                    subText = listOfNotNull(platform.takeIf { it.isNotBlank() }, "Expected $expectedDate").joinToString(" • "),
+                    targetDate = expectedDate,
+                    amount = amount
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        // Reschedule pending Byaj / Interest Ledger alerts
+        try {
+            val snap = userRef.collection("byaj_ledger").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val enabled = doc.getBoolean("reminderEnabled") ?: false
+                val dueDate = doc.getString("dueDate").orEmpty()
+                if (!enabled || dueDate.isBlank()) continue
+                val triggerMs = isoTo9Am(dueDate)
+                if (triggerMs <= nowMs) continue
+                val person = doc.getString("personName") ?: "Contact"
+                val direction = doc.getString("direction") ?: "GIVEN"
+                val principal = (doc.get("principalAmount") as? Number)?.toDouble() ?: 0.0
+                ExpenseWorkScheduler.scheduleExactAlarm(
+                    context = ctx,
+                    triggerAtMs = triggerMs,
+                    module = "byaj_ledger",
+                    itemId = id,
+                    offsetDay = 0,
+                    title = "Byaj Reminder: $person",
+                    subText = "$direction • Due $dueDate",
+                    targetDate = dueDate,
+                    amount = principal
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        // Reschedule pending Medical Claim follow-up alerts
+        try {
+            val snap = userRef.collection("medical_bills").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val hasClaim = doc.getBoolean("hasInsuranceClaim") ?: false
+                val enabled = doc.getBoolean("reminderEnabled") ?: false
+                val status = doc.getString("claimStatus") ?: "Draft"
+                val followUpDate = doc.getString("followUpDate").orEmpty()
+                if (!hasClaim || !enabled || followUpDate.isBlank()) continue
+                if (status == "Settled" || status == "Rejected") continue
+                val triggerMs = isoTo9Am(followUpDate)
+                if (triggerMs <= nowMs) continue
+                val member = doc.getString("memberName") ?: "Family"
+                val insurer = doc.getString("insurerName").orEmpty()
+                val claimId = doc.getString("claimId").orEmpty()
+                val amount = (doc.get("claimedAmount") as? Number)?.toDouble()
+                    ?.takeIf { it > 0.0 }
+                    ?: (doc.get("totalAmount") as? Number)?.toDouble()
+                    ?: 0.0
+                ExpenseWorkScheduler.scheduleExactAlarm(
+                    context = ctx,
+                    triggerAtMs = triggerMs,
+                    module = "medical_bills",
+                    itemId = id,
+                    offsetDay = 0,
+                    title = "Medical Claim Follow-up: $member",
+                    subText = listOfNotNull(insurer.takeIf { it.isNotBlank() }, claimId.takeIf { it.isNotBlank() }, status).joinToString(" • "),
+                    targetDate = followUpDate,
+                    amount = amount
+                )
+            }
+        } catch (_: Exception) {
+        }
+
         return Result.success()
     }
 }

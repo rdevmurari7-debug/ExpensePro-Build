@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
 import androidx.core.content.FileProvider
 import com.rahuldevmurari.expensepro.data.model.InvestmentItem
+import com.rahuldevmurari.expensepro.data.model.MedicalBillItem
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import java.io.File
 import java.io.FileOutputStream
@@ -26,6 +27,14 @@ data class CaCategoryRow(
     val incomeTotal: Double
 )
 
+data class MedicalTaxSummary(
+    val count: Int = 0,
+    val totalSpend: Double = 0.0,
+    val totalPending: Double = 0.0,
+    val totalSettled: Double = 0.0,
+    val netOutOfPocket: Double = 0.0
+)
+
 data class CaTaxSummary(
     val fyLabel: String,
     val startYear: Int,
@@ -39,7 +48,8 @@ data class CaTaxSummary(
     val categoryRows: List<CaCategoryRow>,
     val openingBalance: Double = 0.0,
     val closingBalance: Double = 0.0,
-    val fyTransactions: List<TransactionEntity> = emptyList()
+    val fyTransactions: List<TransactionEntity> = emptyList(),
+    val medicalSummary: MedicalTaxSummary = MedicalTaxSummary()
 )
 
 /**
@@ -68,7 +78,8 @@ object CaTaxReportExporter {
     fun computeSummary(
         startYear: Int,
         transactions: List<TransactionEntity>,
-        investments: List<InvestmentItem>
+        investments: List<InvestmentItem>,
+        medicalBills: List<MedicalBillItem> = emptyList()
     ): CaTaxSummary {
         val startDate = String.format(Locale.US, "%04d-04-01", startYear)
         val endDate = String.format(Locale.US, "%04d-03-31", startYear + 1)
@@ -88,13 +99,33 @@ object CaTaxReportExporter {
         val netSavings = MoneyAndDateUtils.roundTo2(totalIncome - totalExpense)
         val closingBalance = MoneyAndDateUtils.roundTo2(openingBalance + netSavings)
 
-        val catGrouped = fyTxs.groupBy { it.category.ifBlank { "Uncategorized" } }
-        val categoryRows = catGrouped.map { (cat, list) ->
+        val catCounts = mutableMapOf<String, Int>()
+        val catExpense = mutableMapOf<String, Double>()
+        val catIncome = mutableMapOf<String, Double>()
+        fyTxs.forEach { tx ->
+            val splits = tx.categorySplits
+            if (tx.type.equals("Expense", ignoreCase = true) && !splits.isNullOrEmpty()) {
+                splits.forEach { sp ->
+                    val k = sp.category.ifBlank { "Uncategorized" }
+                    catCounts[k] = (catCounts[k] ?: 0) + 1
+                    catExpense[k] = (catExpense[k] ?: 0.0) + sp.amount
+                }
+            } else {
+                val k = tx.category.ifBlank { "Uncategorized" }
+                catCounts[k] = (catCounts[k] ?: 0) + 1
+                if (tx.type.equals("Expense", ignoreCase = true)) {
+                    catExpense[k] = (catExpense[k] ?: 0.0) + tx.amount
+                } else if (tx.type.equals("Income", ignoreCase = true)) {
+                    catIncome[k] = (catIncome[k] ?: 0.0) + tx.amount
+                }
+            }
+        }
+        val categoryRows = (catCounts.keys + catExpense.keys + catIncome.keys).distinct().map { cat ->
             CaCategoryRow(
                 category = cat,
-                entryCount = list.size,
-                expenseTotal = MoneyAndDateUtils.roundTo2(list.filter { it.type.equals("Expense", ignoreCase = true) }.sumOf { it.amount }),
-                incomeTotal = MoneyAndDateUtils.roundTo2(list.filter { it.type.equals("Income", ignoreCase = true) }.sumOf { it.amount })
+                entryCount = catCounts[cat] ?: 0,
+                expenseTotal = MoneyAndDateUtils.roundTo2(catExpense[cat] ?: 0.0),
+                incomeTotal = MoneyAndDateUtils.roundTo2(catIncome[cat] ?: 0.0)
             )
         }.sortedByDescending { it.expenseTotal + it.incomeTotal }
 
@@ -106,13 +137,19 @@ object CaTaxReportExporter {
                 it.type.contains("FD", ignoreCase = true)
         }
         val otherInv = investments.filterNot { it in sec80cInv }
-        val healthInsTxs = fyTxs.filter {
-            it.type.equals("Expense", ignoreCase = true) && (
-                it.category.contains("Health", ignoreCase = true) ||
-                    it.category.contains("Medical", ignoreCase = true) ||
-                    it.category.contains("Insurance", ignoreCase = true) ||
-                    it.note.contains("80D", ignoreCase = true)
-                )
+        fun isHealthCategory(c: String, n: String): Boolean =
+            c.contains("Health", ignoreCase = true) ||
+                c.contains("Medical", ignoreCase = true) ||
+                c.contains("Insurance", ignoreCase = true) ||
+                n.contains("80D", ignoreCase = true)
+        val healthInsTxs = fyTxs.filter { tx ->
+            if (!tx.type.equals("Expense", ignoreCase = true)) return@filter false
+            val splits = tx.categorySplits
+            if (!splits.isNullOrEmpty()) {
+                splits.any { isHealthCategory(it.category, it.note) } || tx.note.contains("80D", ignoreCase = true)
+            } else {
+                isHealthCategory(tx.category, tx.note)
+            }
         }
 
         fun annualInvestmentAmount(item: InvestmentItem): Double {
@@ -145,6 +182,23 @@ object CaTaxReportExporter {
         )
         val totalTaxInv = MoneyAndDateUtils.roundTo2(buckets.sumOf { it.totalAmount })
 
+        val fyMedical = medicalBills.filter { b ->
+            MoneyAndDateUtils.isDateInRange(b.visitDate, startDate, endDate, b.timestamp)
+        }
+        val medSpend = MoneyAndDateUtils.roundTo2(fyMedical.sumOf { it.totalAmount })
+        val medSettled = MoneyAndDateUtils.roundTo2(
+            fyMedical.filter { it.hasInsuranceClaim }.sumOf { it.settledAmount.coerceAtLeast(0.0) }
+        )
+        val medPending = MoneyAndDateUtils.roundTo2(
+            fyMedical.filter {
+                it.hasInsuranceClaim && it.claimStatus in setOf("Draft", "Submitted", "In Review", "Query Raised")
+            }.sumOf {
+                val base = if (it.claimedAmount > 0.0) it.claimedAmount else it.totalAmount
+                (base - it.settledAmount).coerceAtLeast(0.0)
+            }
+        )
+        val medOop = MoneyAndDateUtils.roundTo2((medSpend - medSettled).coerceAtLeast(0.0))
+
         return CaTaxSummary(
             fyLabel = fyLabel,
             startYear = startYear,
@@ -158,7 +212,14 @@ object CaTaxReportExporter {
             categoryRows = categoryRows,
             openingBalance = openingBalance,
             closingBalance = closingBalance,
-            fyTransactions = fyTxs
+            fyTransactions = fyTxs,
+            medicalSummary = MedicalTaxSummary(
+                count = fyMedical.size,
+                totalSpend = medSpend,
+                totalPending = medPending,
+                totalSettled = medSettled,
+                netOutOfPocket = medOop
+            )
         )
     }
 
@@ -237,6 +298,27 @@ object CaTaxReportExporter {
                 canvas.drawText("• ${b.label} (${b.count}): ${MoneyAndDateUtils.formatInrSmart(b.totalAmount)}", 36f, y, bodyPaint)
                 y += 15f
             }
+            if (summary.medicalSummary.count > 0) {
+                y += 10f
+                ensureSpace(64f)
+                canvas.drawText("MEDICAL BILLS & CLAIMS (READ-ONLY REFERENCE)", 36f, y, headerPaint)
+                y += 15f
+                val ms = summary.medicalSummary
+                canvas.drawText(
+                    "Records: ${ms.count} | Total: ${MoneyAndDateUtils.formatInrSmart(ms.totalSpend)} | Settled: ${MoneyAndDateUtils.formatInrSmart(ms.totalSettled)} | Pending: ${MoneyAndDateUtils.formatInrSmart(ms.totalPending)} | Out-of-Pocket: ${MoneyAndDateUtils.formatInrSmart(ms.netOutOfPocket)}",
+                    36f,
+                    y,
+                    bodyPaint
+                )
+                y += 13f
+                canvas.drawText(
+                    "Note: Tax deduction eligibility depends on applicable rules & policy type. Verify with a CA.",
+                    36f,
+                    y,
+                    ledgerPaint
+                )
+                y += 14f
+            }
             y += 16f
 
             ensureSpace(34f)
@@ -269,7 +351,12 @@ object CaTaxReportExporter {
                 sortedTxs.forEach { tx ->
                     ensureSpace(16f)
                     running = MoneyAndDateUtils.roundTo2(running + MoneyAndDateUtils.signedImpact(tx))
-                    val particulars = if (tx.note.isNotBlank()) "${tx.category} - ${tx.note}" else tx.category
+                    val splitNote = tx.categorySplits?.takeIf { it.isNotEmpty() }?.joinToString(", ") {
+                        "${it.category.substringAfter(" ").ifBlank { it.category }}:${MoneyAndDateUtils.formatPlainSmart(it.amount)}"
+                    }
+                    val particulars = if (!splitNote.isNullOrBlank()) {
+                        "Split(${tx.categorySplits!!.size}): $splitNote"
+                    } else if (tx.note.isNotBlank()) "${tx.category} - ${tx.note}" else tx.category
                     val sign = when (tx.type) {
                         "Income" -> "+"
                         "Expense" -> "-"
@@ -325,6 +412,14 @@ object CaTaxReportExporter {
             summary.taxInvestmentBuckets.forEach { b ->
                 sb.appendLine("\"${b.label}\",${b.count},${MoneyAndDateUtils.formatPlainSmart(b.totalAmount)}")
             }
+            if (summary.medicalSummary.count > 0) {
+                val ms = summary.medicalSummary
+                sb.appendLine()
+                sb.appendLine("MEDICAL BILLS & HEALTH INSURANCE CLAIMS (READ-ONLY REFERENCE)")
+                sb.appendLine("Records,Total Spend (INR),Claims Pending (INR),Claims Settled (INR),Net Out-of-Pocket (INR)")
+                sb.appendLine("${ms.count},${MoneyAndDateUtils.formatPlainSmart(ms.totalSpend)},${MoneyAndDateUtils.formatPlainSmart(ms.totalPending)},${MoneyAndDateUtils.formatPlainSmart(ms.totalSettled)},${MoneyAndDateUtils.formatPlainSmart(ms.netOutOfPocket)}")
+                sb.appendLine("\"Note: Tax deduction eligibility depends on applicable tax rules and policy type — please verify with a CA.\"")
+            }
             sb.appendLine()
             sb.appendLine("Category,Entries,Expense (INR),Income (INR)")
             summary.categoryRows.forEach { r ->
@@ -337,9 +432,15 @@ object CaTaxReportExporter {
             sb.appendLine(",Opening,Opening Balance (B/F),0,${MoneyAndDateUtils.formatPlainSmart(running)},,")
             sortedTxs.forEach { tx ->
                 running = MoneyAndDateUtils.roundTo2(running + MoneyAndDateUtils.signedImpact(tx))
-                val escCat = tx.category.replace("\"", "\"\"")
+                val splitNote = tx.categorySplits?.takeIf { it.isNotEmpty() }?.joinToString(" | ") {
+                    "${it.category}:${MoneyAndDateUtils.formatPlainSmart(it.amount)}"
+                }
+                val escCat = (if (!splitNote.isNullOrBlank()) "${tx.category} [Split(${tx.categorySplits!!.size})]" else tx.category).replace("\"", "\"\"")
                 val escAcc = tx.account.replace("\"", "\"\"")
-                val escNote = tx.note.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ")
+                val combinedNote = if (!splitNote.isNullOrBlank()) {
+                    listOfNotNull(tx.note.takeIf { it.isNotBlank() }, "Split: $splitNote").joinToString(" | ")
+                } else tx.note
+                val escNote = combinedNote.replace("\"", "\"\"").replace("\r", " ").replace("\n", " ")
                 sb.appendLine("${tx.date},${tx.type},\"$escCat\",${MoneyAndDateUtils.formatPlainSmart(tx.amount)},${MoneyAndDateUtils.formatPlainSmart(running)},\"$escAcc\",\"$escNote\"")
             }
 

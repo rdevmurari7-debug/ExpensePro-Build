@@ -652,6 +652,14 @@ fun ExpenseProMainApp(
                     "ca_tax_report" -> CaTaxReportScreen(viewModel = viewModel)
                     "admin_desk" -> AdminDeskScreen(viewModel = viewModel)
                     "notif_settings" -> NotificationSettingsScreen(viewModel = viewModel)
+                    "trip_wallet" -> TripWalletScreen(viewModel = viewModel)
+                    "shopping_lists" -> ShoppingChecklistScreen(viewModel = viewModel)
+                    "utility_meters" -> UtilityMeterScreen(viewModel = viewModel)
+                    "cashflow_forecast" -> CashflowForecastScreen(viewModel = viewModel)
+                    "refund_watchlist" -> RefundWatchlistScreen(viewModel = viewModel)
+                    "byaj_ledger" -> ByajLedgerScreen(viewModel = viewModel)
+                    "sinking_funds" -> SinkingFundScreen(viewModel = viewModel)
+                    "medical_bills" -> MedicalBillsScreen(viewModel = viewModel)
                     "more" -> MoreScreen(viewModel = viewModel)
                     else -> HomeScreen(viewModel = viewModel)
                 }
@@ -664,6 +672,14 @@ fun ExpenseProMainApp(
                 val prefilledAmount by viewModel.prefilledAmountForTx.collectAsState()
                 val prefilledNote by viewModel.prefilledNoteForTx.collectAsState()
                 val prefilledType by viewModel.prefilledTypeForTx.collectAsState()
+                val prefilledTripId by viewModel.prefilledTripIdForTx.collectAsState()
+                val tripWallets by viewModel.tripWallets.collectAsState()
+                var selectedTripIdForSave by remember(editingTx?.id, prefilledTripId) {
+                    mutableStateOf(editingTx?.tripId ?: prefilledTripId)
+                }
+                var selectedCategorySplitsForSave by remember(editingTx?.id) {
+                    mutableStateOf(editingTx?.categorySplits)
+                }
                 AddTransactionBottomSheet(
                     editingTx = editingTx,
                     prefilledDate = prefilledDate,
@@ -671,6 +687,10 @@ fun ExpenseProMainApp(
                     prefilledAmount = prefilledAmount,
                     prefilledNote = prefilledNote,
                     prefilledType = prefilledType,
+                    prefilledTripId = prefilledTripId,
+                    availableTrips = tripWallets,
+                    onTripSelected = { selectedTripIdForSave = it },
+                    onCategorySplitsChanged = { selectedCategorySplitsForSave = it },
                     onQuickJumpUdhaar = {
                         viewModel.closeTransactionSheet()
                         viewModel.navigateTo("udhaar")
@@ -709,7 +729,9 @@ fun ExpenseProMainApp(
                             fuelQuantity = fuelQty,
                             fuelUnit = fuelUnit,
                             receiptLocalFileName = receiptLocal,
-                            receiptCloudUrl = receiptCloud
+                            receiptCloudUrl = receiptCloud,
+                            tripId = selectedTripIdForSave,
+                            categorySplits = selectedCategorySplitsForSave
                         )
                     }
                 )

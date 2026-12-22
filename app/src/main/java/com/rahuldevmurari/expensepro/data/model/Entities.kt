@@ -1,5 +1,11 @@
 package com.rahuldevmurari.expensepro.data.model
 
+data class CategorySplit(
+    val category: String,
+    val amount: Double,
+    val note: String = ""
+)
+
 data class TransactionEntity(
     val id: String,
     val amount: Double,
@@ -14,8 +20,13 @@ data class TransactionEntity(
     val remarks: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val receiptLocalFileName: String = "",
-    val receiptCloudUrl: String = ""
-)
+    val receiptCloudUrl: String = "",
+    val tripId: String? = null,
+    val categorySplits: List<CategorySplit>? = null
+) {
+    val hasCategorySplits: Boolean
+        get() = !categorySplits.isNullOrEmpty()
+}
 
 data class BudgetEntity(
     val id: String,
@@ -202,7 +213,9 @@ data class CreditCardBill(
     val minimumDue: Double = 0.0,
     val notes: String = "",
     val lastPaidDate: String = "",
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val creditLimit: Double? = null,
+    val unbilledSpend: Double? = null
 )
 
 data class VehicleDocument(
@@ -309,5 +322,186 @@ data class PaymentRecord(
     val status: String = "PENDING", // "PENDING", "VERIFIED", "REJECTED"
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis()
+)
+
+data class TripWalletEntity(
+    val id: String,
+    val title: String,
+    val startDate: String = "", // "yyyy-MM-dd"
+    val endDate: String = "", // "yyyy-MM-dd"
+    val budget: Double = 0.0,
+    val peopleCount: Int = 1,
+    val notes: String = "",
+    val status: String = "Active", // "Active" or "Completed"
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class ShoppingListItem(
+    val id: String,
+    val name: String,
+    val qty: Double = 1.0,
+    val unit: String = "pcs", // "kg", "g", "L", "ml", "pkt", "pcs"
+    val estimatedRate: Double = 0.0,
+    val isChecked: Boolean = false
+) {
+    val lineTotal: Double get() = qty * estimatedRate
+}
+
+data class ShoppingListEntity(
+    val id: String,
+    val title: String,
+    val monthTag: String = "", // e.g., "2026-12"
+    val items: List<ShoppingListItem> = emptyList(),
+    val status: String = "Active", // "Active" or "Completed"
+    val finalBillAmount: Double = 0.0,
+    val expenseTransactionId: String = "",
+    val receiptLocalFileName: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+) {
+    val estimatedTotal: Double get() = items.sumOf { it.lineTotal }
+    val checkedTotal: Double get() = items.filter { it.isChecked }.sumOf { it.lineTotal }
+    val checkedCount: Int get() = items.count { it.isChecked }
+}
+
+data class UtilityMeterReading(
+    val id: String,
+    val meterName: String,
+    val meterType: String = "Electricity", // "Electricity", "Water", "Gas", "Solar"
+    val readingDate: String, // "yyyy-MM-dd"
+    val previousReading: Double = 0.0,
+    val currentReading: Double = 0.0,
+    val unitRate: Double = 0.0,
+    val fixedCharge: Double = 0.0,
+    val actualBillAmount: Double = 0.0,
+    val unitsConsumed: Double = (currentReading - previousReading).coerceAtLeast(0.0),
+    // Solar / Net Meter specific fields
+    val solarPrevImportReading: Double = 0.0,
+    val solarImportReading: Double = 0.0,
+    val solarPrevExportReading: Double = 0.0,
+    val solarExportReading: Double = 0.0,
+    val solarTotalGeneration: Double = 0.0,
+    val solarExportCreditRate: Double = 0.0,
+    val reminderEnabled: Boolean = false,
+    val reminderDayOfMonth: Int = 1,
+    val notes: String = "",
+    val localImageFileName: String = "",
+    val cloudUrl: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+) {
+    val isSolar: Boolean get() = meterType.equals("Solar", ignoreCase = true)
+    val solarImportUnits: Double get() = (solarImportReading - solarPrevImportReading).coerceAtLeast(0.0)
+    val solarExportUnits: Double get() = (solarExportReading - solarPrevExportReading).coerceAtLeast(0.0)
+    val solarNetUnits: Double get() = solarImportUnits - solarExportUnits
+    val estimatedBillAmount: Double
+        get() = if (isSolar) {
+            val net = solarNetUnits
+            if (net >= 0.0) {
+                (net * unitRate) + fixedCharge
+            } else {
+                fixedCharge
+            }
+        } else {
+            (unitsConsumed * unitRate) + fixedCharge
+        }
+    val solarCarryForwardCredit: Double
+        get() = if (isSolar && solarNetUnits < 0.0) {
+            val creditRate = if (solarExportCreditRate > 0.0) solarExportCreditRate else unitRate
+            (-solarNetUnits) * creditRate
+        } else 0.0
+    val effectiveCostPerUnit: Double
+        get() {
+            val basis = if (actualBillAmount > 0.0) actualBillAmount else estimatedBillAmount
+            val units = if (isSolar) solarImportUnits else unitsConsumed
+            return if (units > 0.0) basis / units else 0.0
+        }
+}
+data class RefundWatchlistItem(
+    val id: String,
+    val title: String,
+    val platformOrMerchant: String = "",
+    val refundType: String = "Order Return", // "Order Return", "Ticket Cancel", "Security Deposit", "Other Refund"
+    val amount: Double = 0.0,
+    val initiatedDate: String = "", // "yyyy-MM-dd"
+    val expectedRefundDate: String = "", // "yyyy-MM-dd"
+    val orderOrRefNo: String = "",
+    val targetAccount: String = "Bank",
+    val status: String = "Pending", // "Pending", "Received", "Disputed / Rejected"
+    val receivedAmount: Double = 0.0,
+    val receivedDate: String = "",
+    val linkedTransactionId: String = "",
+    val notes: String = "",
+    val localImageFileName: String = "",
+    val cloudUrl: String = "",
+    val reminderEnabled: Boolean = true,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class ByajPayment(
+    val paymentId: String,
+    val date: String, // "yyyy-MM-dd"
+    val totalAmount: Double = 0.0,
+    val interestPortion: Double = 0.0,
+    val principalPortion: Double = 0.0,
+    val allocationMode: String = "Interest First", // "Interest First", "Principal Only", "Custom Split"
+    val note: String = "",
+    val accountId: String = "Cash"
+)
+
+data class ByajEntry(
+    val id: String,
+    val personName: String,
+    val phone: String = "",
+    val direction: String = "GIVEN", // "GIVEN" (Lena Hai) or "TAKEN" (Dena Hai)
+    val principalAmount: Double = 0.0,
+    val interestType: String = "Simple", // "Simple" or "Compound"
+    val compoundingFrequency: String = "Yearly", // "Monthly", "Quarterly", "Half-Yearly", "Yearly"
+    val rate: Double = 0.0,
+    val rateBasis: String = "Per Month", // "Per Month" or "Per Annum"
+    val startDate: String = "", // "yyyy-MM-dd"
+    val dueDate: String = "", // optional review/due date "yyyy-MM-dd"
+    val notes: String = "",
+    val payments: List<ByajPayment> = emptyList(),
+    val reminderEnabled: Boolean = false,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class SinkingFundItem(
+    val id: String,
+    val title: String,
+    val category: String = "Other", // e.g., School Fees, Festival, Insurance, Tax, Maintenance, Travel, Other
+    val targetAmount: Double = 0.0,
+    val frequency: String = "Yearly", // "Yearly", "Half-Yearly", "Quarterly"
+    val nextDueDate: String = "", // "yyyy-MM-dd"
+    val alreadySaved: Double = 0.0,
+    val linkedGoalId: String = "",
+    val notes: String = "",
+    val sourceKey: String = "", // deduplication key for 1-tap import (e.g., "sub:<id>", "inv:<id>", "veh:<id>")
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class MedicalBillItem(
+    val id: String,
+    val memberName: String,
+    val billType: String = "Doctor / OPD", // "Doctor / OPD", "Pharmacy / Medicine", "Lab / Scan", "Hospitalization", "Dental / Eye"
+    val clinicOrHospital: String = "",
+    val visitDate: String = "", // "yyyy-MM-dd"
+    val totalAmount: Double = 0.0,
+    val paymentAccount: String = "Bank",
+    val notes: String = "",
+    val localFileName: String = "",
+    val mimeType: String = "image/jpeg",
+    val cloudUrl: String = "",
+    val hasInsuranceClaim: Boolean = false,
+    val insurerName: String = "",
+    val policyRefNo: String = "", // non-sensitive policy reference only (no Aadhaar/govt ID)
+    val claimId: String = "",
+    val claimStatus: String = "Draft", // "Draft", "Submitted", "In Review", "Query Raised", "Settled", "Rejected"
+    val claimedAmount: Double = 0.0,
+    val settledAmount: Double = 0.0,
+    val settlementDate: String = "", // "yyyy-MM-dd"
+    val followUpDate: String = "", // "yyyy-MM-dd"
+    val reminderEnabled: Boolean = false,
+    val linkedTransactionId: String = "",
+    val timestamp: Long = System.currentTimeMillis()
 )
 

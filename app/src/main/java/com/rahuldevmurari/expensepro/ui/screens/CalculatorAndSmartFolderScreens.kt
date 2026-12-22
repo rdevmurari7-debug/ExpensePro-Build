@@ -557,7 +557,20 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
     val creditCardBills by viewModel.creditCardBills.collectAsState()
     val vehicleDocs by viewModel.vehicleDocs.collectAsState()
     val billSplits by viewModel.billSplits.collectAsState()
+    val tripWallets by viewModel.tripWallets.collectAsState()
+    val shoppingLists by viewModel.shoppingLists.collectAsState()
+    val utilityMeters by viewModel.utilityMeters.collectAsState()
+    val refundWatchlist by viewModel.refundWatchlist.collectAsState()
+    val byajEntries by viewModel.byajEntries.collectAsState()
+    val sinkingFunds by viewModel.sinkingFunds.collectAsState()
+    val medicalBills by viewModel.medicalBills.collectAsState()
     val pendingUdhaarCount = udhaarList.count { !it.isSettled }
+    val pendingRefundCount = remember(refundWatchlist) { refundWatchlist.count { it.status == "Pending" } }
+    val pendingMedicalCount = remember(medicalBills) {
+        medicalBills.count {
+            it.hasInsuranceClaim && it.claimStatus in setOf("Draft", "Submitted", "In Review", "Query Raised")
+        }
+    }
     var showSplitBillModal by remember { mutableStateOf(false) }
 
     val warrantyAlertCount = remember(warrantyItems) {
@@ -693,6 +706,115 @@ fun SmartFolderScreen(viewModel: ExpenseViewModel) {
                     onClick = {
                         viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.VEHICLE_DOCS) {
                             viewModel.navigateTo("vehicle_docs")
+                        }
+                    }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_trip_wallet),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_trip_wallet_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, tripWallets.size),
+                    alertBadgeText = null,
+                    icon = Icons.Default.Luggage,
+                    accent = Color(0xFF0EA5E9),
+                    tag = "sf_folder_trip_wallet",
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.TRIP_WALLET) {
+                            viewModel.navigateTo("trip_wallet")
+                        }
+                    }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_shopping),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_shopping_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, shoppingLists.size),
+                    alertBadgeText = null,
+                    icon = Icons.Default.ShoppingCart,
+                    accent = Color(0xFF10B981),
+                    tag = "sf_folder_shopping",
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.SHOPPING_CHECKLIST) {
+                            viewModel.navigateTo("shopping_lists")
+                        }
+                    }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_utility_meters),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_utility_meters_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, utilityMeters.size),
+                    alertBadgeText = null,
+                    icon = Icons.Default.ElectricMeter,
+                    accent = Color(0xFF6366F1),
+                    tag = "sf_folder_utility_meters",
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.UTILITY_METER_TRACKER) {
+                            viewModel.navigateTo("utility_meters")
+                        }
+                    }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_refunds),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_refunds_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, refundWatchlist.size),
+                    alertBadgeText = if (pendingRefundCount > 0) {
+                        androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_due_soon_count, pendingRefundCount)
+                    } else null,
+                    icon = Icons.Default.AssignmentReturn,
+                    accent = Color(0xFFF59E0B),
+                    tag = "sf_folder_refunds",
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.REFUND_WATCHLIST) {
+                            viewModel.navigateTo("refund_watchlist")
+                        }
+                    }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_byaj),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_byaj_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, byajEntries.size),
+                    alertBadgeText = null,
+                    icon = Icons.Default.Percent,
+                    accent = Color(0xFF7C3AED),
+                    tag = "sf_folder_byaj",
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.BYAJ_LEDGER) {
+                            viewModel.navigateTo("byaj_ledger")
+                        }
+                    }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_sinking),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_sinking_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, sinkingFunds.size),
+                    alertBadgeText = null,
+                    icon = Icons.Default.Savings,
+                    accent = Color(0xFF0F766E),
+                    tag = "sf_folder_sinking",
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.SINKING_FUND_PLANNER) {
+                            viewModel.navigateTo("sinking_funds")
+                        }
+                    }
+                )
+
+                SmartDedicatedFolderRowCard(
+                    title = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_medical),
+                    subtitle = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_folder_medical_sub),
+                    badgeText = androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_items_count, medicalBills.size),
+                    alertBadgeText = if (pendingMedicalCount > 0) {
+                        androidx.compose.ui.res.stringResource(com.rahuldevmurari.expensepro.R.string.sf_due_soon_count, pendingMedicalCount)
+                    } else null,
+                    icon = Icons.Default.MedicalServices,
+                    accent = Color(0xFFBE123C),
+                    tag = "sf_folder_medical",
+                    onClick = {
+                        viewModel.requireFeatureOrShowUpgrade(com.rahuldevmurari.expensepro.data.model.FeatureKeys.MEDICAL_BILLS_CLAIMS) {
+                            viewModel.navigateTo("medical_bills")
                         }
                     }
                 )

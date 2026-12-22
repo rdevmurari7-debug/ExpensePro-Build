@@ -109,7 +109,16 @@ object PdfPassbookExporter {
 
         val categoryTotals = mutableMapOf<String, Double>()
         sortedTransactions.filter { it.type == "Expense" }.forEach { tx ->
-            categoryTotals[tx.category] = (categoryTotals[tx.category] ?: 0.0) + tx.amount
+            val splits = tx.categorySplits
+            if (!splits.isNullOrEmpty()) {
+                splits.forEach { sp ->
+                    if (sp.amount > 0.0) {
+                        categoryTotals[sp.category] = (categoryTotals[sp.category] ?: 0.0) + sp.amount
+                    }
+                }
+            } else {
+                categoryTotals[tx.category] = (categoryTotals[tx.category] ?: 0.0) + tx.amount
+            }
         }
         val topCategories = categoryTotals.entries.sortedByDescending { it.value }.take(6)
 
@@ -300,8 +309,12 @@ object PdfPassbookExporter {
                 val rowTextY = y + 14f
                 canvas.drawText(tx.date.take(10), 38f, rowTextY, cellTextPaint)
 
-                val particulars = if (tx.note.isNotBlank()) "${tx.category} - ${tx.note}" else tx.category
-                canvas.drawText(particulars.take(28), 98f, rowTextY, cellBoldPaint)
+                val splitSummary = tx.categorySplits?.takeIf { it.isNotEmpty() }?.joinToString(", ") {
+                    "${it.category.substringAfter(" ").ifBlank { it.category }} ₹${MoneyAndDateUtils.formatPlainSmart(it.amount)}"
+                }
+                val baseParticulars = if (tx.note.isNotBlank()) "${tx.category} - ${tx.note}" else tx.category
+                val particulars = if (!splitSummary.isNullOrBlank()) "Split(${tx.categorySplits!!.size}): $splitSummary" else baseParticulars
+                canvas.drawText(particulars.take(30), 98f, rowTextY, cellBoldPaint)
                 canvas.drawText(tx.account.take(11), 268f, rowTextY, cellTextPaint)
 
                 val isIncome = tx.type == "Income"
