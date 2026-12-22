@@ -13,7 +13,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,12 +24,16 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,6 +62,10 @@ import java.util.Locale
 
 class MainActivity : FragmentActivity() {
     private val openAddTxTrigger = mutableStateOf(false)
+    private val openAddTxQuickType = mutableStateOf<String?>(null)
+    private val openAddTxQuickAmount = mutableStateOf<Double?>(null)
+    private val openAddTxQuickNote = mutableStateOf<String?>(null)
+    private val openAddTxTemplateId = mutableStateOf<String?>(null)
     private val pendingRouteFromIntent = mutableStateOf<String?>(null)
     private val pendingWarrantyIdFromIntent = mutableStateOf<String?>(null)
     private val pendingInviteIdFromIntent = mutableStateOf<String?>(null)
@@ -77,7 +87,16 @@ class MainActivity : FragmentActivity() {
         try {
             if (intent.getBooleanExtra(ExpenseWidgetProvider.EXTRA_OPEN_ADD_TX, false)) {
                 openAddTxTrigger.value = true
+                openAddTxQuickType.value = intent.getStringExtra(ExpenseWidgetProvider.EXTRA_OPEN_QUICK_TYPE)
+                openAddTxTemplateId.value = intent.getStringExtra(ExpenseWidgetProvider.EXTRA_APPLY_TEMPLATE_ID)
+                val qAmt = intent.getDoubleExtra(ExpenseWidgetProvider.EXTRA_QUICK_AMOUNT, 0.0)
+                openAddTxQuickAmount.value = if (qAmt > 0.0) qAmt else null
+                openAddTxQuickNote.value = intent.getStringExtra(ExpenseWidgetProvider.EXTRA_QUICK_NOTE)
                 intent.removeExtra(ExpenseWidgetProvider.EXTRA_OPEN_ADD_TX)
+                intent.removeExtra(ExpenseWidgetProvider.EXTRA_OPEN_QUICK_TYPE)
+                intent.removeExtra(ExpenseWidgetProvider.EXTRA_APPLY_TEMPLATE_ID)
+                intent.removeExtra(ExpenseWidgetProvider.EXTRA_QUICK_AMOUNT)
+                intent.removeExtra(ExpenseWidgetProvider.EXTRA_QUICK_NOTE)
             }
             val targetRoute = intent.getStringExtra(NotificationHelper.EXTRA_OPEN_SCREEN)
             if (!targetRoute.isNullOrBlank()) {
@@ -261,11 +280,25 @@ class MainActivity : FragmentActivity() {
                     )
                     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
 
+                    LaunchedEffect(signedInUser.uid) {
+                        com.rahuldevmurari.expensepro.util.ExpenseProMessagingService.syncTokenForSignedInUser(context)
+                    }
+
                     MyApplicationTheme(darkTheme = isDarkTheme) {
                         ExpenseProMainApp(
                             viewModel = viewModel,
                             openAddTxTrigger = openAddTxTrigger.value,
-                            onConsumedAddTxTrigger = { openAddTxTrigger.value = false },
+                            openAddTxQuickType = openAddTxQuickType.value,
+                            openAddTxQuickAmount = openAddTxQuickAmount.value,
+                            openAddTxQuickNote = openAddTxQuickNote.value,
+                            openAddTxTemplateId = openAddTxTemplateId.value,
+                            onConsumedAddTxTrigger = {
+                                openAddTxTrigger.value = false
+                                openAddTxQuickType.value = null
+                                openAddTxQuickAmount.value = null
+                                openAddTxQuickNote.value = null
+                                openAddTxTemplateId.value = null
+                            },
                             pendingIntentRoute = pendingRouteFromIntent.value,
                             onConsumedIntentRoute = { pendingRouteFromIntent.value = null },
                             pendingWarrantyId = pendingWarrantyIdFromIntent.value,
@@ -292,11 +325,15 @@ data class NavItem(
     val icon: ImageVector
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ExpenseProMainApp(
     viewModel: ExpenseViewModel,
     openAddTxTrigger: Boolean = false,
+    openAddTxQuickType: String? = null,
+    openAddTxQuickAmount: Double? = null,
+    openAddTxQuickNote: String? = null,
+    openAddTxTemplateId: String? = null,
     onConsumedAddTxTrigger: () -> Unit = {},
     pendingIntentRoute: String? = null,
     onConsumedIntentRoute: () -> Unit = {},
@@ -316,7 +353,11 @@ fun ExpenseProMainApp(
     val isBudgetDialogOpen by viewModel.isBudgetDialogOpen.collectAsState()
     val isSubDialogOpen by viewModel.isSubDialogOpen.collectAsState()
     val editingSub by viewModel.editingSubscription.collectAsState()
+    val isGlobalSearchOpen by viewModel.isGlobalSearchOpen.collectAsState()
+    val isBankStatementSheetOpen by viewModel.isBankStatementSheetOpen.collectAsState()
     val lockedFeaturePrompt by viewModel.lockedFeaturePrompt.collectAsState()
+    var showQuickAddMenu by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
     val isLoanDialogOpen by viewModel.isLoanDialogOpen.collectAsState()
     val isUpcomingDialogOpen by viewModel.isUpcomingDialogOpen.collectAsState()
     val isExportDialogOpen by viewModel.isExportDialogOpen.collectAsState()
@@ -368,7 +409,15 @@ fun ExpenseProMainApp(
 
     LaunchedEffect(openAddTxTrigger) {
         if (openAddTxTrigger) {
-            viewModel.openAddTransactionSheet()
+            val matchedTemplate = if (!openAddTxTemplateId.isNullOrBlank()) {
+                viewModel.quickTemplates.value.firstOrNull { it.id == openAddTxTemplateId }
+            } else null
+            viewModel.openAddTransactionSheet(
+                tx = null,
+                prefilledAmount = matchedTemplate?.amount ?: openAddTxQuickAmount,
+                prefilledNote = matchedTemplate?.title ?: openAddTxQuickNote,
+                prefilledType = openAddTxQuickType ?: if (matchedTemplate != null) "Expense" else null
+            )
             onConsumedAddTxTrigger()
         }
     }
@@ -468,20 +517,100 @@ fun ExpenseProMainApp(
         },
         floatingActionButton = {
             if (currentScreen == "home") {
-                FloatingActionButton(
-                    onClick = { viewModel.openAddTransactionSheet() },
-                    containerColor = Color(0xFF2563EB),
-                    contentColor = Color.White,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .size(56.dp)
-                        .shadow(12.dp, RoundedCornerShape(18.dp), ambientColor = Color(0xFF2563EB), spotColor = Color(0xFF2563EB))
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = stringResource(R.string.action_add_transaction),
-                        modifier = Modifier.size(28.dp)
-                    )
+                Box(contentAlignment = Alignment.BottomEnd) {
+                    Surface(
+                        color = Color(0xFF2563EB),
+                        contentColor = Color.White,
+                        shape = RoundedCornerShape(18.dp),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .shadow(
+                                12.dp,
+                                RoundedCornerShape(18.dp),
+                                ambientColor = Color(0xFF2563EB),
+                                spotColor = Color(0xFF2563EB)
+                            )
+                            .combinedClickable(
+                                onClick = { viewModel.openAddTransactionSheet() },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    showQuickAddMenu = true
+                                }
+                            )
+                            .testTag("home_fab_add")
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = stringResource(R.string.quick_add_hint),
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = showQuickAddMenu,
+                        onDismissRequest = { showQuickAddMenu = false },
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier.testTag("home_quick_add_menu")
+                    ) {
+                        Text(
+                            text = stringResource(R.string.quick_add_title).uppercase(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.quick_add_expense), fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = { Icon(Icons.Default.ArrowUpward, null, tint = Color(0xFFEF4444)) },
+                            onClick = {
+                                showQuickAddMenu = false
+                                viewModel.openAddTransactionSheet(prefilledType = "Expense")
+                            },
+                            modifier = Modifier.testTag("quick_add_expense_item")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.quick_add_income), fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = { Icon(Icons.Default.ArrowDownward, null, tint = Color(0xFF10B981)) },
+                            onClick = {
+                                showQuickAddMenu = false
+                                viewModel.openAddTransactionSheet(prefilledType = "Income")
+                            },
+                            modifier = Modifier.testTag("quick_add_income_item")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.quick_add_udhaar), fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = { Icon(Icons.Default.Handshake, null, tint = Color(0xFF0EA5E9)) },
+                            onClick = {
+                                showQuickAddMenu = false
+                                viewModel.navigateTo("udhaar")
+                            },
+                            modifier = Modifier.testTag("quick_add_udhaar_item")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.quick_add_subscription), fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = { Icon(Icons.Default.Subscriptions, null, tint = Color(0xFF8B5CF6)) },
+                            onClick = {
+                                showQuickAddMenu = false
+                                viewModel.navigateTo("subscriptions")
+                                viewModel.openSubDialog(true)
+                            },
+                            modifier = Modifier.testTag("quick_add_subscription_item")
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.quick_add_scan_bill), fontWeight = FontWeight.SemiBold) },
+                            leadingIcon = { Icon(Icons.Default.DocumentScanner, null, tint = Color(0xFFF59E0B)) },
+                            onClick = {
+                                showQuickAddMenu = false
+                                viewModel.navigateTo("vehicle_docs")
+                            },
+                            modifier = Modifier.testTag("quick_add_scan_bill_item")
+                        )
+                    }
                 }
             }
         }
@@ -534,14 +663,35 @@ fun ExpenseProMainApp(
                 val prefilledScope by viewModel.prefilledScopeForTx.collectAsState()
                 val prefilledAmount by viewModel.prefilledAmountForTx.collectAsState()
                 val prefilledNote by viewModel.prefilledNoteForTx.collectAsState()
+                val prefilledType by viewModel.prefilledTypeForTx.collectAsState()
                 AddTransactionBottomSheet(
                     editingTx = editingTx,
                     prefilledDate = prefilledDate,
                     prefilledScope = prefilledScope,
                     prefilledAmount = prefilledAmount,
                     prefilledNote = prefilledNote,
+                    prefilledType = prefilledType,
+                    onQuickJumpUdhaar = {
+                        viewModel.closeTransactionSheet()
+                        viewModel.navigateTo("udhaar")
+                    },
+                    onQuickJumpSubscription = {
+                        viewModel.closeTransactionSheet()
+                        viewModel.navigateTo("subscriptions")
+                        viewModel.openSubDialog(true)
+                    },
+                    onQuickJumpScanBill = {
+                        viewModel.closeTransactionSheet()
+                        viewModel.navigateTo("vehicle_docs")
+                    },
+                    existingTransactions = allTransactions,
+                    isBillOcrAllowed = viewModel.canAccessFeature(com.rahuldevmurari.expensepro.data.model.FeatureKeys.BILL_OCR),
+                    isDuplicateAlertAllowed = viewModel.canAccessFeature(com.rahuldevmurari.expensepro.data.model.FeatureKeys.DUPLICATE_ALERT),
+                    onBillOcrLocked = {
+                        viewModel.openUpgradePlanSheet(com.rahuldevmurari.expensepro.data.model.FeatureKeys.BILL_OCR)
+                    },
                     onDismiss = { viewModel.closeTransactionSheet() },
-                    onSave = { id, amt, type, cat, note, acc, date, scope, tags, loc, rem, fuelVeh, fuelOdo, fuelQty, fuelUnit ->
+                    onSave = { id, amt, type, cat, note, acc, date, scope, tags, loc, rem, fuelVeh, fuelOdo, fuelQty, fuelUnit, receiptLocal, receiptCloud ->
                         viewModel.saveTransaction(
                             id = id,
                             amount = amt,
@@ -557,9 +707,27 @@ fun ExpenseProMainApp(
                             fuelVehicleName = fuelVeh,
                             fuelOdometerKm = fuelOdo,
                             fuelQuantity = fuelQty,
-                            fuelUnit = fuelUnit
+                            fuelUnit = fuelUnit,
+                            receiptLocalFileName = receiptLocal,
+                            receiptCloudUrl = receiptCloud
                         )
                     }
+                )
+            }
+
+            // 1b. Global Quick Search Sheet
+            if (isGlobalSearchOpen) {
+                GlobalSearchSheet(
+                    viewModel = viewModel,
+                    onDismiss = { viewModel.openGlobalSearch(false) }
+                )
+            }
+
+            // 1c. Bank Statement PDF / CSV Import Sheet
+            if (isBankStatementSheetOpen) {
+                BankStatementImportSheet(
+                    viewModel = viewModel,
+                    onDismiss = { viewModel.openBankStatementSheet(false) }
                 )
             }
 
@@ -572,13 +740,31 @@ fun ExpenseProMainApp(
                 )
             }
 
-            // 3. Subscription Dialog
+            // 3. Subscription Brand Picker & Details Sheet
             if (isSubDialogOpen) {
-                SubscriptionDialog(
+                SubscriptionFlowSheet(
                     editingSub = editingSub,
+                    availableAccounts = viewModel.getAvailableAccountNames(),
                     onDismiss = { viewModel.openSubDialog(false) },
-                    onSave = { name, amt, cy, start, end ->
-                        viewModel.saveSubscription(name, amt, cy, start, end, existingId = editingSub?.id)
+                    onSave = { req ->
+                        viewModel.saveSubscription(
+                            name = req.name,
+                            amount = req.amount,
+                            cycleMonths = req.cycleMonths,
+                            startDate = req.startDate,
+                            endDate = req.endDate,
+                            existingId = editingSub?.id,
+                            brandId = req.brandId,
+                            brandDomain = req.brandDomain,
+                            category = req.category,
+                            planName = req.planName,
+                            customDays = req.customDays,
+                            paymentAccount = req.paymentAccount,
+                            reminder = req.reminder,
+                            notes = req.notes,
+                            customLogoLocalPath = req.customLogoLocalPath,
+                            customLogoCloudUrl = req.customLogoCloudUrl
+                        )
                     }
                 )
             }

@@ -328,44 +328,45 @@ class FirestoreSyncManager(
         updateHomeWidgetFromTransactions(sorted)
     }
 
-    private fun updateHomeWidgetFromTransactions(txList: List<TransactionEntity>) {
-        var totalCash = 0.0
-        var totalBank = 0.0
-        var totalCC = 0.0
+    fun updateHomeWidgetFromTransactions(txList: List<TransactionEntity> = _transactions.value) {
+        val nowCal = Calendar.getInstance()
+        val nowYear = nowCal.get(Calendar.YEAR)
+        val nowMonth = nowCal.get(Calendar.MONTH) + 1
+        val todayIso = String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            nowYear,
+            nowMonth,
+            nowCal.get(Calendar.DAY_OF_MONTH)
+        )
+        val todayEpochDay = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.parseToEpochDay(todayIso)
+        var monthSpend = 0.0
+        var todaySpend = 0.0
         txList.forEach { tx ->
-            val amt = tx.amount
-            when (tx.type) {
-                "Income" -> when (tx.account) {
-                    "Cash" -> totalCash += amt
-                    "Credit Card" -> totalCC += amt
-                    else -> totalBank += amt
-                }
-                "Expense" -> when (tx.account) {
-                    "Cash" -> totalCash -= amt
-                    "Credit Card" -> totalCC -= amt
-                    else -> totalBank -= amt
-                }
-                "Transfer" -> {
-                    val parts = tx.account.split("->", "→").map { it.trim() }
-                    val fromAcc = parts.getOrNull(0)?.ifBlank { "Bank" } ?: "Bank"
-                    val toAcc = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: if (fromAcc == "Bank") "Cash" else "Bank"
-                    when (fromAcc) {
-                        "Cash" -> totalCash -= amt
-                        "Credit Card" -> totalCC -= amt
-                        else -> totalBank -= amt
-                    }
-                    when (toAcc) {
-                        "Cash" -> totalCash += amt
-                        "Credit Card" -> totalCC += amt
-                        else -> totalBank += amt
-                    }
-                }
+            if (!tx.type.equals("Expense", ignoreCase = true)) return@forEach
+            val txDay = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.parseToEpochDay(tx.date, tx.timestamp)
+            if (txDay <= 0L) return@forEach
+            val txCal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+                timeInMillis = txDay * 86_400_000L
+            }
+            val txYear = txCal.get(Calendar.YEAR)
+            val txMonth = txCal.get(Calendar.MONTH) + 1
+            if (txYear == nowYear && txMonth == nowMonth) {
+                monthSpend += tx.amount
+            }
+            if (txDay == todayEpochDay) {
+                todaySpend += tx.amount
             }
         }
         try {
-            ExpenseWidgetProvider.updateWidgetBalances(appContext, totalBank + totalCC, totalCash)
+            ExpenseWidgetProvider.updateWidgetSpending(
+                context = appContext,
+                monthSpend = monthSpend,
+                todaySpend = todaySpend,
+                templates = _quickTemplates.value
+            )
         } catch (t: Throwable) {
-            StartupSafety.recordException(TAG, "Failed to refresh home screen widget balances", t)
+            StartupSafety.recordException(TAG, "Failed to refresh privacy-safe home screen widget", t)
         }
     }
 
@@ -492,7 +493,9 @@ class FirestoreSyncManager(
                             tags = doc.getString("tags") ?: "",
                             location = doc.getString("location") ?: "",
                             remarks = remarksVal,
-                            timestamp = cloudTs
+                            timestamp = cloudTs,
+                            receiptLocalFileName = doc.getString("receiptLocalFileName") ?: "",
+                            receiptCloudUrl = doc.getString("receiptCloudUrl") ?: (doc.getString("cloudUrl") ?: "")
                         )
                     } catch (e: Exception) {
                         Log.e(TAG, "Error mapping transaction from Firestore", e)
@@ -545,14 +548,33 @@ class FirestoreSyncManager(
                 _subscriptions.value = snapshot.documents.mapNotNull { doc ->
                     try {
                         val cyc = (doc.get("billingCycleMonths") as? Number)?.toInt() ?: 1
+                        val customDays = (doc.get("customDays") as? Number)?.toInt() ?: 0
+                        val storedLabel = doc.getString("cycleLabel").orEmpty()
+                        val resolvedLabel = storedLabel.ifBlank {
+                            if (customDays > 0) "$customDays Days" else (labels[cyc] ?: "Monthly")
+                        }
+                        val cloudLogo = doc.getString("customLogoCloudUrl")?.takeIf { it.isNotBlank() }
+                            ?: doc.getString("cloudUrl").orEmpty()
                         SubscriptionEntity(
                             id = doc.getString("id") ?: doc.id,
                             name = doc.getString("name") ?: "",
                             amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0,
                             cycleMonths = cyc,
-                            cycleLabel = labels[cyc] ?: "Monthly",
+                            cycleLabel = resolvedLabel,
                             startDate = doc.getString("startDate") ?: "",
-                            endDate = doc.getString("endDate") ?: ""
+                            endDate = doc.getString("endDate") ?: "",
+                            reminder = doc.getBoolean("reminder") ?: true,
+                            scope = doc.getString("scope") ?: "personal",
+                            brandId = doc.getString("brandId").orEmpty(),
+                            brandDomain = doc.getString("brandDomain").orEmpty(),
+                            category = doc.getString("category").orEmpty(),
+                            planName = doc.getString("planName").orEmpty(),
+                            customDays = customDays,
+                            paymentAccount = doc.getString("paymentAccount")?.takeIf { it.isNotBlank() } ?: "Bank",
+                            notes = doc.getString("notes").orEmpty(),
+                            customLogoLocalPath = doc.getString("customLogoLocalPath").orEmpty(),
+                            customLogoCloudUrl = cloudLogo,
+                            lastPaidDate = doc.getString("lastPaidDate").orEmpty()
                         )
                     } catch (_: Exception) {
                         null
@@ -719,6 +741,7 @@ class FirestoreSyncManager(
                 }
                 val pending = countPendingWrites(snapshot)
                 updatePendingWrites("quick_templates", pending, snapshot.metadata.isFromCache)
+                updateHomeWidgetFromTransactions(_transactions.value)
             }
         }
 
@@ -1087,6 +1110,44 @@ class FirestoreSyncManager(
         } catch (t: Throwable) {
             StartupSafety.recordException(TAG, "Failed to clear home widget on sign-out", t)
         }
+    }
+
+    /**
+     * Saves the device FCM token at `users/{uid}/fcmTokens/{tokenId}` for instant
+     * closed-app push notifications via Firebase Cloud Functions v2.
+     */
+    fun saveFcmTokenToCloud(token: String) {
+        val clean = token.trim()
+        if (clean.isBlank()) return
+        val firestore = db ?: return
+        val uid = auth?.currentUser?.uid ?: return
+        val safeDocId = clean.take(180).replace('/', '_')
+        val payload = hashMapOf<String, Any>(
+            "token" to clean,
+            "platform" to "android",
+            "updatedAt" to FieldValue.serverTimestamp(),
+            "userEmail" to (auth?.currentUser?.email?.trim()?.lowercase(Locale.US).orEmpty())
+        )
+        firestore.collection("users").document(uid)
+            .collection("fcmTokens").document(safeDocId)
+            .set(payload, SetOptions.merge())
+            .addOnFailureListener { e ->
+                Log.w(TAG, "Failed saving FCM token: ${e.message}")
+            }
+    }
+
+    fun deleteFcmTokenFromCloud(token: String) {
+        val clean = token.trim()
+        if (clean.isBlank()) return
+        val firestore = db ?: return
+        val uid = auth?.currentUser?.uid ?: return
+        val safeDocId = clean.take(180).replace('/', '_')
+        firestore.collection("users").document(uid)
+            .collection("fcmTokens").document(safeDocId)
+            .delete()
+            .addOnFailureListener { e ->
+                Log.w(TAG, "Failed deleting FCM token: ${e.message}")
+            }
     }
 
     // --- User Profile Document CRUD (/users/{uid}) ---

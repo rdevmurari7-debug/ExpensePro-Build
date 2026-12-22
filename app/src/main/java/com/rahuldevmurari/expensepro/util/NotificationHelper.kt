@@ -708,7 +708,7 @@ object NotificationHelper {
     }
 
     fun cancelSubscriptionNotifications(context: Context, subId: String) {
-        val ids = listOf(3, 1, 0).map { stableNotificationId("sub_${subId}_$it") }
+        val ids = listOf(7, 3, 1, 0).map { stableNotificationId("sub_${subId}_$it") }
         cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
     }
 

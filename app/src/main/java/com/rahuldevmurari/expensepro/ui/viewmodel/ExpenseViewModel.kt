@@ -16,6 +16,7 @@ import com.rahuldevmurari.expensepro.data.model.CategoryComparisonDiff
 import com.rahuldevmurari.expensepro.data.model.CreditCardBill
 import com.rahuldevmurari.expensepro.data.model.FamilyGroup
 import com.rahuldevmurari.expensepro.data.model.FamilyInvite
+import com.rahuldevmurari.expensepro.data.model.FeatureKeys
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
@@ -41,6 +42,7 @@ import com.rahuldevmurari.expensepro.util.BackupDataBundle
 import com.rahuldevmurari.expensepro.util.ExpenseWorkScheduler
 import com.rahuldevmurari.expensepro.util.GithubReleaseInfo
 import com.rahuldevmurari.expensepro.util.ImageCompressorUtil
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 import com.rahuldevmurari.expensepro.util.NotificationHelper
 import com.rahuldevmurari.expensepro.util.OfflineMediaSyncWorker
 import com.rahuldevmurari.expensepro.util.SharedPaymentTextParser
@@ -227,6 +229,15 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
     private val _prefilledNoteForTx = MutableStateFlow<String?>(null)
     val prefilledNoteForTx: StateFlow<String?> = _prefilledNoteForTx.asStateFlow()
+
+    private val _prefilledTypeForTx = MutableStateFlow<String?>(null)
+    val prefilledTypeForTx: StateFlow<String?> = _prefilledTypeForTx.asStateFlow()
+
+    private val _isGlobalSearchOpen = MutableStateFlow(false)
+    val isGlobalSearchOpen: StateFlow<Boolean> = _isGlobalSearchOpen.asStateFlow()
+
+    private val _isBankStatementSheetOpen = MutableStateFlow(false)
+    val isBankStatementSheetOpen: StateFlow<Boolean> = _isBankStatementSheetOpen.asStateFlow()
 
     private val _isBudgetDialogOpen = MutableStateFlow(false)
     val isBudgetDialogOpen: StateFlow<Boolean> = _isBudgetDialogOpen.asStateFlow()
@@ -507,7 +518,27 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         repository.triggerManualCloudSync()
     }
 
+    fun saveFcmToken(token: String) {
+        repository.saveFcmToken(token)
+    }
+
+    fun deleteFcmToken(token: String) {
+        repository.deleteFcmToken(token)
+    }
+
     fun stopSyncOnSignOut() {
+        val ctx = repository.appContext
+        if (ctx != null) {
+            val savedToken = ctx.getSharedPreferences("expensepro_fcm_prefs", android.content.Context.MODE_PRIVATE)
+                .getString("last_token", null)
+            if (!savedToken.isNullOrBlank()) {
+                repository.deleteFcmToken(savedToken)
+            }
+            ctx.getSharedPreferences("expensepro_fcm_prefs", android.content.Context.MODE_PRIVATE)
+                .edit()
+                .remove("last_token")
+                .apply()
+        }
         repository.stopCloudSync()
     }
 
@@ -606,7 +637,8 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         prefilledDate: String? = null,
         prefilledScope: String = "personal",
         prefilledAmount: Double? = null,
-        prefilledNote: String? = null
+        prefilledNote: String? = null,
+        prefilledType: String? = null
     ) {
         _editingTransaction.value = tx
         _prefilledDateForTx.value = prefilledDate
@@ -614,6 +646,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         _prefilledScopeForTx.value = tx?.scope ?: normalizedScope
         _prefilledAmountForTx.value = if (tx == null) prefilledAmount else null
         _prefilledNoteForTx.value = if (tx == null) prefilledNote else null
+        _prefilledTypeForTx.value = if (tx == null) prefilledType else null
         _isTxSheetOpen.value = true
     }
 
@@ -624,6 +657,27 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         _prefilledScopeForTx.value = "personal"
         _prefilledAmountForTx.value = null
         _prefilledNoteForTx.value = null
+        _prefilledTypeForTx.value = null
+    }
+
+    fun openGlobalSearch(isOpen: Boolean) {
+        if (isOpen) {
+            requireFeatureOrShowUpgrade(FeatureKeys.GLOBAL_SEARCH) {
+                _isGlobalSearchOpen.value = true
+            }
+        } else {
+            _isGlobalSearchOpen.value = false
+        }
+    }
+
+    fun openBankStatementSheet(isOpen: Boolean) {
+        if (isOpen) {
+            requireFeatureOrShowUpgrade(FeatureKeys.BANK_STATEMENT_IMPORT) {
+                _isBankStatementSheetOpen.value = true
+            }
+        } else {
+            _isBankStatementSheetOpen.value = false
+        }
     }
 
     /**
@@ -787,14 +841,19 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         fuelVehicleName: String? = null,
         fuelOdometerKm: Double? = null,
         fuelQuantity: Double? = null,
-        fuelUnit: String = "L"
+        fuelUnit: String = "L",
+        receiptLocalFileName: String = "",
+        receiptCloudUrl: String = ""
     ) {
         val nowMs = System.currentTimeMillis()
         val finalId = id ?: ("tx_" + nowMs)
-        val preservedTimestamp = _editingTransaction.value?.takeIf { it.id == id }?.timestamp ?: nowMs
+        val existingTx = _editingTransaction.value?.takeIf { it.id == id }
+        val preservedTimestamp = existingTx?.timestamp ?: nowMs
         val isFamilyScope = scope.equals("family", ignoreCase = true) || scope.equals("shared", ignoreCase = true)
         val normalizedScope = if (isFamilyScope) "family" else "personal"
         val finalRemarks = if (isFamilyScope && remarks.isBlank()) userName.value else remarks
+        val finalReceiptLocal = receiptLocalFileName.ifBlank { existingTx?.receiptLocalFileName.orEmpty() }
+        val finalReceiptCloud = receiptCloudUrl.ifBlank { existingTx?.receiptCloudUrl.orEmpty() }
         val tx = TransactionEntity(
             id = finalId,
             amount = amount,
@@ -807,9 +866,30 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             tags = tags,
             location = location,
             remarks = finalRemarks,
-            timestamp = preservedTimestamp
+            timestamp = preservedTimestamp,
+            receiptLocalFileName = finalReceiptLocal,
+            receiptCloudUrl = finalReceiptCloud
         )
         repository.insertTransaction(tx)
+        if (finalReceiptLocal.isNotBlank()) {
+            val ctx = repository.appContext
+            if (ctx != null) {
+                val file = com.rahuldevmurari.expensepro.util.ImageCompressorUtil.getAttachmentFile(
+                    ctx,
+                    com.rahuldevmurari.expensepro.util.OfflineMediaSyncWorker.MODULE_RECEIPTS,
+                    finalReceiptLocal
+                )
+                if (file != null && file.exists()) {
+                    com.rahuldevmurari.expensepro.util.OfflineMediaSyncWorker.enqueueMediaUpload(
+                        context = ctx,
+                        module = com.rahuldevmurari.expensepro.util.OfflineMediaSyncWorker.MODULE_RECEIPTS,
+                        itemId = finalId,
+                        localFile = file,
+                        mimeType = "image/jpeg"
+                    )
+                }
+            }
+        }
         if (id == null && type == "Expense") {
             triggerInstantExpenseAlerts(tx)
         }
@@ -826,8 +906,40 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
                 suppressOfflineToast = true
             )
         }
+        repository.refreshHomeWidget()
         notifyIfSavedOffline(if (hasFuel) "Transaction & Fuel Log" else "Transaction")
         closeTransactionSheet()
+    }
+
+    fun batchImportStatementRows(
+        rows: List<com.rahuldevmurari.expensepro.util.ParsedStatementRow>,
+        targetAccount: String
+    ): Int {
+        val selected = rows.filter { it.selected && it.amount > 0.0 && it.date.isNotBlank() }
+        if (selected.isEmpty()) return 0
+        val baseTs = System.currentTimeMillis()
+        selected.forEachIndexed { idx, row ->
+            val tx = TransactionEntity(
+                id = "tx_imp_${baseTs}_$idx",
+                amount = MoneyAndDateUtils.roundTo2(row.amount),
+                type = if (row.type.equals("Income", ignoreCase = true)) "Income" else "Expense",
+                category = row.category.ifBlank {
+                    if (row.type.equals("Income", ignoreCase = true)) "💰 Money In / Credit" else "📌 Misc / Other"
+                },
+                note = row.note.trim().take(180),
+                account = targetAccount.ifBlank { "Bank" },
+                date = row.date,
+                scope = "personal",
+                tags = "#imported",
+                location = "",
+                remarks = "Bank statement import",
+                timestamp = baseTs + idx
+            )
+            repository.insertTransaction(tx)
+        }
+        repository.refreshHomeWidget()
+        notifyIfSavedOffline("${selected.size} imported transactions")
+        return selected.size
     }
 
     private fun triggerInstantExpenseAlerts(tx: TransactionEntity) {
@@ -869,6 +981,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
     fun deleteTransaction(id: String) {
         repository.deleteTransaction(id)
+        repository.refreshHomeWidget()
     }
 
     fun saveBudget(category: String, limit: Double) {
@@ -888,33 +1001,136 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         repository.deleteBudget(id)
     }
 
+    fun getAvailableAccountNames(): List<String> {
+        val result = LinkedHashSet<String>()
+        result.add("Bank")
+        result.add("Cash")
+        result.add("Credit Card")
+        creditCardBills.value.forEach { card ->
+            if (card.cardName.isNotBlank()) {
+                val label = if (card.last4Digits.isNotBlank()) "${card.cardName} (••${card.last4Digits})" else card.cardName
+                result.add(label)
+            }
+        }
+        transactions.value.forEach { tx ->
+            if (tx.account.isNotBlank()) result.add(tx.account.trim())
+        }
+        return result.toList()
+    }
+
     fun saveSubscription(
         name: String,
         amount: Double,
         cycleMonths: Int,
         startDate: String,
         endDate: String,
-        existingId: String? = null
+        existingId: String? = null,
+        brandId: String = "",
+        brandDomain: String = "",
+        category: String = "",
+        planName: String = "",
+        customDays: Int = 0,
+        paymentAccount: String = "Bank",
+        reminder: Boolean = true,
+        notes: String = "",
+        customLogoLocalPath: String = "",
+        customLogoCloudUrl: String = ""
     ) {
-        val labels = mapOf(1 to "Monthly", 3 to "3 Months", 6 to "6 Months", 9 to "9 Months", 12 to "1 Year")
+        val previous = existingId?.let { id -> subscriptions.value.firstOrNull { it.id == id } }
+        val resolvedId = existingId ?: ("sub_" + System.currentTimeMillis())
+        val cycleLabel = com.rahuldevmurari.expensepro.data.model.SubscriptionCatalog.cycleLabelFor(cycleMonths, customDays)
         val sub = SubscriptionEntity(
-            id = existingId ?: ("sub_" + System.currentTimeMillis()),
+            id = resolvedId,
             name = name.trim(),
             amount = amount,
-            cycleMonths = cycleMonths,
-            cycleLabel = labels[cycleMonths] ?: "Monthly",
+            cycleMonths = cycleMonths.coerceAtLeast(1),
+            cycleLabel = cycleLabel,
             startDate = startDate,
-            endDate = endDate
+            endDate = endDate,
+            reminder = reminder,
+            scope = previous?.scope ?: "personal",
+            brandId = brandId.trim(),
+            brandDomain = com.rahuldevmurari.expensepro.data.model.SubscriptionCatalog.normalizeDomain(brandDomain),
+            category = category.trim(),
+            planName = planName.trim(),
+            customDays = customDays.coerceAtLeast(0),
+            paymentAccount = paymentAccount.trim().ifBlank { "Bank" },
+            notes = notes.trim(),
+            customLogoLocalPath = customLogoLocalPath.trim(),
+            customLogoCloudUrl = customLogoCloudUrl.trim(),
+            lastPaidDate = previous?.lastPaidDate.orEmpty()
         )
         repository.insertSubscription(sub)
         repository.appContext?.let { ctx ->
-            ExpenseWorkScheduler.scheduleSubscriptionReminders(ctx, sub)
+            if (sub.reminder) {
+                ExpenseWorkScheduler.scheduleSubscriptionReminders(ctx, sub)
+            } else {
+                ExpenseWorkScheduler.cancelSubscriptionReminders(ctx, sub.id)
+            }
+            if (sub.customLogoLocalPath.isNotBlank() && sub.customLogoCloudUrl.isBlank()) {
+                val localFile = java.io.File(sub.customLogoLocalPath)
+                if (localFile.exists() && localFile.length() > 0L) {
+                    OfflineMediaSyncWorker.enqueueMediaUpload(
+                        ctx,
+                        OfflineMediaSyncWorker.MODULE_SUBSCRIPTION_LOGOS,
+                        sub.id,
+                        localFile,
+                        "image/jpeg"
+                    )
+                }
+            }
         }
         _editingSubscription.value = null
         _isSubDialogOpen.value = false
     }
 
+    fun markSubscriptionPaidRenewed(sub: SubscriptionEntity): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val today = sdf.format(Date())
+        val baseStart = if (sub.endDate.isNotBlank()) sub.endDate else today
+        val nextDue = com.rahuldevmurari.expensepro.data.model.SubscriptionCatalog.computeNextRenewalDate(
+            startDateIso = baseStart,
+            cycleMonths = sub.cycleMonths,
+            customDays = sub.customDays
+        )
+        if (sub.amount > 0.0) {
+            val planSuffix = if (sub.planName.isNotBlank()) " (${sub.planName})" else ""
+            val tx = TransactionEntity(
+                id = "tx_sub_${System.currentTimeMillis()}",
+                amount = sub.amount,
+                type = "Expense",
+                category = "📱 Subscriptions",
+                note = "${sub.name}$planSuffix Renewal",
+                account = sub.paymentAccount.ifBlank { "Bank" },
+                date = today,
+                scope = sub.scope,
+                tags = "subscription",
+                timestamp = System.currentTimeMillis()
+            )
+            repository.insertTransaction(tx)
+            triggerInstantExpenseAlerts(tx)
+        }
+        val renewed = sub.copy(
+            startDate = baseStart,
+            endDate = nextDue,
+            lastPaidDate = today
+        )
+        repository.insertSubscription(renewed)
+        repository.appContext?.let { ctx ->
+            if (renewed.reminder) {
+                ExpenseWorkScheduler.scheduleSubscriptionReminders(ctx, renewed)
+            } else {
+                ExpenseWorkScheduler.cancelSubscriptionReminders(ctx, renewed.id)
+            }
+        }
+        return nextDue
+    }
+
     fun deleteSubscription(id: String) {
+        val existing = subscriptions.value.firstOrNull { it.id == id }
+        if (existing != null && existing.customLogoLocalPath.isNotBlank()) {
+            runCatching { java.io.File(existing.customLogoLocalPath).delete() }
+        }
         repository.deleteSubscription(id)
         repository.appContext?.let { ctx ->
             ExpenseWorkScheduler.cancelSubscriptionReminders(ctx, id)
@@ -1193,11 +1409,13 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             icon = icon.ifBlank { "☕" }
         )
         repository.saveQuickTemplate(template)
+        repository.refreshHomeWidget()
         notifyIfSavedOffline("Quick Template")
     }
 
     fun deleteQuickTemplate(id: String) {
         repository.deleteQuickTemplate(id)
+        repository.refreshHomeWidget()
     }
 
     fun applyQuickTemplate(template: QuickTemplate): TransactionEntity {

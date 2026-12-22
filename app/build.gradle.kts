@@ -20,8 +20,8 @@ android {
     applicationId = "com.rahuldevmurari.expensepro"
     minSdk = 23
     targetSdk = 35
-    versionCode = 13
-    versionName = "4.1"
+    versionCode = 14
+    versionName = "4.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -115,6 +115,7 @@ dependencies {
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
   implementation(libs.firebase.storage)
+  implementation(libs.firebase.messaging)
   implementation(libs.firebase.crashlytics)
   implementation(libs.mlkit.text.recognition)
   implementation(libs.androidx.credentials)

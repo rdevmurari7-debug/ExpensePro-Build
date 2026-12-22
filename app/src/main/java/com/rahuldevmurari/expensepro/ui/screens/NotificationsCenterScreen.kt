@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.ui.components.NotificationHealthFixCard
+import com.rahuldevmurari.expensepro.ui.components.SubscriptionLogoIcon
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import java.net.URLEncoder
@@ -374,13 +375,27 @@ fun NotificationsScreen(viewModel: ExpenseViewModel) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Subscription: ${s.name}", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text("Renews ${s.endDate} (${s.cycleLabel})", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        ) {
+                            SubscriptionLogoIcon(
+                                name = s.name,
+                                brandId = s.brandId,
+                                brandDomain = s.brandDomain,
+                                customLogoLocalPath = s.customLogoLocalPath,
+                                customLogoCloudUrl = s.customLogoCloudUrl,
+                                size = 38.dp
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(s.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("Renews ${s.endDate} (${s.cycleLabel})", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
+                            }
                         }
                         Text(formatInr(s.amount), color = Color(0xFF10B981), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }

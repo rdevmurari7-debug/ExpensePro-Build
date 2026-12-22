@@ -3,16 +3,25 @@ package com.rahuldevmurari.expensepro.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.*
@@ -29,7 +38,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.ui.components.CHART_COLORS
+import com.rahuldevmurari.expensepro.ui.components.CalendarGridCard
 import com.rahuldevmurari.expensepro.ui.components.DonutChart
+import com.rahuldevmurari.expensepro.ui.components.TopExpenseCard
 import com.rahuldevmurari.expensepro.ui.components.TransactionItemCard
 import com.rahuldevmurari.expensepro.ui.components.TransactionSearchFilterBar
 import com.rahuldevmurari.expensepro.ui.components.formatInr
@@ -50,7 +61,12 @@ fun FinanceScreen(
     val accFilter by viewModel.analyticsAccountFilter.collectAsState()
     val financeStartDate by viewModel.financeStartDate.collectAsState()
     val financeEndDate by viewModel.financeEndDate.collectAsState()
+    val upcoming by viewModel.upcoming.collectAsState()
+    val loans by viewModel.loans.collectAsState()
+    val budgets by viewModel.budgets.collectAsState()
+    val filterCalendar by viewModel.filterCalendar.collectAsState()
     var showDateRangeDialog by remember { mutableStateOf(false) }
+    var showCalendarPreview by remember { mutableStateOf(false) }
 
     val filteredTxs = remember(
         transactions,
@@ -246,6 +262,183 @@ fun FinanceScreen(
         }
 
         if (selectedTab == "tx") {
+            // Compact Upcoming & Loans Preview Cards (moved cleanly from HomeScreen)
+            item(key = "finance_upcoming_loans_row") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { viewModel.navigateTo("upcoming") }
+                                .testTag("finance_upcoming_preview_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFF59E0B).copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Schedule,
+                                        contentDescription = stringResource(R.string.home_upcoming),
+                                        tint = Color(0xFFF59E0B),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.home_upcoming),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.finance_upcoming_preview_sub, upcoming.size),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Color(0xFF2563EB).copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { viewModel.navigateTo("loans") }
+                                .testTag("finance_loans_preview_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF2563EB).copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AccountBalance,
+                                        contentDescription = stringResource(R.string.home_loans_emis),
+                                        tint = Color(0xFF2563EB),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.home_loans_emis),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.finance_loans_preview_sub, loans.size),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Compact scrollable Ledger Tools strip (keeps Categories, Budgets, Accounts, Merchants, Calendar 1-tap away)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AssistChip(
+                            onClick = { viewModel.navigateTo("categories") },
+                            label = { Text("${stringResource(R.string.finance_view_categories)} (${metrics.categoryTotals.size})", fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Default.Category, null, modifier = Modifier.size(15.dp)) },
+                            modifier = Modifier.testTag("finance_chip_categories")
+                        )
+                        AssistChip(
+                            onClick = { viewModel.navigateTo("budgets") },
+                            label = { Text("${stringResource(R.string.finance_view_budgets)} (${budgets.size})", fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Default.PieChart, null, modifier = Modifier.size(15.dp)) },
+                            modifier = Modifier.testTag("finance_chip_budgets")
+                        )
+                        AssistChip(
+                            onClick = { viewModel.navigateTo("accounts") },
+                            label = { Text(stringResource(R.string.finance_view_accounts), fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Default.AccountBalanceWallet, null, modifier = Modifier.size(15.dp)) },
+                            modifier = Modifier.testTag("finance_chip_accounts")
+                        )
+                        AssistChip(
+                            onClick = { viewModel.navigateTo("merchants") },
+                            label = { Text("${stringResource(R.string.finance_view_merchants)} (${metrics.merchantTotals.size})", fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Default.Storefront, null, modifier = Modifier.size(15.dp)) },
+                            modifier = Modifier.testTag("finance_chip_merchants")
+                        )
+                        FilterChip(
+                            selected = showCalendarPreview,
+                            onClick = { showCalendarPreview = !showCalendarPreview },
+                            label = { Text(stringResource(R.string.finance_view_calendar), fontSize = 11.sp) },
+                            leadingIcon = { Icon(Icons.Default.CalendarMonth, null, modifier = Modifier.size(15.dp)) },
+                            modifier = Modifier.testTag("finance_chip_calendar")
+                        )
+                    }
+                }
+            }
+
+            if (showCalendarPreview) {
+                item(key = "finance_calendar_view") {
+                    CalendarGridCard(
+                        calendar = filterCalendar,
+                        transactions = metrics.monthTransactions,
+                        onDayClick = { day -> viewModel.setSelectedDayForTx(day) }
+                    )
+                }
+            }
+
             item(key = "tx_month_vs_month") {
                 MonthVsMonthCategoryCard(metrics = metrics)
             }

@@ -42,6 +42,8 @@ fun FirestoreSyncManager.uploadTransaction(tx: TransactionEntity) {
         "tags" to tx.tags,
         "location" to tx.location,
         "remarks" to tx.remarks,
+        "receiptLocalFileName" to tx.receiptLocalFileName,
+        "receiptCloudUrl" to tx.receiptCloudUrl,
         "timestamp" to tx.timestamp,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
@@ -119,11 +121,27 @@ fun FirestoreSyncManager.uploadSubscription(sub: SubscriptionEntity) {
         "name" to sub.name,
         "amount" to sub.amount.coerceAtLeast(0.0),
         "billingCycleMonths" to sub.cycleMonths.coerceAtLeast(1),
+        "cycleLabel" to sub.cycleLabel,
+        "customDays" to sub.customDays.coerceAtLeast(0),
         "startDate" to sub.startDate,
         "endDate" to sub.endDate,
+        "reminder" to sub.reminder,
+        "scope" to sub.scope,
+        "brandId" to sub.brandId,
+        "brandDomain" to sub.brandDomain,
+        "category" to sub.category,
+        "planName" to sub.planName,
+        "paymentAccount" to sub.paymentAccount,
+        "notes" to sub.notes,
+        "customLogoLocalPath" to sub.customLogoLocalPath,
+        "customLogoCloudUrl" to sub.customLogoCloudUrl,
+        "lastPaidDate" to sub.lastPaidDate,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+    if (sub.customLogoCloudUrl.isNotBlank()) {
+        payload["cloudUrl"] = sub.customLogoCloudUrl
+    }
     docRef.set(payload)
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->

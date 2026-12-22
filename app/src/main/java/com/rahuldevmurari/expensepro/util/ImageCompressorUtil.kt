@@ -23,7 +23,7 @@ data class SavedAttachmentResult(
 object ImageCompressorUtil {
 
     private const val ATTACHMENTS_ROOT = "attachments"
-    private const val MAX_IMAGE_BYTES = 1_000_000L
+    private const val MAX_IMAGE_BYTES = 950_000L
     private const val MAX_PDF_BYTES = 4_800_000L
     private const val MAX_DIMENSION_PX = 1600
 

@@ -943,4 +943,201 @@
     <string name="notif_health_toast_settings_failed">આ ઉપકરણ પર સિસ્ટમ સેટિંગ ખુલી શકી નથી.</string>
     <string name="notif_health_reschedule_btn">બધા સક્રિય રિમાઇન્ડર રી-શેડ્યૂલ કરો</string>
     <string name="notif_health_reschedule_toast">બધા આવનારા રિમાઇન્ડર અલાર્મ અપડેટ થઈ રહ્યા છે…</string>
+
+    <!-- Subscriptions Catalog & Brand Picker -->
+    <string name="sub_cat_all">બધા</string>
+    <string name="sub_cat_ott_video">OTT અને વીડિયો</string>
+    <string name="sub_cat_music">મ્યુઝિક</string>
+    <string name="sub_cat_ai_cloud">AI અને ક્લાઉડ</string>
+    <string name="sub_cat_telecom_dth">ટેલિકોમ અને DTH</string>
+    <string name="sub_cat_food_shopping">ફૂડ અને શોપિંગ</string>
+    <string name="sub_cat_work_learning">વર્ક અને લર્નિંગ</string>
+    <string name="sub_cat_gaming_others">ગેમિંગ અને અન્ય</string>
+
+    <string name="sub_screen_title">સબ્સ્ક્રિપ્શન્સ</string>
+    <string name="sub_screen_subtitle">બ્રાન્ડ લોગો સાથે નિયમિત બિલ ટ્રૅક કરો</string>
+    <string name="sub_add_button">સબ્સ્ક્રિપ્શન ઉમેરો</string>
+    <string name="sub_empty_title">કોઈ સક્રિય સબ્સ્ક્રિપ્શન નથી</string>
+    <string name="sub_empty_subtitle">45+ બ્રાન્ડ્સમાંથી પસંદ કરવા અથવા કસ્ટમ સેવા ઉમેરવા સબ્સ્ક્રિપ્શન ઉમેરો પર ટૅપ કરો.</string>
+    <string name="sub_summary_monthly">માસિક કુલ</string>
+    <string name="sub_summary_yearly">વાર્ષિક અંદાજ</string>
+    <string name="sub_summary_active_count">%1$d સક્રિય</string>
+    <string name="sub_renews_on">રિન્યૂ %1$s</string>
+    <string name="sub_days_left">%1$d દિવસ બાકી</string>
+    <string name="sub_due_today">આજે દેય</string>
+    <string name="sub_overdue_days">%1$d દિવસ બાકી</string>
+    <string name="sub_mark_paid_btn">ચૂકવ્યું / રિન્યૂ થયું</string>
+    <string name="sub_mark_paid_toast">%1$s રિન્યૂ થયું! આગામી તારીખ: %2$s</string>
+    <string name="sub_deleted_toast">સબ્સ્ક્રિપ્શન દૂર કરાયું</string>
+    <string name="sub_saved_toast">સબ્સ્ક્રિપ્શન સેવ થયું</string>
+    <string name="sub_edit_cd">સબ્સ્ક્રિપ્શન સંપાદિત કરો</string>
+    <string name="sub_delete_cd">સબ્સ્ક્રિપ્શન કાઢી નાખો</string>
+    <string name="sub_delete_confirm_title">સબ્સ્ક્રિપ્શન કાઢી નાખો?</string>
+    <string name="sub_delete_confirm_msg">શું %1$s દૂર કરી તેના રિમાઇન્ડર રદ કરવા છે?</string>
+    <string name="sub_delete_confirm_btn">કાઢી નાખો</string>
+    <string name="sub_cancel_btn">રદ કરો</string>
+    <string name="sub_reminder_on">રિમાઇન્ડર ચાલુ</string>
+
+    <string name="sub_picker_title">સબ્સ્ક્રિપ્શન પસંદ કરો</string>
+    <string name="sub_picker_subtitle">લોગો અને વિગતો ઓટો-ફિલ કરવા બ્રાન્ડ પસંદ કરો</string>
+    <string name="sub_picker_search_hint">Netflix, JioHotstar, Spotify શોધો…</string>
+    <string name="sub_picker_custom_tile">કસ્ટમ</string>
+    <string name="sub_picker_no_results">કોઈ બ્રાન્ડ મળી નથી. ઉમેરવા કસ્ટમ પર ટૅપ કરો!</string>
+
+    <string name="sub_details_add_title">સબ્સ્ક્રિપ્શન વિગતો</string>
+    <string name="sub_details_edit_title">સબ્સ્ક્રિપ્શન સંપાદિત કરો</string>
+    <string name="sub_change_brand_btn">બદલો</string>
+    <string name="sub_custom_badge">કસ્ટમ સેવા</string>
+    <string name="sub_field_service_name">સેવાનું નામ</string>
+    <string name="sub_field_domain_label">વેબસાઇટ ડોમેન (ઓટો લોગો માટે)</string>
+    <string name="sub_field_domain_hint">જેમ કે netflix.com અથવા example.in</string>
+    <string name="sub_pick_logo_btn">ગેલેરી લોગો</string>
+    <string name="sub_remove_logo_btn">લોગો દૂર કરો</string>
+    <string name="sub_logo_saved_toast">કસ્ટમ લોગો ઉમેરાયો (&lt; 1 MB કમ્પ્રેસ્ડ)</string>
+    <string name="sub_logo_failed_toast">પસંદ કરેલી છબી પ્રોસેસ થઈ શકી નથી</string>
+    <string name="sub_field_plan_name">પ્લાનનું નામ (વૈકલ્પિક)</string>
+    <string name="sub_field_plan_hint">જેમ કે Super, Mobile, Family</string>
+    <string name="sub_field_amount">રકમ (₹)</string>
+    <string name="sub_field_cycle_label">બિલિંગ સાયકલ</string>
+    <string name="sub_cycle_monthly">માસિક</string>
+    <string name="sub_cycle_quarterly">ત્રિમાસિક</string>
+    <string name="sub_cycle_half_yearly">અર્ધવાર્ષિક</string>
+    <string name="sub_cycle_yearly">વાર્ષિક</string>
+    <string name="sub_cycle_custom_days">કસ્ટમ દિવસ</string>
+    <string name="sub_field_custom_days">પુનરાવર્તન (દિવસ)</string>
+    <string name="sub_field_start_date">શરૂઆત તારીખ</string>
+    <string name="sub_field_next_renewal">આગામી રિન્યૂ તારીખ</string>
+    <string name="sub_field_payment_account">ચુકવણી ખાતું / ઓટોપે</string>
+    <string name="sub_field_reminder_title">રિન્યૂઅલ રિમાઇન્ડર</string>
+    <string name="sub_field_reminder_desc">7, 3, 1 દિવસ પહેલા અને રિન્યૂ તારીખે એલર્ટ</string>
+    <string name="sub_field_notes">નોંધ (વૈકલ્પિક)</string>
+    <string name="sub_save_btn">સબ્સ્ક્રિપ્શન સેવ કરો</string>
+    <string name="sub_validation_name">કૃપા કરીને સેવાનું નામ દાખલ કરો</string>
+    <string name="sub_validation_amount">કૃપા કરીને યોગ્ય રકમ દાખલ કરો</string>
+    <string name="sub_validation_days">યોગ્ય દિવસ દાખલ કરો (1–3650)</string>
+
+    <!-- Global Quick Search -->
+    <string name="gs_title">ઝડપી શોધ</string>
+    <string name="gs_search_cd">બધું શોધો</string>
+    <string name="gs_clear_cd">શોધ સાફ કરો</string>
+    <string name="gs_hint">ખર્ચ, ઉધાર, OTT, કાર્ડ, ડોક્યુમેન્ટ શોધો…</string>
+    <string name="gs_empty_title">સમગ્ર ExpensePro માં શોધો</string>
+    <string name="gs_empty_sub">વ્યવહારો, ઉધાર, સબ્સ્ક્રિપ્શન, રોકાણ, વોરંટી, કાર્ડ, વાહન ડોક્સ, માઈલેજ અને લક્ષ્યો તરત શોધો.</string>
+    <string name="gs_no_results">\"%1$s\" માટે કોઈ પરિણામ મળ્યું નથી</string>
+    <string name="gs_result_count">%1$d પરિણામો</string>
+    <string name="gs_filter_all">બધા</string>
+    <string name="gs_filter_transactions">વ્યવહારો</string>
+    <string name="gs_filter_udhaar">ઉધાર</string>
+    <string name="gs_filter_subscriptions">સબ્સ્ક્રિપ્શન</string>
+    <string name="gs_filter_investments">રોકાણ</string>
+    <string name="gs_filter_warranty">વોરંટી</string>
+    <string name="gs_filter_cards">ક્રેડિટ કાર્ડ</string>
+    <string name="gs_filter_vehicle">વાહન ડોક્સ</string>
+    <string name="gs_filter_fuel">માઈલેજ</string>
+    <string name="gs_filter_gullak">ગુલ્લક</string>
+
+    <!-- Compact Home 2x2 Quick Hub -->
+    <string name="hub_udhaar_split">ઉધાર અને સ્પ્લિટ</string>
+    <string name="hub_udhaar_split_sub">%1$d બાકી</string>
+    <string name="hub_udhaar_split_clear">બધું ચૂકતે</string>
+    <string name="hub_gullak_sub">%1$d સક્રિય લક્ષ્યો</string>
+    <string name="hub_smart_folder_sub">5 વોલ્ટ તૈયાર</string>
+    <string name="hub_family_sub">%1$d સભ્યો</string>
+    <string name="hub_quick_section_label">ક્વિક હબ</string>
+
+    <!-- Finance Shortcuts & Previews -->
+    <string name="finance_upcoming_loans_label">આગામી બિલ અને લોન</string>
+    <string name="finance_tools_row_label">લેજર ટૂલ્સ</string>
+    <string name="finance_view_calendar">કેલેન્ડર</string>
+    <string name="finance_view_categories">શ્રેણીઓ</string>
+    <string name="finance_view_budgets">બજેટ</string>
+    <string name="finance_view_accounts">ખાતા</string>
+    <string name="finance_view_merchants">વેપારીઓ</string>
+    <string name="finance_upcoming_preview_sub">%1$d બાકી બિલ</string>
+    <string name="finance_loans_preview_sub">%1$d સક્રિય EMI</string>
+
+    <!-- Quick Add Menu -->
+    <string name="quick_add_title">ઝડપી ઉમેરો</string>
+    <string name="quick_add_expense">ખર્ચ</string>
+    <string name="quick_add_income">આવક</string>
+    <string name="quick_add_udhaar">ઉધાર</string>
+    <string name="quick_add_subscription">સબ્સ્ક્રિપ્શન</string>
+    <string name="quick_add_scan_bill">બિલ સ્કેન</string>
+    <string name="quick_add_hint">ઝડપી વિકલ્પો માટે + દબાવી રાખો</string>
+    <string name="quick_add_switch_label">અથવા સીધા જાઓ</string>
+
+    <!-- More Settings Compact Rows -->
+    <string name="settings_admin_only_badge">એડમિન</string>
+    <string name="settings_reload_admin_tag">ટેસ્ટિંગ ટૂલ</string>
+
+    <!-- v4.2 Part 2: Bill / Receipt OCR -->
+    <string name="ocr_scan_bill_btn">બિલ / રસીદ સ્કેન કરો</string>
+    <string name="ocr_scan_bill_sub">રકમ, તારીખ, નોટ અને શ્રેણી આપમેળે ભરો</string>
+    <string name="ocr_camera">કેમેરા</string>
+    <string name="ocr_gallery">ગેલેરી</string>
+    <string name="ocr_scanning">બિલ સ્કેન થઈ રહ્યું છે…</string>
+    <string name="ocr_autofilled">બિલની વિગતો આપમેળે ભરાઈ ગઈ. સેવ કરતા પહેલા ચકાસો.</string>
+    <string name="ocr_no_fields">બિલનું લખાણ વાંચી શકાયું નથી. રસીદ સંદર્ભ માટે જોડવામાં આવી છે.</string>
+    <string name="ocr_receipt_attached">રસીદ જોડાયેલ છે (%1$s)</string>
+    <string name="ocr_remove_receipt">દૂર કરો</string>
+    <string name="ocr_failed">રસીદ છબી સ્કેન કરવામાં નિષ્ફળ.</string>
+    <string name="ocr_camera_unavailable">આ ઉપકરણ પર કેમેરા ખોલી શકાયો નથી.</string>
+
+    <!-- v4.2 Part 2: Duplicate Entry Alert -->
+    <string name="dup_title">સંભવિત ડુપ્લિકેટ એન્ટ્રી</string>
+    <string name="dup_desc">સમાન એન્ટ્રી પહેલેથી જ છે: %1$s • %2$s • %3$s (%4$s). શું તમે છતાં પણ સેવ કરવા માંગો છો?</string>
+    <string name="dup_cancel">રદ કરો</string>
+    <string name="dup_view_existing">હાલની જુઓ</string>
+    <string name="dup_save_anyway">છતાં પણ સેવ કરો</string>
+    <string name="dup_badge">ડુપ્લિકેટ?</string>
+    <string name="dup_existing_detail_title">હાલનો વ્યવહાર</string>
+
+    <!-- v4.2 Part 2: Bank Statement PDF / CSV Import -->
+    <string name="stmt_import_title">બેંક સ્ટેટમેન્ટ ઈમ્પોર્ટ કરો</string>
+    <string name="stmt_import_sub">CSV અથવા PDF • સેવ કરતા પહેલા ચકાસો અને સુધારો</string>
+    <string name="stmt_pick_file_btn">CSV અથવા PDF ફાઈલ પસંદ કરો</string>
+    <string name="stmt_parsing">સ્ટેટમેન્ટ વંચાઈ રહ્યું છે…</string>
+    <string name="stmt_target_account">લક્ષ્ય ખાતું</string>
+    <string name="stmt_select_all">બધું પસંદ કરો</string>
+    <string name="stmt_deselect_all">બધું દૂર કરો</string>
+    <string name="stmt_import_selected">પસંદ કરેલ ઈમ્પોર્ટ કરો (%1$d)</string>
+    <string name="stmt_password_title">પાસવર્ડ-સુરક્ષિત PDF</string>
+    <string name="stmt_password_hint">PDF પાસવર્ડ દાખલ કરો (દા.ત. જન્મતારીખ / કસ્ટમર ID)</string>
+    <string name="stmt_password_unlock">PDF અનલૉક કરો</string>
+    <string name="stmt_password_cancel">રદ કરો</string>
+    <string name="stmt_column_mapping_title">CSV કૉલમ મેપ કરો</string>
+    <string name="stmt_column_mapping_desc">ઓટો-શોધ માટે મદદ જોઈએ છે. સ્ટેટમેન્ટ હેડરમાંથી યોગ્ય કૉલમ પસંદ કરો.</string>
+    <string name="stmt_col_none">કોઈ નહીં</string>
+    <string name="stmt_col_date">તારીખ કૉલમ</string>
+    <string name="stmt_col_note">વિગત / નોટ કૉલમ</string>
+    <string name="stmt_col_debit">ડેબિટ / ઉપાડ કૉલમ</string>
+    <string name="stmt_col_credit">ક્રેડિટ / જમા કૉલમ</string>
+    <string name="stmt_col_amount">સિંગલ રકમ કૉલમ</string>
+    <string name="stmt_col_drcr">Dr/Cr પ્રકાર કૉલમ</string>
+    <string name="stmt_apply_mapping">મેપિંગ લાગુ કરો</string>
+    <string name="stmt_imported_toast">%2$s માં %1$d વ્યવહારો ઈમ્પોર્ટ થયા</string>
+    <string name="stmt_duplicate_count">%1$d સંભવિત ડુપ્લિકેટ ચિહ્નિત</string>
+    <string name="stmt_no_rows">આ ફાઈલમાં કોઈ માન્ય વ્યવહારો મળ્યા નથી.</string>
+    <string name="stmt_ocr_note">સ્કેન કરેલ PDF ઓન-ડિવાઈસ OCR થી વાંચ્યું છે — કૃપા કરીને રકમ ચકાસો.</string>
+    <string name="stmt_summary_line">પસંદ કરેલ: %1$d  •  ડેબિટ: %2$s  •  ક્રેડિટ: %3$s</string>
+    <string name="stmt_debit_badge">DR</string>
+    <string name="stmt_credit_badge">CR</string>
+    <string name="stmt_note_hint">નોટ / વેપારી</string>
+    <string name="stmt_empty_hint">SBI, HDFC, ICICI, Axis, Kotak અને BOB CSV/PDF સ્ટેટમેન્ટ સપોર્ટેડ.</string>
+
+    <!-- v4.2 Part 2: Privacy-Safe Home Screen Widget -->
+    <string name="widget_month_spend">આ મહિનાનો ખર્ચ</string>
+    <string name="widget_today_spend">આજનો ખર્ચ</string>
+    <string name="widget_add_expense">+ ખર્ચ</string>
+    <string name="widget_add_income">+ આવક</string>
+    <string name="widget_privacy_badge">પ્રાઈવસી સેફ</string>
+    <string name="widget_sign_in">સાઈન ઈન</string>
+
+    <!-- v4.2 Part 3: New Feature Entitlement Labels -->
+    <string name="feature_label_bill_ocr">બિલ / રસીદ OCR સ્કેનર</string>
+    <string name="feature_label_bank_import">બેંક સ્ટેટમેન્ટ PDF / CSV ઈમ્પોર્ટ</string>
+    <string name="feature_label_duplicate_alert">ડુપ્લિકેટ એન્ટ્રી એલર્ટ</string>
+    <string name="feature_label_home_widget">પ્રાઈવસી સેફ હોમ વિજેટ</string>
+    <string name="feature_label_brand_logos">સબ્સ્ક્રિપ્શન બ્રાન્ડ લોગો કેટલોગ</string>
+    <string name="feature_label_global_search">ગ્લોબલ ક્વિક સર્ચ</string>
 </resources>

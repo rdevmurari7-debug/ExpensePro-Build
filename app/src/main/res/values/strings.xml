@@ -943,4 +943,201 @@
     <string name="notif_health_toast_settings_failed">Could not open system settings on this device.</string>
     <string name="notif_health_reschedule_btn">Reschedule All Active Reminders</string>
     <string name="notif_health_reschedule_toast">Refreshing all upcoming reminder alarms…</string>
+
+    <!-- Subscriptions Catalog & Brand Picker -->
+    <string name="sub_cat_all">All</string>
+    <string name="sub_cat_ott_video">OTT &amp; Video</string>
+    <string name="sub_cat_music">Music</string>
+    <string name="sub_cat_ai_cloud">AI &amp; Cloud</string>
+    <string name="sub_cat_telecom_dth">Telecom &amp; DTH</string>
+    <string name="sub_cat_food_shopping">Food &amp; Shopping</string>
+    <string name="sub_cat_work_learning">Work &amp; Learning</string>
+    <string name="sub_cat_gaming_others">Gaming &amp; Others</string>
+
+    <string name="sub_screen_title">Subscriptions</string>
+    <string name="sub_screen_subtitle">Track recurring bills with brand logos</string>
+    <string name="sub_add_button">Add Subscription</string>
+    <string name="sub_empty_title">No active subscriptions</string>
+    <string name="sub_empty_subtitle">Tap Add Subscription to pick from 45+ brands or add your own custom service.</string>
+    <string name="sub_summary_monthly">Monthly Total</string>
+    <string name="sub_summary_yearly">Yearly Estimate</string>
+    <string name="sub_summary_active_count">%1$d active</string>
+    <string name="sub_renews_on">Renews %1$s</string>
+    <string name="sub_days_left">%1$dd left</string>
+    <string name="sub_due_today">Due today</string>
+    <string name="sub_overdue_days">%1$dd overdue</string>
+    <string name="sub_mark_paid_btn">Mark Paid / Renewed</string>
+    <string name="sub_mark_paid_toast">%1$s renewed! Next due: %2$s</string>
+    <string name="sub_deleted_toast">Subscription removed</string>
+    <string name="sub_saved_toast">Subscription saved</string>
+    <string name="sub_edit_cd">Edit Subscription</string>
+    <string name="sub_delete_cd">Delete Subscription</string>
+    <string name="sub_delete_confirm_title">Delete Subscription?</string>
+    <string name="sub_delete_confirm_msg">Remove %1$s and cancel its scheduled renewal reminders?</string>
+    <string name="sub_delete_confirm_btn">Delete</string>
+    <string name="sub_cancel_btn">Cancel</string>
+    <string name="sub_reminder_on">Reminders on</string>
+
+    <string name="sub_picker_title">Choose Subscription</string>
+    <string name="sub_picker_subtitle">Pick a brand to auto-fill logo &amp; details</string>
+    <string name="sub_picker_search_hint">Search Netflix, JioHotstar, Spotify…</string>
+    <string name="sub_picker_custom_tile">Custom</string>
+    <string name="sub_picker_no_results">No matching brands found. Tap Custom to add it!</string>
+
+    <string name="sub_details_add_title">Subscription Details</string>
+    <string name="sub_details_edit_title">Edit Subscription</string>
+    <string name="sub_change_brand_btn">Change</string>
+    <string name="sub_custom_badge">Custom Service</string>
+    <string name="sub_field_service_name">Service Name</string>
+    <string name="sub_field_domain_label">Website Domain (for auto logo)</string>
+    <string name="sub_field_domain_hint">e.g. netflix.com or example.in</string>
+    <string name="sub_pick_logo_btn">Gallery Logo</string>
+    <string name="sub_remove_logo_btn">Remove Logo</string>
+    <string name="sub_logo_saved_toast">Custom logo attached (compressed &lt; 1 MB)</string>
+    <string name="sub_logo_failed_toast">Could not process selected image</string>
+    <string name="sub_field_plan_name">Plan Name (Optional)</string>
+    <string name="sub_field_plan_hint">e.g. Super, Mobile, Family</string>
+    <string name="sub_field_amount">Amount (₹)</string>
+    <string name="sub_field_cycle_label">Billing Cycle</string>
+    <string name="sub_cycle_monthly">Monthly</string>
+    <string name="sub_cycle_quarterly">Quarterly</string>
+    <string name="sub_cycle_half_yearly">Half-Yearly</string>
+    <string name="sub_cycle_yearly">Yearly</string>
+    <string name="sub_cycle_custom_days">Custom Days</string>
+    <string name="sub_field_custom_days">Repeat Every (Days)</string>
+    <string name="sub_field_start_date">Start Date</string>
+    <string name="sub_field_next_renewal">Next Renewal Date</string>
+    <string name="sub_field_payment_account">Payment Account / Autopay</string>
+    <string name="sub_field_reminder_title">Renewal Reminders</string>
+    <string name="sub_field_reminder_desc">Alerts 7, 3, 1 day before &amp; on renewal date</string>
+    <string name="sub_field_notes">Notes (Optional)</string>
+    <string name="sub_save_btn">Save Subscription</string>
+    <string name="sub_validation_name">Please enter a service name</string>
+    <string name="sub_validation_amount">Please enter a valid amount</string>
+    <string name="sub_validation_days">Enter valid number of days (1–3650)</string>
+
+    <!-- Global Quick Search -->
+    <string name="gs_title">Quick Search</string>
+    <string name="gs_search_cd">Search everything</string>
+    <string name="gs_clear_cd">Clear search</string>
+    <string name="gs_hint">Search expenses, udhaar, OTT, cards, docs…</string>
+    <string name="gs_empty_title">Search Across ExpensePro</string>
+    <string name="gs_empty_sub">Find transactions, udhaar, subscriptions, investments, warranties, cards, vehicle docs, mileage &amp; goals instantly.</string>
+    <string name="gs_no_results">No matches found for \"%1$s\"</string>
+    <string name="gs_result_count">%1$d results</string>
+    <string name="gs_filter_all">All</string>
+    <string name="gs_filter_transactions">Transactions</string>
+    <string name="gs_filter_udhaar">Udhaar</string>
+    <string name="gs_filter_subscriptions">Subscriptions</string>
+    <string name="gs_filter_investments">Investments</string>
+    <string name="gs_filter_warranty">Warranty</string>
+    <string name="gs_filter_cards">Credit Cards</string>
+    <string name="gs_filter_vehicle">Vehicle Docs</string>
+    <string name="gs_filter_fuel">Mileage</string>
+    <string name="gs_filter_gullak">Gullak</string>
+
+    <!-- Compact Home 2x2 Quick Hub -->
+    <string name="hub_udhaar_split">Udhaar &amp; Split</string>
+    <string name="hub_udhaar_split_sub">%1$d pending</string>
+    <string name="hub_udhaar_split_clear">All settled</string>
+    <string name="hub_gullak_sub">%1$d active goals</string>
+    <string name="hub_smart_folder_sub">5 vaults ready</string>
+    <string name="hub_family_sub">%1$d members</string>
+    <string name="hub_quick_section_label">QUICK HUB</string>
+
+    <!-- Finance Shortcuts & Previews -->
+    <string name="finance_upcoming_loans_label">UPCOMING &amp; LOANS</string>
+    <string name="finance_tools_row_label">LEDGER TOOLS</string>
+    <string name="finance_view_calendar">Calendar</string>
+    <string name="finance_view_categories">Categories</string>
+    <string name="finance_view_budgets">Budgets</string>
+    <string name="finance_view_accounts">Accounts</string>
+    <string name="finance_view_merchants">Merchants</string>
+    <string name="finance_upcoming_preview_sub">%1$d due items</string>
+    <string name="finance_loans_preview_sub">%1$d active EMIs</string>
+
+    <!-- Quick Add Menu -->
+    <string name="quick_add_title">Quick Add</string>
+    <string name="quick_add_expense">Expense</string>
+    <string name="quick_add_income">Income</string>
+    <string name="quick_add_udhaar">Udhaar</string>
+    <string name="quick_add_subscription">Subscription</string>
+    <string name="quick_add_scan_bill">Scan Bill</string>
+    <string name="quick_add_hint">Hold + for quick actions</string>
+    <string name="quick_add_switch_label">OR JUMP TO</string>
+
+    <!-- More Settings Compact Rows -->
+    <string name="settings_admin_only_badge">ADMIN</string>
+    <string name="settings_reload_admin_tag">Testing tool</string>
+
+    <!-- v4.2 Part 2: Bill / Receipt OCR -->
+    <string name="ocr_scan_bill_btn">Scan Bill / Receipt</string>
+    <string name="ocr_scan_bill_sub">Auto-fill amount, date, note &amp; category</string>
+    <string name="ocr_camera">Camera</string>
+    <string name="ocr_gallery">Gallery</string>
+    <string name="ocr_scanning">Scanning bill…</string>
+    <string name="ocr_autofilled">Bill details auto-filled. Please review before saving.</string>
+    <string name="ocr_no_fields">Could not read bill text. Receipt attached for your reference.</string>
+    <string name="ocr_receipt_attached">Receipt attached (%1$s)</string>
+    <string name="ocr_remove_receipt">Remove</string>
+    <string name="ocr_failed">Failed to scan receipt image.</string>
+    <string name="ocr_camera_unavailable">Camera could not be opened on this device.</string>
+
+    <!-- v4.2 Part 2: Duplicate Entry Alert -->
+    <string name="dup_title">Possible Duplicate Entry</string>
+    <string name="dup_desc">A similar entry already exists: %1$s • %2$s • %3$s (%4$s). Do you still want to save?</string>
+    <string name="dup_cancel">Cancel</string>
+    <string name="dup_view_existing">View Existing</string>
+    <string name="dup_save_anyway">Save Anyway</string>
+    <string name="dup_badge">Duplicate?</string>
+    <string name="dup_existing_detail_title">Existing Transaction</string>
+
+    <!-- v4.2 Part 2: Bank Statement PDF / CSV Import -->
+    <string name="stmt_import_title">Import Bank Statement</string>
+    <string name="stmt_import_sub">CSV or PDF • Preview &amp; edit before saving</string>
+    <string name="stmt_pick_file_btn">Choose CSV or PDF File</string>
+    <string name="stmt_parsing">Reading statement…</string>
+    <string name="stmt_target_account">Target Account</string>
+    <string name="stmt_select_all">Select All</string>
+    <string name="stmt_deselect_all">Clear All</string>
+    <string name="stmt_import_selected">Import Selected (%1$d)</string>
+    <string name="stmt_password_title">Password-Protected PDF</string>
+    <string name="stmt_password_hint">Enter PDF password (e.g. DOB / Customer ID)</string>
+    <string name="stmt_password_unlock">Unlock PDF</string>
+    <string name="stmt_password_cancel">Cancel</string>
+    <string name="stmt_column_mapping_title">Map CSV Columns</string>
+    <string name="stmt_column_mapping_desc">Auto-detection needed help. Choose the matching columns from your statement header.</string>
+    <string name="stmt_col_none">None</string>
+    <string name="stmt_col_date">Date Column</string>
+    <string name="stmt_col_note">Narration / Note Column</string>
+    <string name="stmt_col_debit">Debit / Withdrawal Column</string>
+    <string name="stmt_col_credit">Credit / Deposit Column</string>
+    <string name="stmt_col_amount">Single Amount Column</string>
+    <string name="stmt_col_drcr">Dr/Cr Type Column</string>
+    <string name="stmt_apply_mapping">Apply Mapping</string>
+    <string name="stmt_imported_toast">Imported %1$d transactions to %2$s</string>
+    <string name="stmt_duplicate_count">%1$d possible duplicate(s) flagged</string>
+    <string name="stmt_no_rows">No valid transactions found in this file.</string>
+    <string name="stmt_ocr_note">Scanned PDF read using on-device OCR — please verify amounts.</string>
+    <string name="stmt_summary_line">Selected: %1$d  •  Debit: %2$s  •  Credit: %3$s</string>
+    <string name="stmt_debit_badge">DR</string>
+    <string name="stmt_credit_badge">CR</string>
+    <string name="stmt_note_hint">Note / Merchant</string>
+    <string name="stmt_empty_hint">Supports SBI, HDFC, ICICI, Axis, Kotak &amp; BOB CSV/PDF statements.</string>
+
+    <!-- v4.2 Part 2: Privacy-Safe Home Screen Widget -->
+    <string name="widget_month_spend">This Month Spend</string>
+    <string name="widget_today_spend">Today\'s Spend</string>
+    <string name="widget_add_expense">+ Expense</string>
+    <string name="widget_add_income">+ Income</string>
+    <string name="widget_privacy_badge">Privacy Safe</string>
+    <string name="widget_sign_in">Sign in</string>
+
+    <!-- v4.2 Part 3: New Feature Entitlement Labels -->
+    <string name="feature_label_bill_ocr">Bill / Receipt OCR Scanner</string>
+    <string name="feature_label_bank_import">Bank Statement PDF / CSV Import</string>
+    <string name="feature_label_duplicate_alert">Duplicate Entry Alert</string>
+    <string name="feature_label_home_widget">Privacy-Safe Home Widget</string>
+    <string name="feature_label_brand_logos">Subscription Brand Logo Catalog</string>
+    <string name="feature_label_global_search">Global Quick Search</string>
 </resources>

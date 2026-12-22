@@ -1,13 +1,17 @@
 package com.rahuldevmurari.expensepro.ui.components
 
 import android.Manifest
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -25,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -34,12 +39,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.core.content.FileProvider
+import coil.compose.rememberAsyncImagePainter
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.TransactionEntity
 import com.rahuldevmurari.expensepro.util.DeviceHelpers
+import com.rahuldevmurari.expensepro.util.DuplicateDetector
+import com.rahuldevmurari.expensepro.util.ImageCompressorUtil
 import com.rahuldevmurari.expensepro.util.LocationDetectResult
 import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
+import com.rahuldevmurari.expensepro.util.OfflineMediaSyncWorker
+import com.rahuldevmurari.expensepro.util.ReceiptOcrHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -67,6 +81,15 @@ fun AddTransactionBottomSheet(
     prefilledScope: String = "personal",
     prefilledAmount: Double? = null,
     prefilledNote: String? = null,
+    prefilledType: String? = null,
+    onQuickJumpUdhaar: (() -> Unit)? = null,
+    onQuickJumpSubscription: (() -> Unit)? = null,
+    onQuickJumpScanBill: (() -> Unit)? = null,
+    existingTransactions: List<TransactionEntity> = emptyList(),
+    isBillOcrAllowed: Boolean = true,
+    isDuplicateAlertAllowed: Boolean = true,
+    onBillOcrLocked: (() -> Unit)? = null,
+    onViewExistingTransaction: ((TransactionEntity) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (
         id: String?,
@@ -83,7 +106,9 @@ fun AddTransactionBottomSheet(
         fuelVehicleName: String?,
         fuelOdometerKm: Double?,
         fuelQuantity: Double?,
-        fuelUnit: String
+        fuelUnit: String,
+        receiptLocalFileName: String,
+        receiptCloudUrl: String
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -109,7 +134,9 @@ fun AddTransactionBottomSheet(
         }
     }
 
-    var selectedType by remember(editingTx) { mutableStateOf(editingTx?.type ?: "Expense") }
+    var selectedType by remember(editingTx, prefilledType) {
+        mutableStateOf(editingTx?.type ?: prefilledType ?: "Expense")
+    }
     var amountText by remember(editingTx, prefilledAmount) {
         mutableStateOf(
             (editingTx?.amount ?: prefilledAmount)?.let {
@@ -197,6 +224,144 @@ fun AddTransactionBottomSheet(
     var isAccountDropdownExpanded by remember { mutableStateOf(false) }
     var isToAccountDropdownExpanded by remember { mutableStateOf(false) }
 
+    // v4.2 Bill / Receipt OCR state
+    var receiptLocalFileName by remember(editingTx) { mutableStateOf(editingTx?.receiptLocalFileName.orEmpty()) }
+    var receiptCloudUrl by remember(editingTx) { mutableStateOf(editingTx?.receiptCloudUrl.orEmpty()) }
+    var receiptSizeLabel by remember { mutableStateOf("") }
+    var isScanningReceipt by remember { mutableStateOf(false) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+
+    // v4.2 Duplicate Alert state
+    var duplicateMatch by remember { mutableStateOf<TransactionEntity?>(null) }
+    var viewingExistingTx by remember { mutableStateOf<TransactionEntity?>(null) }
+
+    fun handleReceiptImageUri(uri: Uri) {
+        if (isScanningReceipt) return
+        scope.launch {
+            isScanningReceipt = true
+            try {
+                val baseName = "rcpt_${System.currentTimeMillis()}"
+                val saved = withContext(Dispatchers.IO) {
+                    ImageCompressorUtil.compressAndSaveImageUri(
+                        context = context,
+                        sourceUri = uri,
+                        module = OfflineMediaSyncWorker.MODULE_RECEIPTS,
+                        targetBaseName = baseName
+                    )
+                }
+                if (saved != null) {
+                    receiptLocalFileName = saved.fileName
+                    receiptSizeLabel = "${(saved.sizeBytes / 1024L).coerceAtLeast(1L)} KB"
+                    val extracted = ReceiptOcrHelper.extractFromFile(saved.file)
+                    var filledAny = false
+                    if (extracted.amount != null && extracted.amount > 0.0) {
+                        amountText = MoneyAndDateUtils.formatEditableDecimal(extracted.amount)
+                        filledAny = true
+                    }
+                    if (extracted.dateIso.isNotBlank()) {
+                        dateText = extracted.dateIso
+                        filledAny = true
+                    }
+                    if (extracted.merchantOrNote.isNotBlank()) {
+                        noteText = extracted.merchantOrNote
+                        filledAny = true
+                    }
+                    if (extracted.suggestedCategory.isNotBlank() && selectedType == "Expense" && EXPENSE_CATEGORIES.contains(extracted.suggestedCategory)) {
+                        selectedCategory = extracted.suggestedCategory
+                        filledAny = true
+                    }
+                    val toastRes = if (filledAny) R.string.ocr_autofilled else R.string.ocr_no_fields
+                    Toast.makeText(context, context.getString(toastRes), Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, context.getString(R.string.ocr_failed), Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: Exception) {
+                Toast.makeText(context, context.getString(R.string.ocr_failed), Toast.LENGTH_SHORT).show()
+            } finally {
+                isScanningReceipt = false
+            }
+        }
+    }
+
+    val receiptGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            handleReceiptImageUri(uri)
+        }
+    }
+
+    val receiptCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = pendingCameraFile
+        if (success && file != null && file.exists() && file.length() > 0L) {
+            handleReceiptImageUri(Uri.fromFile(file))
+        }
+        pendingCameraFile = null
+    }
+
+    fun launchReceiptCamera() {
+        if (!isBillOcrAllowed) {
+            onBillOcrLocked?.invoke()
+            return
+        }
+        try {
+            val cacheDir = File(context.cacheDir, "ocr_cam").apply { if (!exists()) mkdirs() }
+            val photoFile = File(cacheDir, "bill_${System.currentTimeMillis()}.jpg")
+            pendingCameraFile = photoFile
+            val photoUri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                photoFile
+            )
+            receiptCameraLauncher.launch(photoUri)
+        } catch (_: Exception) {
+            pendingCameraFile = null
+            Toast.makeText(context, context.getString(R.string.ocr_camera_unavailable), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun launchReceiptGallery() {
+        if (!isBillOcrAllowed) {
+            onBillOcrLocked?.invoke()
+            return
+        }
+        receiptGalleryLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
+    fun commitSave(amt: Double) {
+        val finalAccount = if (selectedType == "Transfer") {
+            "$selectedAccount -> $selectedToAccount"
+        } else {
+            selectedAccount
+        }
+        val parsedOdo = if (isFuelCategory) fuelOdoText.toDoubleOrNull() else null
+        val parsedQty = if (isFuelCategory) fuelQtyText.toDoubleOrNull() else null
+        val parsedVehicle = if (isFuelCategory && fuelVehicleText.isNotBlank()) fuelVehicleText.trim() else null
+        onSave(
+            editingTx?.id,
+            amt,
+            selectedType,
+            selectedCategory,
+            noteText,
+            finalAccount,
+            dateText,
+            selectedScope,
+            tagsText,
+            locationText,
+            remarksText,
+            parsedVehicle,
+            parsedOdo,
+            parsedQty,
+            fuelUnit,
+            receiptLocalFileName,
+            receiptCloudUrl
+        )
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -271,7 +436,260 @@ fun AddTransactionBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            if (editingTx == null && (onQuickJumpUdhaar != null || onQuickJumpSubscription != null || onQuickJumpScanBill != null)) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.quick_add_switch_label),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    )
+                    if (onQuickJumpUdhaar != null) {
+                        AssistChip(
+                            onClick = onQuickJumpUdhaar,
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.quick_add_udhaar),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Handshake,
+                                    contentDescription = null,
+                                    tint = Color(0xFF10B981),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("tx_sheet_jump_udhaar")
+                        )
+                    }
+                    if (onQuickJumpSubscription != null) {
+                        AssistChip(
+                            onClick = onQuickJumpSubscription,
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.quick_add_subscription),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Subscriptions,
+                                    contentDescription = null,
+                                    tint = Color(0xFF8B5CF6),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("tx_sheet_jump_subscription")
+                        )
+                    }
+                    if (onQuickJumpScanBill != null) {
+                        AssistChip(
+                            onClick = onQuickJumpScanBill,
+                            label = {
+                                Text(
+                                    text = stringResource(R.string.quick_add_scan_bill),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.DocumentScanner,
+                                    contentDescription = null,
+                                    tint = Color(0xFFF59E0B),
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            },
+                            modifier = Modifier.testTag("tx_sheet_jump_scan_bill")
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // v4.2 Scan Bill / Receipt OCR Bar (Camera FileProvider + Gallery Photo Picker)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.38f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("tx_scan_bill_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ReceiptLong,
+                                contentDescription = stringResource(R.string.ocr_scan_bill_btn),
+                                tint = Color(0xFFF59E0B),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.ocr_scan_bill_btn),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (isScanningReceipt) {
+                                        stringResource(R.string.ocr_scanning)
+                                    } else {
+                                        stringResource(R.string.ocr_scan_bill_sub)
+                                    },
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (isScanningReceipt) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = Color(0xFFF59E0B)
+                            )
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                AssistChip(
+                                    onClick = { launchReceiptCamera() },
+                                    label = {
+                                        Text(
+                                            text = stringResource(R.string.ocr_camera),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.PhotoCamera,
+                                            contentDescription = stringResource(R.string.ocr_camera),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("tx_ocr_camera_btn")
+                                )
+                                AssistChip(
+                                    onClick = { launchReceiptGallery() },
+                                    label = {
+                                        Text(
+                                            text = stringResource(R.string.ocr_gallery),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.PhotoLibrary,
+                                            contentDescription = stringResource(R.string.ocr_gallery),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("tx_ocr_gallery_btn")
+                                )
+                            }
+                        }
+                    }
+
+                    if (receiptLocalFileName.isNotBlank() || receiptCloudUrl.isNotBlank()) {
+                        val previewFile = remember(receiptLocalFileName) {
+                            if (receiptLocalFileName.isNotBlank()) {
+                                ImageCompressorUtil.getAttachmentFile(
+                                    context,
+                                    OfflineMediaSyncWorker.MODULE_RECEIPTS,
+                                    receiptLocalFileName
+                                )
+                            } else null
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surface)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            val painterModel: Any? = previewFile ?: receiptCloudUrl.takeIf { it.isNotBlank() }
+                            if (painterModel != null) {
+                                Image(
+                                    painter = rememberAsyncImagePainter(model = painterModel),
+                                    contentDescription = stringResource(R.string.ocr_receipt_attached, receiptSizeLabel.ifBlank { "Cloud" }),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    R.string.ocr_receipt_attached,
+                                    receiptSizeLabel.ifBlank { "OK" }
+                                ),
+                                color = Color(0xFF10B981),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            TextButton(
+                                onClick = {
+                                    receiptLocalFileName = ""
+                                    receiptCloudUrl = ""
+                                    receiptSizeLabel = ""
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.ocr_remove_receipt),
+                                    color = Color(0xFFEF4444),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Amount Input Card
             Surface(
@@ -739,26 +1157,23 @@ fun AddTransactionBottomSheet(
                         } else {
                             selectedAccount
                         }
-                        val parsedOdo = if (isFuelCategory) fuelOdoText.toDoubleOrNull() else null
-                        val parsedQty = if (isFuelCategory) fuelQtyText.toDoubleOrNull() else null
-                        val parsedVehicle = if (isFuelCategory && fuelVehicleText.isNotBlank()) fuelVehicleText.trim() else null
-                        onSave(
-                            editingTx?.id,
-                            amt,
-                            selectedType,
-                            selectedCategory,
-                            noteText,
-                            finalAccount,
-                            dateText,
-                            selectedScope,
-                            tagsText,
-                            locationText,
-                            remarksText,
-                            parsedVehicle,
-                            parsedOdo,
-                            parsedQty,
-                            fuelUnit
-                        )
+                        val foundDup = if (editingTx == null && isDuplicateAlertAllowed && existingTransactions.isNotEmpty()) {
+                            DuplicateDetector.findDuplicate(
+                                existingTransactions = existingTransactions,
+                                amount = amt,
+                                date = dateText,
+                                type = selectedType,
+                                account = finalAccount,
+                                note = noteText,
+                                excludeId = editingTx?.id
+                            )
+                        } else null
+
+                        if (foundDup != null) {
+                            duplicateMatch = foundDup
+                        } else {
+                            commitSave(amt)
+                        }
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = saveBtnColor),
@@ -834,6 +1249,96 @@ fun AddTransactionBottomSheet(
                 isCategoryDropdownExpanded = false
             },
             onDismiss = { isCategoryDropdownExpanded = false }
+        )
+    }
+
+    // v4.2 Duplicate Entry Alert Dialog (Cancel / View Existing / Save Anyway)
+    duplicateMatch?.let { dup ->
+        AlertDialog(
+            onDismissRequest = { duplicateMatch = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.WarningAmber,
+                    contentDescription = stringResource(R.string.dup_title),
+                    tint = Color(0xFFF59E0B)
+                )
+            },
+            title = {
+                Text(
+                    text = stringResource(R.string.dup_title),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(
+                        R.string.dup_desc,
+                        MoneyAndDateUtils.formatInrSmart(dup.amount),
+                        dup.date,
+                        dup.note.ifBlank { dup.category },
+                        dup.account
+                    ),
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val amt = amountText.toDoubleOrNull()
+                        duplicateMatch = null
+                        if (amt != null && amt > 0.0) {
+                            commitSave(amt)
+                        }
+                    },
+                    modifier = Modifier.testTag("dup_save_anyway_btn")
+                ) {
+                    Text(stringResource(R.string.dup_save_anyway))
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = { duplicateMatch = null },
+                        modifier = Modifier.testTag("dup_cancel_btn")
+                    ) {
+                        Text(stringResource(R.string.dup_cancel))
+                    }
+                    TextButton(
+                        onClick = {
+                            val target = dup
+                            duplicateMatch = null
+                            if (onViewExistingTransaction != null) {
+                                onViewExistingTransaction(target)
+                            } else {
+                                viewingExistingTx = target
+                            }
+                        },
+                        modifier = Modifier.testTag("dup_view_existing_btn")
+                    ) {
+                        Text(stringResource(R.string.dup_view_existing))
+                    }
+                }
+            }
+        )
+    }
+
+    viewingExistingTx?.let { existing ->
+        AlertDialog(
+            onDismissRequest = { viewingExistingTx = null },
+            title = { Text(stringResource(R.string.dup_existing_detail_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${existing.type}: ${MoneyAndDateUtils.formatInrSmart(existing.amount)}", fontWeight = FontWeight.Bold)
+                    Text("${existing.category} • ${existing.account}")
+                    Text("Date: ${existing.date}")
+                    if (existing.note.isNotBlank()) Text("Note: ${existing.note}")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewingExistingTx = null }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            }
         )
     }
 }

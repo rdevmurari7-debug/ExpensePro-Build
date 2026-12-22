@@ -56,12 +56,19 @@ class OfflineMediaSyncWorker(
                 val collectionName = when (module) {
                     MODULE_WARRANTY -> "warranty_items"
                     MODULE_VEHICLE_DOCS -> "vehicle_docs"
+                    MODULE_SUBSCRIPTION_LOGOS -> "subscriptions"
+                    MODULE_RECEIPTS -> "transactions"
                     else -> null
                 }
                 if (collectionName != null) {
+                    val fields = when (module) {
+                        MODULE_SUBSCRIPTION_LOGOS -> mapOf("cloudUrl" to downloadUrl, "customLogoCloudUrl" to downloadUrl)
+                        MODULE_RECEIPTS -> mapOf("receiptCloudUrl" to downloadUrl, "cloudUrl" to downloadUrl)
+                        else -> mapOf("cloudUrl" to downloadUrl)
+                    }
                     db.collection("users").document(user.uid)
                         .collection(collectionName).document(itemId)
-                        .set(mapOf("cloudUrl" to downloadUrl), SetOptions.merge())
+                        .set(fields, SetOptions.merge())
                         .await()
                 }
             }
@@ -76,6 +83,8 @@ class OfflineMediaSyncWorker(
         private const val TAG = "OfflineMediaSyncWorker"
         const val MODULE_WARRANTY = "warranty"
         const val MODULE_VEHICLE_DOCS = "vehicle_docs"
+        const val MODULE_SUBSCRIPTION_LOGOS = "subscription_logos"
+        const val MODULE_RECEIPTS = "receipts"
         const val MODULE_ADMIN_QR = "admin_qr"
 
         private const val KEY_MODULE = "module"

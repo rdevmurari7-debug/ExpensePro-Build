@@ -52,6 +52,8 @@ service cloud.firestore {
              (!('addedByName' in data) || (data.addedByName is string && data.addedByName.size() <= 100)) &&
              (!('addedBy' in data) || (data.addedBy is string && data.addedBy.size() <= 100)) &&
              (!('familyCode' in data) || (data.familyCode is string && data.familyCode.size() <= 40)) &&
+             (!('receiptLocalFileName' in data) || (data.receiptLocalFileName is string && data.receiptLocalFileName.size() <= 160)) &&
+             (!('receiptCloudUrl' in data) || (data.receiptCloudUrl is string && data.receiptCloudUrl.size() <= 800)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -419,6 +421,17 @@ service cloud.firestore {
                          isValidTransaction(incoming());
 
         allow delete: if isOwner(userId) && isValidId(transactionId);
+      }
+
+      // FCM Push Tokens Subcollection (owner read/write/delete, admin read)
+      match /fcmTokens/{tokenId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create, update: if isOwner(userId) &&
+                                 incoming().token is string &&
+                                 incoming().token.size() > 0 &&
+                                 incoming().token.size() <= 512 &&
+                                 (!('platform' in incoming()) || incoming().platform == 'android');
+        allow delete: if isOwner(userId) || isAdmin();
       }
 
       // Budgets Subcollection

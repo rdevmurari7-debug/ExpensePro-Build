@@ -226,6 +226,18 @@ class ExpenseRepository(
         firestoreSyncManager.deleteQuickTemplateFromCloud(id)
     }
 
+    fun refreshHomeWidget() {
+        firestoreSyncManager.updateHomeWidgetFromTransactions()
+    }
+
+    fun saveFcmToken(token: String) {
+        firestoreSyncManager.saveFcmTokenToCloud(token)
+    }
+
+    fun deleteFcmToken(token: String) {
+        firestoreSyncManager.deleteFcmTokenFromCloud(token)
+    }
+
     fun saveRecurringEntry(entry: RecurringEntry) {
         firestoreSyncManager.uploadRecurringEntry(entry)
     }

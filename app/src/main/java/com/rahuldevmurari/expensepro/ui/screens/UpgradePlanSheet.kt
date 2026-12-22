@@ -71,6 +71,12 @@ internal fun localizedFeatureLabel(key: String): String = when (key) {
     FeatureKeys.CREDIT_CARD_BILLS -> stringResource(R.string.feature_label_credit_card_bills)
     FeatureKeys.VEHICLE_DOCS -> stringResource(R.string.feature_label_vehicle_docs)
     FeatureKeys.CA_TAX_REPORT -> stringResource(R.string.feature_label_ca_tax_report)
+    FeatureKeys.BILL_OCR -> stringResource(R.string.feature_label_bill_ocr)
+    FeatureKeys.BANK_STATEMENT_IMPORT -> stringResource(R.string.feature_label_bank_import)
+    FeatureKeys.DUPLICATE_ALERT -> stringResource(R.string.feature_label_duplicate_alert)
+    FeatureKeys.HOME_WIDGET -> stringResource(R.string.feature_label_home_widget)
+    FeatureKeys.BRAND_LOGO_CATALOG -> stringResource(R.string.feature_label_brand_logos)
+    FeatureKeys.GLOBAL_SEARCH -> stringResource(R.string.feature_label_global_search)
     else -> FeatureKeys.displayLabel(key)
 }
 

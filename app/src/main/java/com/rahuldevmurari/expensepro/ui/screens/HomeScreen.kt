@@ -102,6 +102,7 @@ fun HomeScreen(
                 userName = userName,
                 notificationCount = totalAlertsCount,
                 onEditUserName = { newName -> viewModel.updateUserName(newName) },
+                onSearchClick = { viewModel.openGlobalSearch(true) },
                 onInstallClick = { viewModel.openInstallApkDialog() },
                 onHelpClick = { viewModel.navigateTo("help") },
                 onNotificationClick = { viewModel.navigateTo("notifications") }
@@ -168,266 +169,81 @@ fun HomeScreen(
             )
         }
 
-        // Quick 1-Tap Udhaar / Hisab-Kitab Access Card
-        item(key = "home_udhaar_quick_card") {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.45f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .clickable { viewModel.navigateTo("udhaar") }
-                    .testTag("home_udhaar_quick_card")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF10B981).copy(alpha = 0.16f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Handshake,
-                                contentDescription = stringResource(R.string.settings_udhaar_title),
-                                tint = Color(0xFF10B981),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.settings_udhaar_title),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (pendingUdhaarCount > 0) {
-                                    stringResource(R.string.home_udhaar_pending_sub, pendingUdhaarCount)
-                                } else {
-                                    stringResource(R.string.settings_udhaar_sub)
-                                },
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (pendingUdhaarCount > 0) {
-                            Surface(
-                                color = Color(0xFF10B981).copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(
-                                    text = "$pendingUdhaarCount",
-                                    color = Color(0xFF10B981),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = Color(0xFF10B981)
-                        )
-                    }
-                }
-            }
-        }
-
-        // Dashboard 2x2 Grid
-        item(key = "dashboard_grid") {
+        // Compact 2x2 Quick Hub Grid
+        item(key = "quick_hub_grid") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Text(
+                    text = stringResource(R.string.hub_quick_section_label),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    DashboardStatCard(
+                    QuickHubTile(
+                        title = stringResource(R.string.hub_udhaar_split),
+                        subtitle = if (pendingUdhaarCount > 0) {
+                            stringResource(R.string.hub_udhaar_split_sub, pendingUdhaarCount)
+                        } else {
+                            stringResource(R.string.hub_udhaar_split_clear)
+                        },
+                        icon = Icons.Default.Handshake,
+                        accent = Color(0xFF10B981),
+                        badgeCount = pendingUdhaarCount,
+                        onClick = { viewModel.navigateTo("udhaar") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_hub_udhaar")
+                    )
+                    QuickHubTile(
                         title = stringResource(R.string.home_savings_gullak),
+                        subtitle = stringResource(R.string.hub_gullak_sub, savingsGoals.size),
                         icon = Icons.Default.Savings,
-                        count = savingsGoals.size,
-                        subtitle = stringResource(R.string.home_savings_gullak_sub),
+                        accent = Color(0xFFF59E0B),
+                        badgeCount = savingsGoals.size,
                         onClick = { viewModel.navigateTo("goals") },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_hub_gullak")
                     )
-                    DashboardStatCard(
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    QuickHubTile(
                         title = stringResource(R.string.home_smart_folder),
+                        subtitle = stringResource(R.string.hub_smart_folder_sub),
                         icon = Icons.Default.FolderSpecial,
-                        count = 5,
-                        subtitle = stringResource(R.string.home_smart_folder_sub),
+                        accent = Color(0xFF0EA5E9),
+                        badgeCount = 5,
                         onClick = { viewModel.navigateTo("smart_folder") },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_hub_smart_folder")
                     )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    DashboardStatCard(
-                        title = stringResource(R.string.home_categories),
-                        icon = Icons.Default.Category,
-                        count = metrics.categoryTotals.size,
-                        subtitle = if (metrics.categoryTotals.isNotEmpty()) stringResource(R.string.home_categories_tracked) else stringResource(R.string.home_categories_empty),
-                        onClick = { viewModel.navigateTo("categories") },
-                        modifier = Modifier.weight(1f)
+                    QuickHubTile(
+                        title = stringResource(R.string.home_partner_family),
+                        subtitle = stringResource(R.string.hub_family_sub, familyMembers.size),
+                        icon = Icons.Default.People,
+                        accent = Color(0xFF8B5CF6),
+                        badgeCount = familyMembers.size,
+                        onClick = { viewModel.navigateTo("partner") },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("home_hub_family")
                     )
-                    DashboardStatCard(
-                        title = stringResource(R.string.home_budgets),
-                        icon = Icons.Default.PieChart,
-                        count = budgets.size,
-                        subtitle = stringResource(R.string.home_budgets_sub),
-                        onClick = { viewModel.navigateTo("budgets") },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    DashboardStatCard(
-                        title = stringResource(R.string.home_merchants),
-                        icon = Icons.Default.Storefront,
-                        count = metrics.merchantTotals.size,
-                        subtitle = stringResource(R.string.home_merchants_sub),
-                        onClick = { viewModel.navigateTo("merchants") },
-                        modifier = Modifier.weight(1f)
-                    )
-                    DashboardStatCard(
-                        title = stringResource(R.string.home_accounts),
-                        icon = Icons.Default.AccountBalanceWallet,
-                        count = 3,
-                        subtitle = stringResource(R.string.home_accounts_sub),
-                        onClick = { viewModel.navigateTo("accounts") },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TopExpenseCard(
-                        category = metrics.topExpenseCategory,
-                        amount = metrics.topExpenseAmount,
-                        onClick = { viewModel.navigateTo("categories") },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-        }
-
-        // Calendar View
-        item(key = "calendar_view") {
-            CalendarGridCard(
-                calendar = filterCalendar,
-                transactions = metrics.monthTransactions,
-                onDayClick = { day ->
-                    viewModel.setSelectedDayForTx(day)
-                }
-            )
-        }
-
-        // Upcoming and Partner Row
-        item(key = "upcoming_partner_row") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                DashboardStatCard(
-                    title = stringResource(R.string.home_upcoming),
-                    icon = Icons.Default.Schedule,
-                    count = upcoming.size,
-                    subtitle = stringResource(R.string.home_upcoming_sub),
-                    onClick = { viewModel.navigateTo("upcoming") },
-                    modifier = Modifier.weight(1f)
-                )
-                DashboardStatCard(
-                    title = stringResource(R.string.home_partner_family),
-                    icon = Icons.Default.People,
-                    count = familyMembers.size,
-                    subtitle = stringResource(R.string.home_partner_family_sub),
-                    onClick = { viewModel.navigateTo("partner") },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // Loans & EMIs Row
-        item(key = "loans_and_help_row") {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(16.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp)
-                    .clickable { viewModel.navigateTo("loans") }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AccountBalance,
-                            contentDescription = null,
-                            tint = Color(0xFF2563EB),
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Column {
-                            Text(stringResource(R.string.home_loans_emis), color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text(stringResource(R.string.home_loans_active_sub, loans.size), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp)
-                        }
-                    }
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        Text(
-                            text = "${loans.size}",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
                 }
             }
         }
@@ -438,7 +254,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(top = 16.dp, bottom = 8.dp),
+                    .padding(top = 12.dp, bottom = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -508,5 +324,78 @@ fun HomeScreen(
             onDelete = { id -> viewModel.deleteQuickTemplate(id) },
             onDismiss = { showManageTemplates = false }
         )
+    }
+}
+
+@Composable
+private fun QuickHubTile(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    badgeCount: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 11.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (badgeCount > 0) {
+                Surface(
+                    color = accent.copy(alpha = 0.15f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = if (badgeCount > 99) "99+" else "$badgeCount",
+                        color = accent,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
     }
 }

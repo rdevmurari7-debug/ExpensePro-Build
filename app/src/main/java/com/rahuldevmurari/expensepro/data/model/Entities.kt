@@ -12,7 +12,9 @@ data class TransactionEntity(
     val tags: String = "",
     val location: String = "",
     val remarks: String = "",
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val receiptLocalFileName: String = "",
+    val receiptCloudUrl: String = ""
 )
 
 data class BudgetEntity(
@@ -31,7 +33,17 @@ data class SubscriptionEntity(
     val startDate: String,
     val endDate: String,
     val reminder: Boolean = true,
-    val scope: String = "personal"
+    val scope: String = "personal",
+    val brandId: String = "",
+    val brandDomain: String = "",
+    val category: String = "",
+    val planName: String = "",
+    val customDays: Int = 0,
+    val paymentAccount: String = "Bank",
+    val notes: String = "",
+    val customLogoLocalPath: String = "",
+    val customLogoCloudUrl: String = "",
+    val lastPaidDate: String = ""
 )
 
 data class LoanEntity(

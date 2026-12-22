@@ -172,7 +172,9 @@ class RecurringAndAlertsWorker(
             for (doc in subSnap.documents) {
                 val endStr = doc.getString("endDate") ?: continue
                 val daysLeft = WarrantyVaultHelper.daysUntilExpiry(endStr).toInt()
-                if (daysLeft == 0 || daysLeft == 1 || daysLeft == 3) {
+                val reminderEnabled = doc.getBoolean("reminder") ?: true
+                if (!reminderEnabled) continue
+                if (daysLeft == 0 || daysLeft == 1 || daysLeft == 3 || daysLeft == 7) {
                     val subId = doc.getString("id") ?: doc.id
                     val key = "${ReminderAlarmReceiver.MODULE_SUBSCRIPTION}_${subId}_$daysLeft"
                     if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
@@ -472,9 +474,10 @@ class RescheduleAllRemindersWorker(
                 val name = doc.getString("name") ?: continue
                 val endDate = doc.getString("endDate") ?: continue
                 val amt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
-                val cycle = (doc.get("cycleMonths") as? Number)?.toInt() ?: 1
+                val cycle = ((doc.get("billingCycleMonths") ?: doc.get("cycleMonths")) as? Number)?.toInt() ?: 1
                 val label = doc.getString("cycleLabel") ?: "Monthly"
                 val start = doc.getString("startDate").orEmpty()
+                val reminder = doc.getBoolean("reminder") ?: true
                 ExpenseWorkScheduler.scheduleSubscriptionReminders(
                     ctx,
                     SubscriptionEntity(
@@ -484,7 +487,8 @@ class RescheduleAllRemindersWorker(
                         cycleMonths = cycle,
                         cycleLabel = label,
                         startDate = start,
-                        endDate = endDate
+                        endDate = endDate,
+                        reminder = reminder
                     )
                 )
             }
@@ -822,6 +826,7 @@ object ExpenseWorkScheduler {
     private val CREDIT_CARD_REMINDER_OFFSETS_DAYS = listOf(7, 3, 1, 0)
     private val VEHICLE_DOC_REMINDER_OFFSETS_DAYS = listOf(15, 7, 3, 1, 0)
     private val BILL_REMINDER_OFFSETS_DAYS = listOf(3, 1, 0)
+    private val SUBSCRIPTION_REMINDER_OFFSETS_DAYS = listOf(7, 3, 1, 0)
     private val UDHAAR_OVERDUE_OFFSETS_DAYS = listOf(7, 15)
 
     private fun warrantyWorkTag(warrantyId: String): String = "warranty_reminder_$warrantyId"
@@ -1255,13 +1260,13 @@ object ExpenseWorkScheduler {
         }
     }
 
-    // --- 5. Subscriptions (3, 1, 0 days before renewal) ---
+    // --- 5. Subscriptions (7, 3, 1, 0 days before renewal) ---
 
     fun scheduleSubscriptionReminders(context: Context, sub: SubscriptionEntity) {
         try {
             val appCtx = context.applicationContext ?: context
             cancelSubscriptionReminders(appCtx, sub.id)
-            if (sub.endDate.isNotBlank()) {
+            if (sub.reminder && sub.endDate.isNotBlank()) {
                 scheduleDateBeforeOffsets(
                     appCtx = appCtx,
                     module = ReminderAlarmReceiver.MODULE_SUBSCRIPTION,
@@ -1270,7 +1275,7 @@ object ExpenseWorkScheduler {
                     subText = sub.cycleLabel,
                     targetIsoDate = sub.endDate,
                     amount = sub.amount,
-                    offsetsDays = BILL_REMINDER_OFFSETS_DAYS
+                    offsetsDays = SUBSCRIPTION_REMINDER_OFFSETS_DAYS
                 )
             }
         } catch (t: Throwable) {
@@ -1281,7 +1286,7 @@ object ExpenseWorkScheduler {
     fun cancelSubscriptionReminders(context: Context, subId: String) {
         try {
             val appCtx = context.applicationContext ?: context
-            BILL_REMINDER_OFFSETS_DAYS.forEach { d ->
+            SUBSCRIPTION_REMINDER_OFFSETS_DAYS.forEach { d ->
                 cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_SUBSCRIPTION, subId, d)
             }
             NotificationHelper.cancelSubscriptionNotifications(appCtx, subId)

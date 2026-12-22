@@ -570,7 +570,18 @@ object BackupRestoreManager {
                 cycleMonths = o.optInt("cycleMonths", 1),
                 cycleLabel = o.optString("cycleLabel", "Monthly"),
                 startDate = o.optString("startDate", ""),
-                endDate = o.optString("endDate", "")
+                endDate = o.optString("endDate", ""),
+                reminder = o.optBoolean("reminder", true),
+                brandId = o.optString("brandId", ""),
+                brandDomain = o.optString("brandDomain", ""),
+                category = o.optString("category", ""),
+                planName = o.optString("planName", ""),
+                customDays = o.optInt("customDays", 0),
+                paymentAccount = o.optString("paymentAccount", "Bank").ifBlank { "Bank" },
+                notes = o.optString("notes", ""),
+                customLogoLocalPath = o.optString("customLogoLocalPath", ""),
+                customLogoCloudUrl = o.optString("customLogoCloudUrl", ""),
+                lastPaidDate = o.optString("lastPaidDate", "")
             )
         }
         return seen.values.toList()

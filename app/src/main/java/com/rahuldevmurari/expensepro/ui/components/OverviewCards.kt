@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -29,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -121,6 +123,7 @@ fun ExpenseTopBar(
     userName: String = "User",
     notificationCount: Int = 0,
     onEditUserName: ((String) -> Unit)? = null,
+    onSearchClick: (() -> Unit)? = null,
     onInstallClick: (() -> Unit)? = null,
     onHelpClick: (() -> Unit)? = null,
     onNotificationClick: () -> Unit
@@ -197,6 +200,18 @@ fun ExpenseTopBar(
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onSearchClick != null) {
+                IconButton(
+                    onClick = onSearchClick,
+                    modifier = Modifier.testTag("home_search_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = stringResource(R.string.gs_search_cd),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
             if (onHelpClick != null) {
                 IconButton(onClick = onHelpClick) {
                     Icon(

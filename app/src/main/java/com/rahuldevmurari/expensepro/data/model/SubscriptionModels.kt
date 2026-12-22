@@ -24,6 +24,25 @@ object FeatureKeys {
     const val CREDIT_CARD_BILLS = "creditCardBills"
     const val VEHICLE_DOCS = "vehicleDocs"
     const val CA_TAX_REPORT = "caTaxReport"
+    const val BILL_OCR = "billOcr"
+    const val BANK_STATEMENT_IMPORT = "bankStatementImport"
+    const val DUPLICATE_ALERT = "duplicateAlert"
+    const val HOME_WIDGET = "homeWidget"
+    const val BRAND_LOGO_CATALOG = "brandLogoCatalog"
+    const val GLOBAL_SEARCH = "globalSearch"
+
+    /**
+     * Newly introduced v4.2 keys default to enabled when absent from older
+     * Firestore `app_config/plans` documents so existing users are never locked out.
+     */
+    val DEFAULT_ENABLED_WHEN_MISSING = setOf(
+        BILL_OCR,
+        BANK_STATEMENT_IMPORT,
+        DUPLICATE_ALERT,
+        HOME_WIDGET,
+        BRAND_LOGO_CATALOG,
+        GLOBAL_SEARCH
+    )
 
     val ALL_ORDERED = listOf(
         FAMILY_SYNC,
@@ -37,7 +56,13 @@ object FeatureKeys {
         WARRANTY_VAULT,
         CREDIT_CARD_BILLS,
         VEHICLE_DOCS,
-        CA_TAX_REPORT
+        CA_TAX_REPORT,
+        BILL_OCR,
+        BANK_STATEMENT_IMPORT,
+        DUPLICATE_ALERT,
+        HOME_WIDGET,
+        BRAND_LOGO_CATALOG,
+        GLOBAL_SEARCH
     )
 
     fun displayLabel(key: String): String = when (key) {
@@ -53,6 +78,12 @@ object FeatureKeys {
         CREDIT_CARD_BILLS -> "Credit Card Bill Tracker"
         VEHICLE_DOCS -> "Vehicle Docs OCR & Mileage"
         CA_TAX_REPORT -> "CA / Tax Financial Year Report"
+        BILL_OCR -> "Bill / Receipt OCR Scanner"
+        BANK_STATEMENT_IMPORT -> "Bank Statement PDF / CSV Import"
+        DUPLICATE_ALERT -> "Duplicate Entry Alert"
+        HOME_WIDGET -> "Privacy-Safe Home Widget"
+        BRAND_LOGO_CATALOG -> "Subscription Brand Logo Catalog"
+        GLOBAL_SEARCH -> "Global Quick Search"
         else -> key
     }
 }
@@ -79,7 +110,9 @@ data class CustomPlan(
     val orderIndex: Int = 0,
     val features: Map<String, Boolean> = emptyMap()
 ) {
-    fun hasFeature(featureKey: String): Boolean = features[featureKey] == true
+    fun hasFeature(featureKey: String): Boolean {
+        return features[featureKey] ?: (featureKey in FeatureKeys.DEFAULT_ENABLED_WHEN_MISSING)
+    }
 }
 
 data class AppSubscriptionConfig(
@@ -174,7 +207,13 @@ data class AppSubscriptionConfig(
                     FeatureKeys.WARRANTY_VAULT to false,
                     FeatureKeys.CREDIT_CARD_BILLS to false,
                     FeatureKeys.VEHICLE_DOCS to false,
-                    FeatureKeys.CA_TAX_REPORT to false
+                    FeatureKeys.CA_TAX_REPORT to false,
+                    FeatureKeys.BILL_OCR to true,
+                    FeatureKeys.BANK_STATEMENT_IMPORT to true,
+                    FeatureKeys.DUPLICATE_ALERT to true,
+                    FeatureKeys.HOME_WIDGET to true,
+                    FeatureKeys.BRAND_LOGO_CATALOG to true,
+                    FeatureKeys.GLOBAL_SEARCH to true
                 )
             ),
             CustomPlan(
@@ -199,7 +238,13 @@ data class AppSubscriptionConfig(
                     FeatureKeys.WARRANTY_VAULT to false,
                     FeatureKeys.CREDIT_CARD_BILLS to false,
                     FeatureKeys.VEHICLE_DOCS to false,
-                    FeatureKeys.CA_TAX_REPORT to false
+                    FeatureKeys.CA_TAX_REPORT to false,
+                    FeatureKeys.BILL_OCR to true,
+                    FeatureKeys.BANK_STATEMENT_IMPORT to true,
+                    FeatureKeys.DUPLICATE_ALERT to true,
+                    FeatureKeys.HOME_WIDGET to true,
+                    FeatureKeys.BRAND_LOGO_CATALOG to true,
+                    FeatureKeys.GLOBAL_SEARCH to true
                 )
             ),
             CustomPlan(
@@ -228,7 +273,13 @@ data class AppSubscriptionConfig(
             FeatureKeys.WARRANTY_VAULT to listOf(AdminConfig.PLAN_GOLD),
             FeatureKeys.CREDIT_CARD_BILLS to listOf(AdminConfig.PLAN_GOLD),
             FeatureKeys.VEHICLE_DOCS to listOf(AdminConfig.PLAN_GOLD),
-            FeatureKeys.CA_TAX_REPORT to listOf(AdminConfig.PLAN_GOLD)
+            FeatureKeys.CA_TAX_REPORT to listOf(AdminConfig.PLAN_GOLD),
+            FeatureKeys.BILL_OCR to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.BANK_STATEMENT_IMPORT to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.DUPLICATE_ALERT to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.HOME_WIDGET to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.BRAND_LOGO_CATALOG to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD),
+            FeatureKeys.GLOBAL_SEARCH to listOf(AdminConfig.PLAN_FREE, AdminConfig.PLAN_SILVER, AdminConfig.PLAN_GOLD)
         )
 
         fun deriveMatrixFromPlans(plans: List<CustomPlan>): Map<String, List<String>> {
