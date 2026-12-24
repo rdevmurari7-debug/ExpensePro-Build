@@ -55,7 +55,9 @@ private enum class SearchModule(val labelRes: Int, val color: Color) {
     REFUNDS(R.string.gs_filter_refunds, Color(0xFFF59E0B)),
     BYAJ(R.string.gs_filter_byaj, Color(0xFF7C3AED)),
     SINKING(R.string.gs_filter_sinking, Color(0xFF0F766E)),
-    MEDICAL(R.string.gs_filter_medical, Color(0xFFBE123C))
+    MEDICAL(R.string.gs_filter_medical, Color(0xFFBE123C)),
+    LOANS(R.string.gs_filter_loans, Color(0xFF2563EB)),
+    UPCOMING(R.string.gs_filter_upcoming, Color(0xFF10B981))
 }
 
 private data class GlobalSearchResult(
@@ -99,15 +101,28 @@ fun GlobalSearchSheet(
     val byajEntries by viewModel.byajEntries.collectAsState()
     val sinkingFunds by viewModel.sinkingFunds.collectAsState()
     val medicalBills by viewModel.medicalBills.collectAsState()
+    val loans by viewModel.loans.collectAsState()
+    val upcoming by viewModel.upcoming.collectAsState()
 
     LaunchedEffect(Unit) {
         delay(120L)
         runCatching { focusRequester.requestFocus() }
     }
 
-    val normalizedQuery = query.trim().lowercase()
+    var debouncedQuery by remember { mutableStateOf("") }
+    LaunchedEffect(query) {
+        val trimmed = query.trim().lowercase()
+        if (trimmed.isEmpty()) {
+            debouncedQuery = ""
+        } else {
+            delay(200L)
+            debouncedQuery = trimmed
+        }
+    }
+    val normalizedQuery = debouncedQuery
 
-    val allResults = remember(
+    val allResults by produceState(
+        initialValue = emptyList<GlobalSearchResult>(),
         normalizedQuery,
         transactions,
         udhaarList,
@@ -124,8 +139,11 @@ fun GlobalSearchSheet(
         refundWatchlist,
         byajEntries,
         sinkingFunds,
-        medicalBills
+        medicalBills,
+        loans,
+        upcoming
     ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         if (normalizedQuery.isEmpty()) {
             emptyList()
         } else {
@@ -496,7 +514,70 @@ fun GlobalSearchSheet(
                 }
             }
 
+            // 17. Loans & EMIs (all v4.4 fields)
+            loans.forEach { loan ->
+                val amtStr = MoneyAndDateUtils.formatEditableDecimal(loan.effectiveRemainingPrincipal)
+                val emiStr = MoneyAndDateUtils.formatEditableDecimal(loan.emi)
+                if (matches(
+                        loan.name,
+                        loan.type,
+                        loan.bankName,
+                        loan.loanAccountNumber,
+                        loan.nextDueDate,
+                        loan.paymentAccount,
+                        loan.notes,
+                        amtStr,
+                        emiStr
+                    )
+                ) {
+                    val sub = listOfNotNull(
+                        loan.type.takeIf { it.isNotBlank() },
+                        loan.bankName.takeIf { it.isNotBlank() },
+                        "EMI ${formatInr(loan.emi)}"
+                    ).joinToString(" • ")
+                    out.add(
+                        GlobalSearchResult(
+                            key = "loan_${loan.id}",
+                            module = SearchModule.LOANS,
+                            title = loan.name,
+                            subtitle = sub,
+                            trailingText = formatInr(loan.effectiveRemainingPrincipal),
+                            trailingColor = Color(0xFF2563EB),
+                            icon = Icons.Default.AccountBalance,
+                            onClick = {
+                                onDismiss()
+                                viewModel.navigateTo("loans")
+                            }
+                        )
+                    )
+                }
+            }
+
+            // 18. Custom Upcoming Payments (all v4.4 fields)
+            upcoming.forEach { u ->
+                val amtStr = MoneyAndDateUtils.formatEditableDecimal(u.amount)
+                if (matches(u.desc, u.category, u.account, u.frequency, u.direction, u.status, u.dueDate, u.notes, amtStr)) {
+                    val isIncoming = u.direction.equals("Incoming", ignoreCase = true) || u.status.equals("Expected", ignoreCase = true)
+                    out.add(
+                        GlobalSearchResult(
+                            key = "upc_${u.id}",
+                            module = SearchModule.UPCOMING,
+                            title = u.desc,
+                            subtitle = "${u.category} • Due ${u.dueDate} • ${u.frequency}",
+                            trailingText = (if (isIncoming) "+" else "") + formatInr(u.amount),
+                            trailingColor = if (isIncoming) Color(0xFF059669) else Color(0xFF10B981),
+                            icon = Icons.Default.Event,
+                            onClick = {
+                                onDismiss()
+                                viewModel.navigateTo("upcoming")
+                            }
+                        )
+                    )
+                }
+            }
+
             out
+        }
         }
     }
 
@@ -729,7 +810,11 @@ fun GlobalSearchSheet(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(items = visibleResults, key = { it.key }) { item ->
+                    items(
+                        items = visibleResults,
+                        key = { it.key },
+                        contentType = { it.module.name }
+                    ) { item ->
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
                             shape = RoundedCornerShape(14.dp),

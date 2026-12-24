@@ -356,11 +356,14 @@ object MoneyAndDateUtils {
      * secondary tie-breaker: createdAt/timestamp DESC, then id DESC.
      */
     fun sortTransactionsDescending(list: List<TransactionEntity>): List<TransactionEntity> {
-        return list.sortedWith(
-            compareByDescending<TransactionEntity> { parseToEpochDay(it.date, it.timestamp) }
-                .thenByDescending { it.timestamp }
-                .thenByDescending { it.id }
-        )
+        if (list.size <= 1) return list
+        return list.map { it to FormatUtils.cachedEpochDay(it.date, it.timestamp) }
+            .sortedWith(
+                compareByDescending<Pair<TransactionEntity, Long>> { it.second }
+                    .thenByDescending { it.first.timestamp }
+                    .thenByDescending { it.first.id }
+            )
+            .map { it.first }
     }
 
     /**
@@ -368,11 +371,14 @@ object MoneyAndDateUtils {
      * secondary tie-breaker: createdAt/timestamp ASC, then id ASC.
      */
     fun sortTransactionsAscending(list: List<TransactionEntity>): List<TransactionEntity> {
-        return list.sortedWith(
-            compareBy<TransactionEntity> { parseToEpochDay(it.date, it.timestamp) }
-                .thenBy { it.timestamp }
-                .thenBy { it.id }
-        )
+        if (list.size <= 1) return list
+        return list.map { it to FormatUtils.cachedEpochDay(it.date, it.timestamp) }
+            .sortedWith(
+                compareBy<Pair<TransactionEntity, Long>> { it.second }
+                    .thenBy { it.first.timestamp }
+                    .thenBy { it.first.id }
+            )
+            .map { it.first }
     }
 
     /**
@@ -401,7 +407,7 @@ object MoneyAndDateUtils {
         if (periodStartEpochDay == null) return 0.0
         var sum = 0.0
         for (tx in allTransactions) {
-            val day = parseToEpochDay(tx.date, tx.timestamp)
+            val day = FormatUtils.cachedEpochDay(tx.date, tx.timestamp)
             if (day != Long.MIN_VALUE && day < periodStartEpochDay) {
                 sum += signedImpact(tx)
             }

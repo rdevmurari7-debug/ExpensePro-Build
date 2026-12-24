@@ -43,6 +43,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+@Immutable
 private data class DayAggregate(
     val inSum: Double = 0.0,
     val outSum: Double = 0.0,
@@ -108,13 +109,7 @@ fun InteractiveCalendarCard(
     val month = calendar.get(Calendar.MONTH)
 
     val monthLabel = remember(year, month, Locale.getDefault()) {
-        val fmt = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
-        val cal = Calendar.getInstance().apply {
-            set(Calendar.YEAR, year)
-            set(Calendar.MONTH, month)
-            set(Calendar.DAY_OF_MONTH, 1)
-        }
-        fmt.format(cal.time)
+        com.rahuldevmurari.expensepro.util.FormatUtils.formatMonthYear(year, month)
     }
 
     val todayCal = remember { Calendar.getInstance() }

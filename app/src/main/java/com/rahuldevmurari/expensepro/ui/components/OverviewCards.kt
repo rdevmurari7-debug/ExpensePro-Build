@@ -497,6 +497,52 @@ fun NetWorthCard(
 }
 
 @Composable
+fun NetWorthCardDeferred(
+    netWorth: Double,
+    balanceAccount: Double,
+    balanceCash: Double,
+    isBalanceHiddenFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
+    onToggleVisibility: () -> Unit
+) {
+    val isHidden by isBalanceHiddenFlow.collectAsState()
+    NetWorthCard(
+        netWorth = netWorth,
+        balanceAccount = balanceAccount,
+        balanceCash = balanceCash,
+        isBalanceHidden = isHidden,
+        onToggleVisibility = onToggleVisibility
+    )
+}
+
+@Composable
+fun MonthlyFlowCardDeferred(
+    calendar: Calendar,
+    onPrevMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    moneyInAcc: Double,
+    moneyInCash: Double,
+    moneyOutAcc: Double,
+    moneyOutCash: Double,
+    netSaved: Double,
+    isBalanceHiddenFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
+    onToggleVisibility: (() -> Unit)? = null
+) {
+    val isHidden by isBalanceHiddenFlow.collectAsState()
+    MonthlyFlowCard(
+        calendar = calendar,
+        onPrevMonth = onPrevMonth,
+        onNextMonth = onNextMonth,
+        moneyInAcc = moneyInAcc,
+        moneyInCash = moneyInCash,
+        moneyOutAcc = moneyOutAcc,
+        moneyOutCash = moneyOutCash,
+        netSaved = netSaved,
+        isBalanceHidden = isHidden,
+        onToggleVisibility = onToggleVisibility
+    )
+}
+
+@Composable
 fun MonthlyFlowCard(
     calendar: Calendar,
     onPrevMonth: () -> Unit,
@@ -509,8 +555,9 @@ fun MonthlyFlowCard(
     isBalanceHidden: Boolean = true,
     onToggleVisibility: (() -> Unit)? = null
 ) {
-    val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
-    val monthText = monthFormat.format(calendar.time)
+    val monthText = remember(calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), Locale.getDefault()) {
+        com.rahuldevmurari.expensepro.util.FormatUtils.formatMonthYear(calendar)
+    }
     val maskedDots = "••••••"
     val inColor = Color(0xFF10B981)
     val outColor = Color(0xFFEF4444)

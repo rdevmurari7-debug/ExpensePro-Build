@@ -78,9 +78,20 @@ fun FinanceScreen(
     var selectedCalendarDay by remember(calYear, calMonth) { mutableStateOf<Int?>(null) }
     var activeDaySheetDay by remember(calYear, calMonth) { mutableStateOf<Int?>(null) }
 
-    val filteredTxs = remember(
+    var debouncedSearchQuery by remember { mutableStateOf(searchQuery) }
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isBlank()) {
+            debouncedSearchQuery = ""
+        } else {
+            kotlinx.coroutines.delay(200L)
+            debouncedSearchQuery = searchQuery
+        }
+    }
+
+    val filteredTxs by produceState(
+        initialValue = emptyList<com.rahuldevmurari.expensepro.data.model.TransactionEntity>(),
         transactions,
-        searchQuery,
+        debouncedSearchQuery,
         txTypeFilter,
         txAccountFilter,
         financeStartDate,
@@ -89,24 +100,26 @@ fun FinanceScreen(
         calYear,
         calMonth
     ) {
-        MoneyAndDateUtils.sortTransactionsDescending(
-            transactions.filter { tx ->
-                val matchesBase = matchesTransactionFilters(
-                    tx = tx,
-                    query = searchQuery,
-                    typeFilter = txTypeFilter,
-                    accountFilter = txAccountFilter,
-                    startDate = financeStartDate,
-                    endDate = financeEndDate
-                )
-                if (!matchesBase) return@filter false
-                if (showCalendarPreview && financeStartDate.isNullOrBlank() && financeEndDate.isNullOrBlank()) {
-                    MoneyAndDateUtils.matchesYearMonth(tx.date, calYear, calMonth + 1, tx.timestamp)
-                } else {
-                    true
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            MoneyAndDateUtils.sortTransactionsDescending(
+                transactions.filter { tx ->
+                    val matchesBase = matchesTransactionFilters(
+                        tx = tx,
+                        query = debouncedSearchQuery,
+                        typeFilter = txTypeFilter,
+                        accountFilter = txAccountFilter,
+                        startDate = financeStartDate,
+                        endDate = financeEndDate
+                    )
+                    if (!matchesBase) return@filter false
+                    if (showCalendarPreview && financeStartDate.isNullOrBlank() && financeEndDate.isNullOrBlank()) {
+                        MoneyAndDateUtils.matchesYearMonth(tx.date, calYear, calMonth + 1, tx.timestamp)
+                    } else {
+                        true
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     LazyColumn(
@@ -510,7 +523,8 @@ fun FinanceScreen(
             } else {
                 items(
                     items = filteredTxs,
-                    key = { it.id }
+                    key = { it.id },
+                    contentType = { "tx_row" }
                 ) { tx ->
                     TransactionItemCard(
                         transaction = tx,

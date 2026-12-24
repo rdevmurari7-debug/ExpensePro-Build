@@ -227,6 +227,17 @@ object BackupRestoreManager {
                             put("emi", l.emi)
                             put("tenureMonths", l.tenureMonths)
                             put("startDate", l.startDate)
+                            put("bankName", l.bankName)
+                            put("loanAccountNumber", l.loanAccountNumber)
+                            put("remainingPrincipal", l.remainingPrincipal)
+                            put("interestRatePercent", l.interestRatePercent)
+                            put("paidEmis", l.paidEmis)
+                            put("emiDueDay", l.emiDueDay)
+                            put("nextDueDate", l.nextDueDate)
+                            put("paymentAccount", l.paymentAccount)
+                            put("reminderEnabled", l.reminderEnabled)
+                            put("autoAdvanceMonthly", l.autoAdvanceMonthly)
+                            put("notes", l.notes)
                         })
                     }
                 })
@@ -239,6 +250,12 @@ object BackupRestoreManager {
                             put("amount", up.amount)
                             put("dueDate", up.dueDate)
                             put("status", up.status)
+                            put("category", up.category)
+                            put("account", up.account)
+                            put("frequency", up.frequency)
+                            put("direction", up.direction)
+                            put("notes", up.notes)
+                            put("reminderEnabled", up.reminderEnabled)
                         })
                     }
                 })
@@ -840,14 +857,28 @@ object BackupRestoreManager {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id", "").trim().ifBlank { "ln_imp_${System.currentTimeMillis()}_$i" }
+            val totalAmt = o.optDouble("amount", 0.0)
+            val startStr = o.optString("startDate", "")
+            val nextStr = o.optString("nextDueDate", "").ifBlank { startStr }
             seen[id] = LoanEntity(
                 id = id,
                 name = o.optString("name", ""),
                 type = o.optString("type", "Personal Loan"),
-                amount = o.optDouble("amount", 0.0),
+                amount = totalAmt,
                 emi = o.optDouble("emi", 0.0),
                 tenureMonths = o.optInt("tenureMonths", 12),
-                startDate = o.optString("startDate", "")
+                startDate = startStr,
+                bankName = o.optString("bankName", ""),
+                loanAccountNumber = o.optString("loanAccountNumber", ""),
+                remainingPrincipal = if (o.has("remainingPrincipal")) o.optDouble("remainingPrincipal", totalAmt) else totalAmt,
+                interestRatePercent = o.optDouble("interestRatePercent", 0.0),
+                paidEmis = o.optInt("paidEmis", 0),
+                emiDueDay = o.optInt("emiDueDay", 1).coerceIn(1, 31),
+                nextDueDate = nextStr,
+                paymentAccount = o.optString("paymentAccount", "Bank").ifBlank { "Bank" },
+                reminderEnabled = if (o.has("reminderEnabled")) o.optBoolean("reminderEnabled", true) else true,
+                autoAdvanceMonthly = if (o.has("autoAdvanceMonthly")) o.optBoolean("autoAdvanceMonthly", true) else true,
+                notes = o.optString("notes", "")
             )
         }
         return seen.values.toList()
@@ -859,12 +890,21 @@ object BackupRestoreManager {
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id", "").trim().ifBlank { "up_imp_${System.currentTimeMillis()}_$i" }
+            val rawStatus = o.optString("status", "Pending")
             seen[id] = UpcomingEntity(
                 id = id,
                 desc = o.optString("desc", ""),
                 amount = o.optDouble("amount", 0.0),
                 dueDate = o.optString("dueDate", ""),
-                status = o.optString("status", "Pending")
+                status = rawStatus,
+                category = o.optString("category", "Bill").ifBlank { "Bill" },
+                account = o.optString("account", "Bank").ifBlank { "Bank" },
+                frequency = o.optString("frequency", "One-Time").ifBlank { "One-Time" },
+                direction = o.optString("direction", "").ifBlank {
+                    if (rawStatus.equals("Expected", ignoreCase = true)) "Incoming" else "Payable"
+                },
+                notes = o.optString("notes", ""),
+                reminderEnabled = if (o.has("reminderEnabled")) o.optBoolean("reminderEnabled", true) else true
             )
         }
         return seen.values.toList()

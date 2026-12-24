@@ -49,7 +49,6 @@ fun HomeScreen(
     viewModel: ExpenseViewModel
 ) {
     val metrics by viewModel.metrics.collectAsState()
-    val isBalanceHidden by viewModel.isBalanceHidden.collectAsState()
     val filterCalendar by viewModel.filterCalendar.collectAsState()
     val budgets by viewModel.budgets.collectAsState()
     val subscriptions by viewModel.subscriptions.collectAsState()
@@ -90,15 +89,13 @@ fun HomeScreen(
         }
     }
 
-    // Auto-hide revealed balances after 10 seconds; cancels cleanly if toggled hidden early
-    LaunchedEffect(isBalanceHidden) {
-        if (!isBalanceHidden) {
-            delay(10_000L)
-            viewModel.hideBalance()
-        }
-    }
+    // Isolated 10-second auto-hide timer (never triggers HomeScreen recomposition)
+    BalancePrivacyAutoHideHost(
+        isBalanceHiddenFlow = viewModel.isBalanceHidden,
+        onAutoHide = { viewModel.hideBalance() }
+    )
 
-    val pendingUdhaarCount = udhaarList.count { !it.isSettled }
+    val pendingUdhaarCount = remember(udhaarList) { udhaarList.count { !it.isSettled } }
     val totalAlertsCount = upcoming.size + pendingSyncCount + subscriptions.size + pendingUdhaarCount
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -128,18 +125,18 @@ fun HomeScreen(
             )
         }
 
-        item(key = "net_worth") {
-            NetWorthCard(
+        item(key = "net_worth", contentType = "net_worth") {
+            NetWorthCardDeferred(
                 netWorth = metrics.totalNetWorth,
                 balanceAccount = metrics.balanceAccount,
                 balanceCash = metrics.balanceCash,
-                isBalanceHidden = isBalanceHidden,
+                isBalanceHiddenFlow = viewModel.isBalanceHidden,
                 onToggleVisibility = { viewModel.toggleBalanceVisibility() }
             )
         }
 
-        item(key = "monthly_flow") {
-            MonthlyFlowCard(
+        item(key = "monthly_flow", contentType = "monthly_flow") {
+            MonthlyFlowCardDeferred(
                 calendar = filterCalendar,
                 onPrevMonth = { viewModel.changeMonth(-1) },
                 onNextMonth = { viewModel.changeMonth(1) },
@@ -148,7 +145,7 @@ fun HomeScreen(
                 moneyOutAcc = metrics.moneyOutAccount,
                 moneyOutCash = metrics.moneyOutCash,
                 netSaved = metrics.netSavedMonth,
-                isBalanceHidden = isBalanceHidden,
+                isBalanceHiddenFlow = viewModel.isBalanceHidden,
                 onToggleVisibility = { viewModel.toggleBalanceVisibility() }
             )
         }
@@ -310,10 +307,10 @@ fun HomeScreen(
             }
         }
 
-        // Recent Activity List (strictly last 5 sorted DESC)
-        val recentFive = MoneyAndDateUtils.sortTransactionsDescending(metrics.monthTransactions).take(5)
+        // Recent Activity List (pre-sorted DESC on Dispatchers.Default, capped at 5)
+        val recentFive = metrics.recentFiveTransactions
         if (recentFive.isEmpty()) {
-            item(key = "empty_recent") {
+            item(key = "empty_recent", contentType = "empty") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -326,7 +323,8 @@ fun HomeScreen(
         } else {
             items(
                 items = recentFive,
-                key = { it.id }
+                key = { it.id },
+                contentType = { "tx_row" }
             ) { tx ->
                 TransactionItemCard(
                     transaction = tx,
@@ -364,13 +362,7 @@ fun HomeScreen(
 
     activeDaySheetDay?.let { dayNum ->
         val monthYearLabel = remember(calYear, calMonth, Locale.getDefault()) {
-            val fmt = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
-            val c = Calendar.getInstance().apply {
-                set(Calendar.DAY_OF_MONTH, 1)
-                set(Calendar.YEAR, calYear)
-                set(Calendar.MONTH, calMonth)
-            }
-            fmt.format(c.time)
+            com.rahuldevmurari.expensepro.util.FormatUtils.formatMonthYear(calYear, calMonth)
         }
         val isoDate = remember(calYear, calMonth, dayNum) {
             String.format(Locale.US, "%04d-%02d-%02d", calYear, calMonth + 1, dayNum)
@@ -394,6 +386,20 @@ fun HomeScreen(
             onDeleteTx = { id -> viewModel.deleteTransaction(id) },
             onDismiss = { activeDaySheetDay = null }
         )
+    }
+}
+
+@Composable
+private fun BalancePrivacyAutoHideHost(
+    isBalanceHiddenFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
+    onAutoHide: () -> Unit
+) {
+    val isHidden by isBalanceHiddenFlow.collectAsState()
+    LaunchedEffect(isHidden) {
+        if (!isHidden) {
+            delay(10_000L)
+            onAutoHide()
+        }
     }
 }
 

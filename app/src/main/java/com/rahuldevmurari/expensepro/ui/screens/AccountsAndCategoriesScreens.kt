@@ -261,6 +261,9 @@ fun AccountBalanceCard(
 fun CategoriesScreen(viewModel: ExpenseViewModel) {
     val metrics by viewModel.metrics.collectAsState()
     val totalSpent = metrics.moneyOutAccount + metrics.moneyOutCash
+    val sortedCategories = remember(metrics.categoryTotals) {
+        metrics.categoryTotals.entries.sortedByDescending { it.value }.toList()
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -304,7 +307,7 @@ fun CategoriesScreen(viewModel: ExpenseViewModel) {
                 }
             }
         } else {
-            items(metrics.categoryTotals.entries.sortedByDescending { it.value }.toList()) { (cat, amt) ->
+            items(sortedCategories, key = { it.key }, contentType = { "category_row" }) { (cat, amt) ->
                 val percent = if (totalSpent > 0) (amt / totalSpent) * 100 else 0.0
                 val progressFraction = if (totalSpent > 0) (amt / totalSpent).toFloat().coerceIn(0f, 1f) else 0f
 

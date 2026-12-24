@@ -793,20 +793,22 @@ fun ExpenseProMainApp(
 
             // 4. Loan Dialog
             if (isLoanDialogOpen) {
-                LoanDialog(
+                LoanFormDialog(
+                    initialLoan = null,
                     onDismiss = { viewModel.openLoanDialog(false) },
-                    onSave = { name, type, amt, emi, tenure, start ->
-                        viewModel.saveLoan(name, type, amt, emi, tenure, start)
+                    onSave = { loan, prevDue ->
+                        viewModel.saveLoanEntity(loan, prevDue)
                     }
                 )
             }
 
             // 5. Upcoming Dialog
             if (isUpcomingDialogOpen) {
-                UpcomingDialog(
+                CustomUpcomingBillDialog(
+                    initialItem = null,
                     onDismiss = { viewModel.openUpcomingDialog(false) },
-                    onSave = { desc, amt, due, status ->
-                        viewModel.saveUpcoming(desc, amt, due, status)
+                    onSave = { item, prevDue ->
+                        viewModel.saveUpcomingEntity(item, prevDue)
                     }
                 )
             }

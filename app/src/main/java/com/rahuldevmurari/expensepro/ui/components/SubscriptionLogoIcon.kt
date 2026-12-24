@@ -35,7 +35,14 @@ import com.rahuldevmurari.expensepro.data.model.SubscriptionBrand
 import com.rahuldevmurari.expensepro.data.model.SubscriptionCatalog
 import java.io.File
 
-private object SubscriptionLogoCache {
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
+
+/**
+ * Single shared Coil ImageLoader for Subscription logos and receipt thumbnails
+ * (20% heap memory cache, 50 MB persistent disk cache).
+ */
+object AppImageLoader {
     @Volatile
     private var loader: ImageLoader? = null
 
@@ -44,13 +51,13 @@ private object SubscriptionLogoCache {
             loader ?: ImageLoader.Builder(context.applicationContext)
                 .memoryCache {
                     MemoryCache.Builder(context.applicationContext)
-                        .maxSizePercent(0.15)
+                        .maxSizePercent(0.20)
                         .build()
                 }
                 .diskCache {
                     DiskCache.Builder()
-                        .directory(File(context.applicationContext.cacheDir, "subscription_logos"))
-                        .maxSizeBytes(25L * 1024L * 1024L)
+                        .directory(File(context.applicationContext.cacheDir, "app_image_cache"))
+                        .maxSizeBytes(50L * 1024L * 1024L)
                         .build()
                 }
                 .respectCacheHeaders(false)
@@ -103,7 +110,9 @@ fun SubscriptionLogoIcon(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val imageLoader = remember(context) { SubscriptionLogoCache.get(context) }
+    val density = LocalDensity.current
+    val targetPx = remember(size, density) { with(density) { size.toPx().roundToInt().coerceAtLeast(32) } }
+    val imageLoader = remember(context) { AppImageLoader.get(context) }
 
     val resolvedBrand = remember(brandId, name, brandDomain) {
         SubscriptionCatalog.findById(brandId)
@@ -177,9 +186,10 @@ fun SubscriptionLogoIcon(
             }
 
             if (activeModel != null) {
-                val request = remember(context, activeModel) {
+                val request = remember(context, activeModel, targetPx) {
                     ImageRequest.Builder(context)
                         .data(activeModel)
+                        .size(targetPx)
                         .diskCachePolicy(CachePolicy.ENABLED)
                         .memoryCachePolicy(CachePolicy.ENABLED)
                         .build()

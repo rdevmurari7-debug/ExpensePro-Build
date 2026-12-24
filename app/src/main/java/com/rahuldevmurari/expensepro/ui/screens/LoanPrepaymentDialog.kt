@@ -40,10 +40,19 @@ fun LoanPrepaymentDialog(
     val context = LocalContext.current
 
     var principalStr by remember(loan) {
-        mutableStateOf(MoneyAndDateUtils.formatEditableDecimal(loan?.amount ?: 500000.0))
+        val initialPrincipal = loan?.effectiveRemainingPrincipal?.takeIf { it > 0.0 } ?: loan?.amount ?: 500000.0
+        mutableStateOf(MoneyAndDateUtils.formatEditableDecimal(initialPrincipal))
     }
-    var rateStr by remember(loan) { mutableStateOf("9.5") }
-    var tenureStr by remember(loan) { mutableStateOf((loan?.tenureMonths ?: 60).toString()) }
+    var rateStr by remember(loan) {
+        val initialRate = loan?.interestRatePercent?.takeIf { it > 0.0 }?.let {
+            MoneyAndDateUtils.formatEditableDecimal(it)
+        } ?: "9.5"
+        mutableStateOf(initialRate)
+    }
+    var tenureStr by remember(loan) {
+        val initialTenure = loan?.remainingTenureMonths?.takeIf { it > 0 } ?: loan?.tenureMonths ?: 60
+        mutableStateOf(initialTenure.toString())
+    }
     var emiStr by remember(loan) {
         mutableStateOf(MoneyAndDateUtils.formatEditableDecimal(loan?.emi ?: 10500.0))
     }

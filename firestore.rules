@@ -82,12 +82,23 @@ service cloud.firestore {
 
     function isValidLoan(data) {
       return data.userId is string && data.userId.size() <= 128 &&
-             data.name is string && data.name.size() <= 100 &&
-             data.type is string && data.type.size() <= 50 &&
+             data.name is string && data.name.size() <= 120 &&
+             data.type is string && data.type.size() <= 100 &&
              data.totalAmount is number && data.totalAmount >= 0 &&
+             (!('remainingPrincipal' in data) || (data.remainingPrincipal is number && data.remainingPrincipal >= 0)) &&
              data.monthlyEmi is number && data.monthlyEmi >= 0 &&
+             (!('interestRatePercent' in data) || (data.interestRatePercent is number && data.interestRatePercent >= 0 && data.interestRatePercent <= 200)) &&
              data.tenureMonths is int && data.tenureMonths > 0 &&
+             (!('paidEmis' in data) || (data.paidEmis is int && data.paidEmis >= 0)) &&
+             (!('emiDueDay' in data) || (data.emiDueDay is int && data.emiDueDay >= 1 && data.emiDueDay <= 31)) &&
              data.startDate is string && data.startDate.size() <= 20 &&
+             (!('nextDueDate' in data) || (data.nextDueDate is string && data.nextDueDate.size() <= 20)) &&
+             (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 120)) &&
+             (!('loanAccountNumber' in data) || (data.loanAccountNumber is string && data.loanAccountNumber.size() <= 80)) &&
+             (!('paymentAccount' in data) || (data.paymentAccount is string && data.paymentAccount.size() <= 60)) &&
+             (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
+             (!('autoAdvanceMonthly' in data) || data.autoAdvanceMonthly is bool) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -98,6 +109,12 @@ service cloud.firestore {
              data.amount is number && data.amount >= 0 &&
              data.dueDate is string && data.dueDate.size() <= 20 &&
              data.status is string && (data.status == 'Pending' || data.status == 'Paid' || data.status == 'Expected' || data.status == 'In Progress') &&
+             (!('category' in data) || (data.category is string && data.category.size() <= 80)) &&
+             (!('account' in data) || (data.account is string && data.account.size() <= 60)) &&
+             (!('frequency' in data) || (data.frequency is string && (data.frequency == 'One-Time' || data.frequency == 'Monthly' || data.frequency == 'Yearly'))) &&
+             (!('direction' in data) || (data.direction is string && (data.direction == 'Payable' || data.direction == 'Incoming'))) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+             (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -616,7 +633,7 @@ service cloud.firestore {
 
       // Loans Subcollection
       match /loans/{loanId} {
-        allow get, list: if isOwner(userId);
+        allow get, list: if isOwner(userId) || isAdmin();
 
         allow create: if isOwner(userId) &&
                          isValidId(loanId) &&
@@ -633,7 +650,7 @@ service cloud.firestore {
 
       // Upcoming Payments Subcollection
       match /upcoming_payments/{paymentId} {
-        allow get, list: if isOwner(userId);
+        allow get, list: if isOwner(userId) || isAdmin();
 
         allow create: if isOwner(userId) &&
                          isValidId(paymentId) &&
@@ -646,6 +663,23 @@ service cloud.firestore {
                          isValidUpcomingPayment(incoming());
 
         allow delete: if isOwner(userId) && isValidId(paymentId);
+      }
+
+      // Upcoming Bills Subcollection (v4.4 alias compatibility: owner R/W, admin read)
+      match /upcoming_bills/{billId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+
+        allow create: if isOwner(userId) &&
+                         isValidId(billId) &&
+                         incoming().userId == userId &&
+                         isValidUpcomingPayment(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(billId) &&
+                         incoming().userId == existing().userId &&
+                         isValidUpcomingPayment(incoming());
+
+        allow delete: if isOwner(userId) && isValidId(billId);
       }
 
       // Udhaar (Hisab-Kitab) Subcollection

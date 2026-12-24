@@ -64,15 +64,42 @@ data class LoanEntity(
     val amount: Double,
     val emi: Double,
     val tenureMonths: Int = 12,
-    val startDate: String
-)
+    val startDate: String,
+    val bankName: String = "",
+    val loanAccountNumber: String = "",
+    val remainingPrincipal: Double = amount,
+    val interestRatePercent: Double = 0.0,
+    val paidEmis: Int = 0,
+    val emiDueDay: Int = 1,
+    val nextDueDate: String = "",
+    val paymentAccount: String = "Bank",
+    val reminderEnabled: Boolean = true,
+    val autoAdvanceMonthly: Boolean = true,
+    val notes: String = ""
+) {
+    val effectiveNextDueDate: String
+        get() = nextDueDate.ifBlank { startDate }
+    val effectiveRemainingPrincipal: Double
+        get() = remainingPrincipal.coerceAtLeast(0.0)
+    val remainingTenureMonths: Int
+        get() = (tenureMonths - paidEmis).coerceAtLeast(0)
+    val isClosed: Boolean
+        get() = (tenureMonths > 0 && paidEmis >= tenureMonths && effectiveRemainingPrincipal <= 1.0) ||
+            (effectiveRemainingPrincipal <= 0.01 && paidEmis > 0)
+}
 
 data class UpcomingEntity(
     val id: String,
     val desc: String,
     val amount: Double,
     val dueDate: String,
-    val status: String = "Pending" // "Pending", "In Progress", "Expected", "Paid"
+    val status: String = "Pending", // "Pending", "In Progress", "Expected", "Paid"
+    val category: String = "Bill",
+    val account: String = "Bank",
+    val frequency: String = "One-Time", // "One-Time", "Monthly", "Yearly"
+    val direction: String = "Payable", // "Payable" or "Incoming"
+    val notes: String = "",
+    val reminderEnabled: Boolean = true
 )
 
 data class FamilyMember(

@@ -35,7 +35,14 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                     if (module.isBlank() || itemId.isBlank() || title.isBlank()) return
 
                     val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                    val markerKey = "${module}_${itemId}_$daysBefore"
+                    val sourceModule = intent.getStringExtra(EXTRA_SOURCE_MODULE).orEmpty().ifBlank { "custom" }
+                    val openScreen = intent.getStringExtra(EXTRA_OPEN_SCREEN).orEmpty().ifBlank { "upcoming" }
+                    val isIncoming = intent.getBooleanExtra(EXTRA_IS_INCOMING, false)
+                    val markerKey = if (targetDate.isNotBlank()) {
+                        "${module}_${sourceModule}_${itemId}_${targetDate}_$daysBefore"
+                    } else {
+                        "${module}_${itemId}_$daysBefore"
+                    }
                     if (NotificationHelper.hasSentMarker(appCtx, markerKey, todayStr)) return
 
                     when (module) {
@@ -99,7 +106,11 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                             amount = amount,
                             daysLeft = daysBefore,
                             itemId = itemId,
-                            dueDate = targetDate
+                            dueDate = targetDate,
+                            sourceModule = sourceModule,
+                            subInfo = subText,
+                            openScreen = openScreen,
+                            isIncoming = isIncoming
                         )
 
                         MODULE_RECURRING -> {
@@ -128,8 +139,25 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                             loanName = title,
                             emiAmount = amount,
                             daysLeft = daysBefore,
-                            dueDate = targetDate
+                            dueDate = targetDate,
+                            bankName = subText
                         )
+
+                        else -> {
+                            // Unified custom source fallback (e.g., sinking_fund, refund_watchlist, byaj_ledger, medical_bills)
+                            NotificationHelper.notifyUpcomingDue(
+                                context = appCtx,
+                                title = title,
+                                amount = amount,
+                                daysLeft = daysBefore,
+                                itemId = itemId,
+                                dueDate = targetDate,
+                                sourceModule = sourceModule,
+                                subInfo = subText,
+                                openScreen = openScreen,
+                                isIncoming = isIncoming
+                            )
+                        }
                     }
                     NotificationHelper.markSent(appCtx, markerKey, todayStr)
                 }
@@ -150,6 +178,9 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         const val EXTRA_TARGET_DATE = "target_date"
         const val EXTRA_DAYS_BEFORE = "days_before"
         const val EXTRA_AMOUNT = "amount"
+        const val EXTRA_SOURCE_MODULE = "source_module"
+        const val EXTRA_OPEN_SCREEN = "open_screen"
+        const val EXTRA_IS_INCOMING = "is_incoming"
 
         const val MODULE_WARRANTY = "war"
         const val MODULE_INV_DUE = "inv_due"

@@ -72,6 +72,10 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
+import androidx.compose.runtime.Immutable
+import com.rahuldevmurari.expensepro.util.FormatUtils
+
+@Immutable
 data class MonthlyMetrics(
     val totalNetWorth: Double = 0.0,
     val balanceAccount: Double = 0.0,
@@ -97,7 +101,8 @@ data class MonthlyMetrics(
     val currentYearExpense: Double = 0.0,
     val prevYearExpense: Double = 0.0,
     val prevMonthCategoryTotals: Map<String, Double> = emptyMap(),
-    val categoryComparisons: List<CategoryComparisonDiff> = emptyList()
+    val categoryComparisons: List<CategoryComparisonDiff> = emptyList(),
+    val recentFiveTransactions: List<TransactionEntity> = emptyList()
 )
 
 class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() {
@@ -106,7 +111,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         try {
             repository.startCloudSync()
             repository.appContext?.let { ctx ->
-                ExpenseWorkScheduler.enqueueRescheduleAllReminders(ctx)
+                ExpenseWorkScheduler.enqueueRescheduleAllRemindersIfNeeded(ctx)
             }
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseViewModel", "Failed to start centralized Firestore sync", t)
@@ -309,7 +314,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         val prevMonth = prevCal.get(Calendar.MONTH)
         val prevYear = prevCal.get(Calendar.YEAR)
 
-        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val todayStr = FormatUtils.formatIso(Date())
 
         var totalCash = 0.0
         var totalBank = 0.0
@@ -332,14 +337,13 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         val merchantMap = mutableMapOf<String, Double>()
 
         val sixMonthsList = mutableListOf<Pair<String, String>>()
-        val shortMonthFmt = SimpleDateFormat("MMM", Locale.US)
         for (i in 5 downTo 0) {
             val c = Calendar.getInstance().apply {
                 time = cal.time
                 add(Calendar.MONTH, -i)
             }
             val ym = String.format(Locale.US, "%04d-%02d", c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
-            val lbl = shortMonthFmt.format(c.time)
+            val lbl = FormatUtils.formatShortMonth(c)
             sixMonthsList.add(ym to lbl)
         }
         val monthIncomeMap = mutableMapOf<String, Double>()
@@ -507,6 +511,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         }.filter { kotlin.math.abs(it.diffAmount) >= 1.0 }
             .sortedByDescending { kotlin.math.abs(it.diffAmount) }
 
+        val sortedMonthTxs = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(monthTxs)
         MonthlyMetrics(
             totalNetWorth = netWorth,
             balanceAccount = totalBank + totalCC,
@@ -521,7 +526,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             merchantTotals = merchantMap,
             topExpenseCategory = topCat,
             topExpenseAmount = topAmt,
-            monthTransactions = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(monthTxs),
+            monthTransactions = sortedMonthTxs,
             prevMonthIncome = prevMonthIn,
             prevMonthExpense = prevMonthOut,
             todaySpend = todayOut,
@@ -532,7 +537,8 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             currentYearExpense = curYearOut,
             prevYearExpense = prevYearOut,
             prevMonthCategoryTotals = prevCatMap,
-            categoryComparisons = catComparisons
+            categoryComparisons = catComparisons,
+            recentFiveTransactions = sortedMonthTxs.take(5)
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, MonthlyMetrics())
@@ -1230,69 +1236,266 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     }
 
     fun saveLoan(name: String, type: String, amount: Double, emi: Double, tenure: Int, startDate: String) {
+        val safeDueDay = MoneyAndDateUtils.parseDateParts(startDate)?.day?.coerceIn(1, 31) ?: 1
         val loan = LoanEntity(
             id = "ln_" + System.currentTimeMillis(),
-            name = name,
-            type = type,
+            name = name.trim(),
+            type = type.trim(),
             amount = amount,
             emi = emi,
-            tenureMonths = tenure,
-            startDate = startDate
+            tenureMonths = tenure.coerceAtLeast(1),
+            startDate = startDate.trim(),
+            remainingPrincipal = amount,
+            emiDueDay = safeDueDay,
+            nextDueDate = startDate.trim(),
+            reminderEnabled = true,
+            autoAdvanceMonthly = true
         )
-        repository.insertLoan(loan)
+        saveLoanEntity(loan)
+    }
+
+    fun saveLoanEntity(loan: LoanEntity, previousDueDate: String = "") {
+        val existing = loans.value.firstOrNull { it.id == loan.id }
+        val oldDue = previousDueDate.ifBlank { existing?.effectiveNextDueDate.orEmpty() }
+        val normalizedDue = loan.effectiveNextDueDate.ifBlank { MoneyAndDateUtils.todayIsoString() }
+        val parsedDay = MoneyAndDateUtils.parseDateParts(normalizedDue)?.day?.coerceIn(1, 31)
+        val normalized = loan.copy(
+            id = loan.id.ifBlank { "ln_${System.currentTimeMillis()}" },
+            name = loan.name.trim(),
+            type = loan.type.trim().ifBlank { "Personal Loan" },
+            bankName = loan.bankName.trim(),
+            loanAccountNumber = loan.loanAccountNumber.trim(),
+            amount = loan.amount.coerceAtLeast(0.0),
+            remainingPrincipal = loan.remainingPrincipal.coerceAtLeast(0.0),
+            emi = loan.emi.coerceAtLeast(0.0),
+            interestRatePercent = loan.interestRatePercent.coerceAtLeast(0.0),
+            tenureMonths = loan.tenureMonths.coerceAtLeast(1),
+            paidEmis = loan.paidEmis.coerceAtLeast(0),
+            emiDueDay = if (loan.emiDueDay in 1..31) loan.emiDueDay else (parsedDay ?: 1),
+            startDate = loan.startDate.ifBlank { normalizedDue },
+            nextDueDate = normalizedDue,
+            paymentAccount = loan.paymentAccount.ifBlank { "Bank" },
+            notes = loan.notes.trim()
+        )
+        repository.insertLoan(normalized)
         repository.appContext?.let { ctx ->
-            ExpenseWorkScheduler.scheduleLoanEmiReminders(ctx, loan)
+            if (oldDue.isNotBlank() && oldDue != normalized.effectiveNextDueDate) {
+                ExpenseWorkScheduler.cancelLoanEmiReminders(ctx, normalized.id, oldDue)
+            }
+            if (!normalized.reminderEnabled || normalized.isClosed) {
+                ExpenseWorkScheduler.cancelLoanEmiReminders(ctx, normalized.id, normalized.effectiveNextDueDate)
+            } else {
+                ExpenseWorkScheduler.scheduleLoanEmiReminders(ctx, normalized, oldDue)
+            }
         }
         _isLoanDialogOpen.value = false
+        notifyIfSavedOffline("Loan")
+    }
+
+    fun markLoanEmiPaid(
+        loan: LoanEntity,
+        paidAmount: Double = loan.emi,
+        paidDateIso: String = MoneyAndDateUtils.todayIsoString(),
+        paymentAccount: String = loan.paymentAccount
+    ) {
+        if (paidAmount <= 0.0) return
+        val safeDate = MoneyAndDateUtils.clampToTodayIso(paidDateIso)
+        val oldDue = loan.effectiveNextDueDate
+        val (interestPart, principalPart) = com.rahuldevmurari.expensepro.data.model.LoanCatalog.computeReducingBalanceSplit(
+            remainingPrincipal = loan.effectiveRemainingPrincipal,
+            annualRatePercent = loan.interestRatePercent,
+            emiAmount = paidAmount
+        )
+        val bankSuffix = if (loan.bankName.isNotBlank()) " (${loan.bankName})" else ""
+        val splitRemark = if (loan.interestRatePercent > 0.0) {
+            "Principal: ₹${MoneyAndDateUtils.formatEditableDecimal(principalPart)} | Interest: ₹${MoneyAndDateUtils.formatEditableDecimal(interestPart)}"
+        } else {
+            "Flat principal reduction: ₹${MoneyAndDateUtils.formatEditableDecimal(principalPart)}"
+        }
+        val tx = TransactionEntity(
+            id = "tx_emi_${System.currentTimeMillis()}",
+            amount = MoneyAndDateUtils.roundTo2(paidAmount),
+            type = "Expense",
+            category = "🏦 Loan / EMI",
+            note = "${loan.name} EMI$bankSuffix",
+            account = paymentAccount.ifBlank { "Bank" },
+            date = safeDate,
+            remarks = splitRemark,
+            timestamp = System.currentTimeMillis()
+        )
+        repository.insertTransaction(tx)
+
+        val nextRemaining = MoneyAndDateUtils.roundTo2((loan.effectiveRemainingPrincipal - principalPart).coerceAtLeast(0.0))
+        val nextPaidCount = loan.paidEmis + 1
+        val nextDue = if (loan.autoAdvanceMonthly) {
+            com.rahuldevmurari.expensepro.data.model.LoanCatalog.advanceLoanDateByOneMonth(oldDue, loan.emiDueDay)
+        } else {
+            oldDue
+        }
+        val updatedLoan = loan.copy(
+            paidEmis = nextPaidCount,
+            remainingPrincipal = nextRemaining,
+            nextDueDate = nextDue
+        )
+        repository.insertLoan(updatedLoan)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelLoanEmiReminders(ctx, loan.id, oldDue)
+            if (updatedLoan.reminderEnabled && !updatedLoan.isClosed) {
+                ExpenseWorkScheduler.scheduleLoanEmiReminders(ctx, updatedLoan, oldDue)
+            }
+        }
+        notifyIfSavedOffline("EMI Payment")
     }
 
     fun deleteLoan(id: String) {
+        val oldDue = loans.value.firstOrNull { it.id == id }?.effectiveNextDueDate.orEmpty()
         repository.deleteLoan(id)
         repository.appContext?.let { ctx ->
-            ExpenseWorkScheduler.cancelLoanEmiReminders(ctx, id)
+            ExpenseWorkScheduler.cancelLoanEmiReminders(ctx, id, oldDue)
         }
     }
 
     fun saveUpcoming(desc: String, amount: Double, dueDate: String, status: String) {
+        val isIncoming = status.equals("Expected", ignoreCase = true)
         val item = UpcomingEntity(
             id = "up_" + System.currentTimeMillis(),
-            desc = desc,
+            desc = desc.trim(),
             amount = amount,
-            dueDate = dueDate,
-            status = status
+            dueDate = dueDate.trim(),
+            status = status,
+            direction = if (isIncoming) "Incoming" else "Payable",
+            frequency = "One-Time",
+            category = "Bill",
+            account = "Bank",
+            reminderEnabled = true
         )
-        repository.insertUpcoming(item)
+        saveUpcomingEntity(item)
+    }
+
+    fun saveUpcomingEntity(item: UpcomingEntity, previousDueDate: String = "") {
+        val existing = upcoming.value.firstOrNull { it.id == item.id }
+        val oldDue = previousDueDate.ifBlank { existing?.dueDate.orEmpty() }
+        val normalizedDir = if (item.direction.equals("Incoming", ignoreCase = true) || item.status.equals("Expected", ignoreCase = true)) {
+            "Incoming"
+        } else {
+            "Payable"
+        }
+        val normalizedStatus = if (item.status.equals("Paid", ignoreCase = true)) {
+            "Paid"
+        } else if (normalizedDir == "Incoming") {
+            "Expected"
+        } else {
+            item.status.ifBlank { "Pending" }
+        }
+        val normalized = item.copy(
+            id = item.id.ifBlank { "up_${System.currentTimeMillis()}" },
+            desc = item.desc.trim(),
+            amount = item.amount.coerceAtLeast(0.0),
+            dueDate = item.dueDate.trim(),
+            status = normalizedStatus,
+            category = item.category.ifBlank { "Bill" },
+            account = item.account.ifBlank { "Bank" },
+            frequency = item.frequency.ifBlank { "One-Time" },
+            direction = normalizedDir,
+            notes = item.notes.trim()
+        )
+        repository.insertUpcoming(normalized)
         repository.appContext?.let { ctx ->
-            ExpenseWorkScheduler.scheduleUpcomingReminders(ctx, item)
+            if (oldDue.isNotBlank() && oldDue != normalized.dueDate) {
+                ExpenseWorkScheduler.cancelUpcomingReminders(ctx, normalized.id, oldDue)
+            }
+            if (!normalized.reminderEnabled || normalized.status.equals("Paid", ignoreCase = true)) {
+                ExpenseWorkScheduler.cancelUpcomingReminders(ctx, normalized.id, normalized.dueDate)
+            } else {
+                ExpenseWorkScheduler.scheduleUpcomingReminders(ctx, normalized, oldDue)
+            }
         }
         _isUpcomingDialogOpen.value = false
+        notifyIfSavedOffline("Upcoming payment")
     }
 
     fun deleteUpcoming(id: String) {
+        val oldDue = upcoming.value.firstOrNull { it.id == id }?.dueDate.orEmpty()
         repository.deleteUpcoming(id)
         repository.appContext?.let { ctx ->
-            ExpenseWorkScheduler.cancelUpcomingReminders(ctx, id)
+            ExpenseWorkScheduler.cancelUpcomingReminders(ctx, id, oldDue)
         }
     }
 
     fun markUpcomingReceived(item: UpcomingEntity) {
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val today = sdf.format(Date())
+        markUpcomingItemPaidOrReceived(
+            item = item,
+            paidDateIso = MoneyAndDateUtils.todayIsoString(),
+            paymentAccount = item.account.ifBlank { "Bank" },
+            logTransaction = true
+        )
+    }
+
+    fun markUpcomingItemPaidOrReceived(
+        item: UpcomingEntity,
+        paidDateIso: String = MoneyAndDateUtils.todayIsoString(),
+        paymentAccount: String = item.account,
+        logTransaction: Boolean = true
+    ) {
+        val safeDate = MoneyAndDateUtils.clampToTodayIso(paidDateIso)
+        val isIncoming = item.direction.equals("Incoming", ignoreCase = true) ||
+            item.status.equals("Expected", ignoreCase = true)
+        if (logTransaction && item.amount > 0.0) {
+            val tx = TransactionEntity(
+                id = "tx_up_${System.currentTimeMillis()}",
+                amount = MoneyAndDateUtils.roundTo2(item.amount),
+                type = if (isIncoming) "Income" else "Expense",
+                category = if (isIncoming) "💰 Money In / Credit" else "🧾 Bills & Utilities",
+                note = if (isIncoming) "${item.desc} (Received)" else "${item.desc} (Paid)",
+                account = paymentAccount.ifBlank { "Bank" },
+                date = safeDate,
+                remarks = item.category.takeIf { it.isNotBlank() }.orEmpty(),
+                timestamp = System.currentTimeMillis()
+            )
+            repository.insertTransaction(tx)
+        }
+        val oldDue = item.dueDate
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelUpcomingReminders(ctx, item.id, oldDue)
+        }
+        if (item.frequency.equals("Monthly", ignoreCase = true) || item.frequency.equals("Yearly", ignoreCase = true)) {
+            val nextDue = com.rahuldevmurari.expensepro.data.model.LoanCatalog.advanceDateByFrequency(oldDue, item.frequency)
+            val nextItem = item.copy(
+                dueDate = nextDue,
+                status = if (isIncoming) "Expected" else "Pending"
+            )
+            repository.insertUpcoming(nextItem)
+            repository.appContext?.let { ctx ->
+                if (nextItem.reminderEnabled) {
+                    ExpenseWorkScheduler.scheduleUpcomingReminders(ctx, nextItem, oldDue)
+                }
+            }
+        } else {
+            repository.deleteUpcoming(item.id)
+        }
+        notifyIfSavedOffline(if (isIncoming) "Payment received" else "Bill paid")
+    }
+
+    fun postSingleRecurringEntry(entry: RecurringEntry) {
+        val today = MoneyAndDateUtils.todayIsoString()
+        val currentMonth = today.take(7)
         val tx = TransactionEntity(
-            id = "tx_" + System.currentTimeMillis(),
-            amount = item.amount,
-            type = "Income",
-            category = "💰 Money In / Credit",
-            note = "${item.desc} (Received)",
-            account = "Bank",
+            id = "tx_rec_${System.currentTimeMillis()}",
+            amount = MoneyAndDateUtils.roundTo2(entry.amount),
+            type = if (entry.type == "Income") "Income" else "Expense",
+            category = entry.category.ifBlank { if (entry.type == "Income") "💰 Money In / Credit" else "🏡 Rent & Maint." },
+            note = "${entry.title} (Recurring)",
+            account = entry.account.ifBlank { "Bank" },
             date = today,
             timestamp = System.currentTimeMillis()
         )
         repository.insertTransaction(tx)
-        repository.deleteUpcoming(item.id)
+        val updated = entry.copy(lastPostedMonth = currentMonth)
+        repository.saveRecurringEntry(updated)
         repository.appContext?.let { ctx ->
-            ExpenseWorkScheduler.cancelUpcomingReminders(ctx, item.id)
+            ExpenseWorkScheduler.scheduleRecurringReminder(ctx, updated)
         }
+        notifyIfSavedOffline("Recurring entry")
     }
 
     fun openPdfDialog() {
@@ -2336,27 +2539,106 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     }
 
     fun saveRefundWatchlistItem(item: RefundWatchlistItem) {
+        val oldDue = refundWatchlist.value.firstOrNull { it.id == item.id }?.expectedRefundDate.orEmpty()
         repository.saveRefundWatchlistItem(item)
+        repository.appContext?.let { ctx ->
+            if (oldDue.isNotBlank() && oldDue != item.expectedRefundDate) {
+                ExpenseWorkScheduler.cancelUnifiedUpcomingReminder(ctx, "refund_watchlist", item.id, oldDue)
+            }
+            if (item.reminderEnabled && item.status.equals("Pending", ignoreCase = true) && item.expectedRefundDate.isNotBlank()) {
+                ExpenseWorkScheduler.scheduleUnifiedUpcomingReminder(
+                    context = ctx,
+                    sourceModule = "refund_watchlist",
+                    itemId = item.id,
+                    title = item.title,
+                    subText = item.platformOrMerchant.ifBlank { item.refundType },
+                    dueDateIso = item.expectedRefundDate,
+                    amount = item.amount,
+                    openScreen = "refund_watchlist",
+                    isIncoming = true,
+                    previousDueDate = oldDue
+                )
+            } else {
+                ExpenseWorkScheduler.cancelUnifiedUpcomingReminder(ctx, "refund_watchlist", item.id, item.expectedRefundDate)
+            }
+        }
     }
 
     fun deleteRefundWatchlistItem(id: String) {
+        val oldDue = refundWatchlist.value.firstOrNull { it.id == id }?.expectedRefundDate.orEmpty()
         repository.deleteRefundWatchlistItem(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelUnifiedUpcomingReminder(ctx, "refund_watchlist", id, oldDue)
+        }
     }
 
     fun saveByajEntry(entry: ByajEntry) {
+        val oldDue = byajEntries.value.firstOrNull { it.id == entry.id }?.dueDate.orEmpty()
         repository.saveByajEntry(entry)
+        repository.appContext?.let { ctx ->
+            if (oldDue.isNotBlank() && oldDue != entry.dueDate) {
+                ExpenseWorkScheduler.cancelUnifiedUpcomingReminder(ctx, "byaj_ledger", entry.id, oldDue)
+            }
+            if (entry.reminderEnabled && entry.dueDate.isNotBlank()) {
+                ExpenseWorkScheduler.scheduleUnifiedUpcomingReminder(
+                    context = ctx,
+                    sourceModule = "byaj_ledger",
+                    itemId = entry.id,
+                    title = entry.personName,
+                    subText = if (entry.direction == "GIVEN") "Byaj Receivable" else "Byaj Payable",
+                    dueDateIso = entry.dueDate,
+                    amount = entry.principalAmount,
+                    openScreen = "byaj_ledger",
+                    isIncoming = entry.direction == "GIVEN",
+                    previousDueDate = oldDue
+                )
+            } else {
+                ExpenseWorkScheduler.cancelUnifiedUpcomingReminder(ctx, "byaj_ledger", entry.id, entry.dueDate)
+            }
+        }
     }
 
     fun deleteByajEntry(id: String) {
+        val oldDue = byajEntries.value.firstOrNull { it.id == id }?.dueDate.orEmpty()
         repository.deleteByajEntry(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelUnifiedUpcomingReminder(ctx, "byaj_ledger", id, oldDue)
+        }
     }
 
     fun saveSinkingFund(item: SinkingFundItem) {
+        val oldDue = sinkingFunds.value.firstOrNull { it.id == item.id }?.nextDueDate.orEmpty()
         repository.saveSinkingFund(item)
+        repository.appContext?.let { ctx ->
+            if (oldDue.isNotBlank() && oldDue != item.nextDueDate) {
+                ExpenseWorkScheduler.cancelUnifiedUpcomingReminder(ctx, "sinking_fund", item.id, oldDue)
+            }
+            val remaining = (item.targetAmount - item.alreadySaved).coerceAtLeast(0.0)
+            if (item.nextDueDate.isNotBlank() && remaining > 0.0) {
+                ExpenseWorkScheduler.scheduleUnifiedUpcomingReminder(
+                    context = ctx,
+                    sourceModule = "sinking_fund",
+                    itemId = item.id,
+                    title = item.title,
+                    subText = item.category,
+                    dueDateIso = item.nextDueDate,
+                    amount = remaining,
+                    openScreen = "sinking_funds",
+                    isIncoming = false,
+                    previousDueDate = oldDue
+                )
+            } else {
+                ExpenseWorkScheduler.cancelUnifiedUpcomingReminder(ctx, "sinking_fund", item.id, item.nextDueDate)
+            }
+        }
     }
 
     fun deleteSinkingFund(id: String) {
+        val oldDue = sinkingFunds.value.firstOrNull { it.id == id }?.nextDueDate.orEmpty()
         repository.deleteSinkingFund(id)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelUnifiedUpcomingReminder(ctx, "sinking_fund", id, oldDue)
+        }
     }
 
     fun saveMedicalBill(item: MedicalBillItem) {

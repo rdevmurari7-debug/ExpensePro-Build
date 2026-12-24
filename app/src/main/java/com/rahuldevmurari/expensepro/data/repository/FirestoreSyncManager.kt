@@ -23,7 +23,9 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,6 +52,7 @@ class FirestoreSyncManager(
 
     internal val auth: FirebaseAuth? = AuthManager.getAuthOrNull(appContext)
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var widgetRefreshJob: Job? = null
 
     private fun initFirestoreSafely(): FirebaseFirestore? {
         return StartupSafety.getConfiguredFirestore(appContext)
@@ -360,44 +363,49 @@ class FirestoreSyncManager(
     }
 
     fun updateHomeWidgetFromTransactions(txList: List<TransactionEntity> = _transactions.value) {
-        val nowCal = Calendar.getInstance()
-        val nowYear = nowCal.get(Calendar.YEAR)
-        val nowMonth = nowCal.get(Calendar.MONTH) + 1
-        val todayIso = String.format(
-            Locale.US,
-            "%04d-%02d-%02d",
-            nowYear,
-            nowMonth,
-            nowCal.get(Calendar.DAY_OF_MONTH)
-        )
-        val todayEpochDay = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.parseToEpochDay(todayIso)
-        var monthSpend = 0.0
-        var todaySpend = 0.0
-        txList.forEach { tx ->
-            if (!tx.type.equals("Expense", ignoreCase = true)) return@forEach
-            val txDay = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.parseToEpochDay(tx.date, tx.timestamp)
-            if (txDay <= 0L) return@forEach
-            val txCal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
-                timeInMillis = txDay * 86_400_000L
+        widgetRefreshJob?.cancel()
+        widgetRefreshJob = syncScope.launch(Dispatchers.Default) {
+            delay(1_200L)
+            val nowCal = Calendar.getInstance()
+            val nowYear = nowCal.get(Calendar.YEAR)
+            val nowMonth = nowCal.get(Calendar.MONTH) + 1
+            val todayEpochDay = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.todayEpochDay()
+            var monthSpend = 0.0
+            var todaySpend = 0.0
+            txList.forEach { tx ->
+                if (!tx.type.equals("Expense", ignoreCase = true)) return@forEach
+                val txDay = com.rahuldevmurari.expensepro.util.FormatUtils.cachedEpochDay(tx.date, tx.timestamp)
+                if (txDay <= 0L) return@forEach
+                val parts = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.parseDateParts(tx.date)
+                val txYear: Int
+                val txMonth: Int
+                if (parts != null) {
+                    txYear = parts.year
+                    txMonth = parts.month
+                } else {
+                    val txCal = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+                        timeInMillis = txDay * 86_400_000L
+                    }
+                    txYear = txCal.get(Calendar.YEAR)
+                    txMonth = txCal.get(Calendar.MONTH) + 1
+                }
+                if (txYear == nowYear && txMonth == nowMonth) {
+                    monthSpend += tx.amount
+                }
+                if (txDay == todayEpochDay) {
+                    todaySpend += tx.amount
+                }
             }
-            val txYear = txCal.get(Calendar.YEAR)
-            val txMonth = txCal.get(Calendar.MONTH) + 1
-            if (txYear == nowYear && txMonth == nowMonth) {
-                monthSpend += tx.amount
+            try {
+                ExpenseWidgetProvider.updateWidgetSpending(
+                    context = appContext,
+                    monthSpend = monthSpend,
+                    todaySpend = todaySpend,
+                    templates = _quickTemplates.value
+                )
+            } catch (t: Throwable) {
+                StartupSafety.recordException(TAG, "Failed to refresh privacy-safe home screen widget", t)
             }
-            if (txDay == todayEpochDay) {
-                todaySpend += tx.amount
-            }
-        }
-        try {
-            ExpenseWidgetProvider.updateWidgetSpending(
-                context = appContext,
-                monthSpend = monthSpend,
-                todaySpend = todaySpend,
-                templates = _quickTemplates.value
-            )
-        } catch (t: Throwable) {
-            StartupSafety.recordException(TAG, "Failed to refresh privacy-safe home screen widget", t)
         }
     }
 
@@ -642,14 +650,30 @@ class FirestoreSyncManager(
             if (snapshot != null) {
                 _loans.value = snapshot.documents.mapNotNull { doc ->
                     try {
+                        val totalAmt = (doc.get("totalAmount") as? Number)?.toDouble() ?: 0.0
+                        val remPrincipal = (doc.get("remainingPrincipal") as? Number)?.toDouble() ?: totalAmt
+                        val startStr = doc.getString("startDate") ?: ""
+                        val nextDueStr = doc.getString("nextDueDate").orEmpty().ifBlank { startStr }
+                        val dueDayFromDate = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.extractDayOfMonth(nextDueStr) ?: 1
                         LoanEntity(
                             id = doc.getString("id") ?: doc.id,
                             name = doc.getString("name") ?: "",
                             type = doc.getString("type") ?: "",
-                            amount = (doc.get("totalAmount") as? Number)?.toDouble() ?: 0.0,
+                            amount = totalAmt,
                             emi = (doc.get("monthlyEmi") as? Number)?.toDouble() ?: 0.0,
                             tenureMonths = (doc.get("tenureMonths") as? Number)?.toInt() ?: 12,
-                            startDate = doc.getString("startDate") ?: ""
+                            startDate = startStr,
+                            bankName = doc.getString("bankName").orEmpty(),
+                            loanAccountNumber = doc.getString("loanAccountNumber").orEmpty(),
+                            remainingPrincipal = remPrincipal.coerceAtLeast(0.0),
+                            interestRatePercent = (doc.get("interestRatePercent") as? Number)?.toDouble() ?: 0.0,
+                            paidEmis = (doc.get("paidEmis") as? Number)?.toInt() ?: 0,
+                            emiDueDay = ((doc.get("emiDueDay") as? Number)?.toInt() ?: dueDayFromDate).coerceIn(1, 31),
+                            nextDueDate = nextDueStr,
+                            paymentAccount = doc.getString("paymentAccount").orEmpty().ifBlank { "Bank" },
+                            reminderEnabled = doc.getBoolean("reminderEnabled") ?: true,
+                            autoAdvanceMonthly = doc.getBoolean("autoAdvanceMonthly") ?: true,
+                            notes = doc.getString("notes").orEmpty()
                         )
                     } catch (_: Exception) {
                         null
@@ -670,12 +694,22 @@ class FirestoreSyncManager(
             if (snapshot != null) {
                 _upcoming.value = snapshot.documents.mapNotNull { doc ->
                     try {
+                        val rawStatus = doc.getString("status") ?: "Pending"
+                        val rawDirection = doc.getString("direction").orEmpty().ifBlank {
+                            if (rawStatus.equals("Expected", ignoreCase = true)) "Incoming" else "Payable"
+                        }
                         UpcomingEntity(
                             id = doc.getString("id") ?: doc.id,
-                            desc = doc.getString("description") ?: "",
+                            desc = doc.getString("description") ?: doc.getString("desc") ?: "",
                             amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0,
                             dueDate = doc.getString("dueDate") ?: "",
-                            status = doc.getString("status") ?: "Pending"
+                            status = rawStatus,
+                            category = doc.getString("category").orEmpty().ifBlank { "Bill" },
+                            account = doc.getString("account").orEmpty().ifBlank { "Bank" },
+                            frequency = doc.getString("frequency").orEmpty().ifBlank { "One-Time" },
+                            direction = rawDirection,
+                            notes = doc.getString("notes").orEmpty(),
+                            reminderEnabled = doc.getBoolean("reminderEnabled") ?: true
                         )
                     } catch (_: Exception) {
                         null

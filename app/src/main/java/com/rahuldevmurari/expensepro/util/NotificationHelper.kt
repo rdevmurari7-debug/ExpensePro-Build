@@ -643,14 +643,21 @@ object NotificationHelper {
         amount: Double,
         daysLeft: Int,
         itemId: String = "",
-        dueDate: String = ""
+        dueDate: String = "",
+        sourceModule: String = "custom",
+        subInfo: String = "",
+        openScreen: String = "upcoming",
+        isIncoming: Boolean = false
     ) {
         val s = loadSettings(context)
         if (!s.masterEnabled || !s.upcomingBills) return
         val locCtx = localizedContext(context)
-        val nTitle = when (daysLeft) {
-            0 -> locCtx.getString(R.string.up_notif_title_today, title)
-            1 -> locCtx.getString(R.string.up_notif_title_tomorrow, title)
+        val nTitle = when {
+            isIncoming && daysLeft == 0 -> "Incoming Today: $title"
+            isIncoming && daysLeft == 1 -> "Incoming Tomorrow: $title"
+            isIncoming -> "Incoming in $daysLeft Days: $title"
+            daysLeft == 0 -> locCtx.getString(R.string.up_notif_title_today, title)
+            daysLeft == 1 -> locCtx.getString(R.string.up_notif_title_tomorrow, title)
             else -> locCtx.getString(R.string.up_notif_title_days, title, daysLeft)
         }
         val displayDate = if (dueDate.isNotBlank()) WarrantyVaultHelper.formatDisplayDate(dueDate) else when (daysLeft) {
@@ -658,20 +665,43 @@ object NotificationHelper {
             1 -> "Tomorrow"
             else -> "in $daysLeft days"
         }
-        val nBody = locCtx.getString(R.string.up_notif_body, title, fmtInr(amount), displayDate)
-        val idKey = if (itemId.isNotBlank()) "up_${itemId}_$daysLeft" else "up_${title}_$daysLeft"
+        val baseBody = if (isIncoming) {
+            "Expected ${fmtInr(amount)} from $title on $displayDate"
+        } else {
+            locCtx.getString(R.string.up_notif_body, title, fmtInr(amount), displayDate)
+        }
+        val nBody = if (subInfo.isNotBlank()) "$baseBody ($subInfo)" else baseBody
+        val notifId = if (itemId.isNotBlank() && dueDate.isNotBlank()) {
+            ("UPCOMING_${sourceModule}_${itemId}_${dueDate}_$daysLeft").hashCode()
+        } else {
+            val idKey = if (itemId.isNotBlank()) "up_${itemId}_$daysLeft" else "up_${title}_$daysLeft"
+            stableNotificationId(idKey)
+        }
         showNotification(
             context = context,
             channelId = CHANNEL_REMINDERS,
-            notificationId = stableNotificationId(idKey),
+            notificationId = notifId,
             title = nTitle,
             body = nBody,
-            openScreen = "upcoming"
+            openScreen = openScreen.ifBlank { "upcoming" }
         )
     }
 
-    fun cancelUpcomingNotifications(context: Context, itemId: String) {
-        val ids = listOf(3, 1, 0).map { stableNotificationId("up_${itemId}_$it") }
+    fun cancelUpcomingNotifications(
+        context: Context,
+        itemId: String,
+        sourceModule: String = "custom",
+        dueDate: String = ""
+    ) {
+        val offsets = listOf(7, 3, 1, 0)
+        val ids = buildList {
+            offsets.forEach { d ->
+                add(stableNotificationId("up_${itemId}_$d"))
+                if (dueDate.isNotBlank()) {
+                    add(("UPCOMING_${sourceModule}_${itemId}_${dueDate}_$d").hashCode())
+                }
+            }
+        }
         cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
     }
 
@@ -718,7 +748,8 @@ object NotificationHelper {
         loanName: String,
         emiAmount: Double,
         daysLeft: Int,
-        dueDate: String
+        dueDate: String,
+        bankName: String = ""
     ) {
         val s = loadSettings(context)
         if (!s.masterEnabled || !s.upcomingBills) return
@@ -733,19 +764,37 @@ object NotificationHelper {
             1 -> locCtx.getString(R.string.loan_notif_title_tomorrow, loanName)
             else -> locCtx.getString(R.string.loan_notif_title_days, loanName, daysLeft)
         }
-        val nBody = locCtx.getString(R.string.loan_notif_body, loanName, fmtInr(emiAmount), displayDate)
+        val baseBody = when (daysLeft) {
+            0 -> "$loanName EMI ${fmtInr(emiAmount)} due today ($displayDate)"
+            1 -> "$loanName EMI ${fmtInr(emiAmount)} due tomorrow ($displayDate)"
+            else -> "$loanName EMI ${fmtInr(emiAmount)} due in $daysLeft days ($displayDate)"
+        }
+        val nBody = if (bankName.isNotBlank()) "$baseBody • $bankName" else baseBody
+        val notifId = if (dueDate.isNotBlank()) {
+            ("LOAN_${loanId}_${dueDate}_$daysLeft").hashCode()
+        } else {
+            stableNotificationId("loan_${loanId}_$daysLeft")
+        }
         showNotification(
             context = context,
             channelId = CHANNEL_REMINDERS,
-            notificationId = stableNotificationId("loan_${loanId}_$daysLeft"),
+            notificationId = notifId,
             title = nTitle,
             body = nBody,
             openScreen = "loans"
         )
     }
 
-    fun cancelLoanNotifications(context: Context, loanId: String) {
-        val ids = listOf(3, 1, 0).map { stableNotificationId("loan_${loanId}_$it") }
+    fun cancelLoanNotifications(context: Context, loanId: String, dueDate: String = "") {
+        val offsets = listOf(10, 7, 3, 1, 0)
+        val ids = buildList {
+            offsets.forEach { d ->
+                add(stableNotificationId("loan_${loanId}_$d"))
+                if (dueDate.isNotBlank()) {
+                    add(("LOAN_${loanId}_${dueDate}_$d").hashCode())
+                }
+            }
+        }
         cancelWithGroupRefresh(context, ids, CHANNEL_REMINDERS)
     }
 

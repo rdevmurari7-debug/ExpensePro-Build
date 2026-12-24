@@ -148,21 +148,33 @@ class RecurringAndAlertsWorker(
             Log.w("RecurringAlertsWorker", "Udhaar check skipped: ${e.message}")
         }
 
-        // 3. Upcoming Bills & Subscriptions safety-net check (3, 1, 0 days)
+        // 3. Upcoming Bills, Subscriptions & Loans safety-net check
         try {
             val upSnap = userRef.collection("upcoming_payments").get().await()
             for (doc in upSnap.documents) {
                 val status = doc.getString("status") ?: "Pending"
-                if (status.equals("Paid", ignoreCase = true)) continue
+                val reminderEnabled = doc.getBoolean("reminderEnabled") ?: true
+                if (!reminderEnabled || status.equals("Paid", ignoreCase = true)) continue
                 val dueStr = doc.getString("dueDate") ?: continue
                 val daysLeft = WarrantyVaultHelper.daysUntilExpiry(dueStr).toInt()
-                if (daysLeft == 0 || daysLeft == 1 || daysLeft == 3) {
+                if (daysLeft == 0 || daysLeft == 1 || daysLeft == 3 || daysLeft == 7) {
                     val itemId = doc.getString("id") ?: doc.id
-                    val key = "${ReminderAlarmReceiver.MODULE_UPCOMING}_${itemId}_$daysLeft"
+                    val key = "${ReminderAlarmReceiver.MODULE_UPCOMING}_custom_${itemId}_${dueStr}_$daysLeft"
                     if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
                         val title = doc.getString("desc") ?: doc.getString("description") ?: "Upcoming Bill"
                         val amt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
-                        NotificationHelper.notifyUpcomingDue(ctx, title, amt, daysLeft, itemId = itemId, dueDate = dueStr)
+                        val dir = doc.getString("direction") ?: if (status.equals("Expected", ignoreCase = true)) "Incoming" else "Payable"
+                        NotificationHelper.notifyUpcomingDue(
+                            context = ctx,
+                            title = title,
+                            amount = amt,
+                            daysLeft = daysLeft,
+                            itemId = itemId,
+                            dueDate = dueStr,
+                            sourceModule = "custom",
+                            openScreen = "upcoming",
+                            isIncoming = dir.equals("Incoming", ignoreCase = true)
+                        )
                         NotificationHelper.markSent(ctx, key, todayStr)
                     }
                 }
@@ -188,17 +200,31 @@ class RecurringAndAlertsWorker(
 
             val loanSnap = userRef.collection("loans").get().await()
             for (doc in loanSnap.documents) {
-                val startStr = doc.getString("startDate") ?: continue
-                val nextEmiDate = ExpenseWorkScheduler.nextMonthlyOccurrenceIso(startStr) ?: continue
-                val daysLeft = WarrantyVaultHelper.daysUntilExpiry(nextEmiDate).toInt()
-                if (daysLeft == 0 || daysLeft == 1 || daysLeft == 3) {
+                val reminderEnabled = doc.getBoolean("reminderEnabled") ?: true
+                if (!reminderEnabled) continue
+                val totalAmt = (doc.get("totalAmount") ?: doc.get("amount") as? Number)?.let { (it as? Number)?.toDouble() } ?: 0.0
+                val remPrincipal = (doc.get("remainingPrincipal") as? Number)?.toDouble() ?: totalAmt
+                val tenure = (doc.get("tenureMonths") as? Number)?.toInt() ?: 12
+                val paidEmis = (doc.get("paidEmis") as? Number)?.toInt() ?: 0
+                val closed = (tenure > 0 && paidEmis >= tenure && remPrincipal <= 1.0) || (remPrincipal <= 0.01 && paidEmis > 0)
+                if (closed) continue
+                val startStr = doc.getString("startDate") ?: ""
+                val nextDueStr = doc.getString("nextDueDate").orEmpty().ifBlank {
+                    ExpenseWorkScheduler.nextMonthlyOccurrenceIso(startStr).orEmpty()
+                }
+                if (nextDueStr.isBlank()) continue
+                val daysLeft = WarrantyVaultHelper.daysUntilExpiry(nextDueStr).toInt()
+                if (daysLeft in ExpenseWorkScheduler.LOAN_REMINDER_OFFSETS_DAYS) {
                     val loanId = doc.getString("id") ?: doc.id
-                    val key = "${ReminderAlarmReceiver.MODULE_LOAN}_${loanId}_$daysLeft"
+                    val key = "${ReminderAlarmReceiver.MODULE_LOAN}_loan_${loanId}_${nextDueStr}_$daysLeft"
                     if (!NotificationHelper.hasSentMarker(ctx, key, todayStr)) {
                         val name = doc.getString("name") ?: "Loan"
-                        val emi = (doc.get("emi") as? Number)?.toDouble() ?: 0.0
-                        NotificationHelper.notifyLoanEmiDue(ctx, loanId, name, emi, daysLeft, nextEmiDate)
-                        NotificationHelper.markSent(ctx, key, todayStr)
+                        val bankName = doc.getString("bankName").orEmpty()
+                        val emi = ((doc.get("monthlyEmi") ?: doc.get("emi")) as? Number)?.toDouble() ?: 0.0
+                        if (emi > 0.0) {
+                            NotificationHelper.notifyLoanEmiDue(ctx, loanId, name, emi, daysLeft, nextDueStr, bankName)
+                            NotificationHelper.markSent(ctx, key, todayStr)
+                        }
                     }
                 }
             }
@@ -503,9 +529,25 @@ class RescheduleAllRemindersWorker(
                 val amt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
                 val due = doc.getString("dueDate") ?: continue
                 val status = doc.getString("status") ?: "Pending"
+                val dir = doc.getString("direction").orEmpty().ifBlank {
+                    if (status.equals("Expected", ignoreCase = true)) "Incoming" else "Payable"
+                }
+                val remEnabled = doc.getBoolean("reminderEnabled") ?: true
                 ExpenseWorkScheduler.scheduleUpcomingReminders(
                     ctx,
-                    UpcomingEntity(id = id, desc = desc, amount = amt, dueDate = due, status = status)
+                    UpcomingEntity(
+                        id = id,
+                        desc = desc,
+                        amount = amt,
+                        dueDate = due,
+                        status = status,
+                        category = doc.getString("category").orEmpty().ifBlank { "Bill" },
+                        account = doc.getString("account").orEmpty().ifBlank { "Bank" },
+                        frequency = doc.getString("frequency").orEmpty().ifBlank { "One-Time" },
+                        direction = dir,
+                        notes = doc.getString("notes").orEmpty(),
+                        reminderEnabled = remEnabled
+                    )
                 )
             }
         } catch (_: Exception) {
@@ -576,10 +618,16 @@ class RescheduleAllRemindersWorker(
                 val id = doc.getString("id") ?: doc.id
                 val name = doc.getString("name") ?: continue
                 val type = doc.getString("type") ?: "Loan"
-                val amt = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
-                val emi = (doc.get("emi") as? Number)?.toDouble() ?: 0.0
+                val amt = ((doc.get("totalAmount") ?: doc.get("amount")) as? Number)?.toDouble() ?: 0.0
+                val remPrincipal = (doc.get("remainingPrincipal") as? Number)?.toDouble() ?: amt
+                val emi = ((doc.get("monthlyEmi") ?: doc.get("emi")) as? Number)?.toDouble() ?: 0.0
                 val tenure = (doc.get("tenureMonths") as? Number)?.toInt() ?: 12
-                val start = doc.getString("startDate") ?: continue
+                val paidEmis = (doc.get("paidEmis") as? Number)?.toInt() ?: 0
+                val start = doc.getString("startDate") ?: ""
+                val nextDue = doc.getString("nextDueDate").orEmpty().ifBlank { start }
+                if (nextDue.isBlank()) continue
+                val dueDay = (doc.get("emiDueDay") as? Number)?.toInt()
+                    ?: MoneyAndDateUtils.extractDayOfMonth(nextDue) ?: 1
                 ExpenseWorkScheduler.scheduleLoanEmiReminders(
                     ctx,
                     LoanEntity(
@@ -589,7 +637,18 @@ class RescheduleAllRemindersWorker(
                         amount = amt,
                         emi = emi,
                         tenureMonths = tenure,
-                        startDate = start
+                        startDate = start.ifBlank { nextDue },
+                        bankName = doc.getString("bankName").orEmpty(),
+                        loanAccountNumber = doc.getString("loanAccountNumber").orEmpty(),
+                        remainingPrincipal = remPrincipal.coerceAtLeast(0.0),
+                        interestRatePercent = (doc.get("interestRatePercent") as? Number)?.toDouble() ?: 0.0,
+                        paidEmis = paidEmis,
+                        emiDueDay = dueDay.coerceIn(1, 31),
+                        nextDueDate = nextDue,
+                        paymentAccount = doc.getString("paymentAccount").orEmpty().ifBlank { "Bank" },
+                        reminderEnabled = doc.getBoolean("reminderEnabled") ?: true,
+                        autoAdvanceMonthly = doc.getBoolean("autoAdvanceMonthly") ?: true,
+                        notes = doc.getString("notes").orEmpty()
                     )
                 )
             }
@@ -609,7 +668,7 @@ class RescheduleAllRemindersWorker(
             }.timeInMillis
         }.getOrDefault(0L)
 
-        // Reschedule pending Refund Watchlist alerts
+        // Reschedule pending Refund Watchlist alerts (7, 3, 1, 0 days)
         try {
             val snap = userRef.collection("refund_watchlist").get().await()
             for (doc in snap.documents) {
@@ -618,27 +677,25 @@ class RescheduleAllRemindersWorker(
                 val enabled = doc.getBoolean("reminderEnabled") ?: true
                 val expectedDate = doc.getString("expectedRefundDate").orEmpty()
                 if (status != "Pending" || !enabled || expectedDate.isBlank()) continue
-                val triggerMs = isoTo9Am(expectedDate)
-                if (triggerMs <= nowMs) continue
                 val title = doc.getString("title") ?: "Refund"
                 val platform = doc.getString("platformOrMerchant").orEmpty()
                 val amount = (doc.get("amount") as? Number)?.toDouble() ?: 0.0
-                ExpenseWorkScheduler.scheduleExactAlarm(
+                ExpenseWorkScheduler.scheduleUnifiedUpcomingReminder(
                     context = ctx,
-                    triggerAtMs = triggerMs,
-                    module = "refund_watchlist",
+                    sourceModule = "refund_watchlist",
                     itemId = id,
-                    offsetDay = 0,
-                    title = "Refund Expected: $title",
-                    subText = listOfNotNull(platform.takeIf { it.isNotBlank() }, "Expected $expectedDate").joinToString(" • "),
-                    targetDate = expectedDate,
-                    amount = amount
+                    title = title,
+                    subText = platform,
+                    dueDateIso = expectedDate,
+                    amount = amount,
+                    openScreen = "refund_watchlist",
+                    isIncoming = true
                 )
             }
         } catch (_: Exception) {
         }
 
-        // Reschedule pending Byaj / Interest Ledger alerts
+        // Reschedule pending Byaj / Interest Ledger alerts (7, 3, 1, 0 days)
         try {
             val snap = userRef.collection("byaj_ledger").get().await()
             for (doc in snap.documents) {
@@ -646,21 +703,46 @@ class RescheduleAllRemindersWorker(
                 val enabled = doc.getBoolean("reminderEnabled") ?: false
                 val dueDate = doc.getString("dueDate").orEmpty()
                 if (!enabled || dueDate.isBlank()) continue
-                val triggerMs = isoTo9Am(dueDate)
-                if (triggerMs <= nowMs) continue
                 val person = doc.getString("personName") ?: "Contact"
                 val direction = doc.getString("direction") ?: "GIVEN"
                 val principal = (doc.get("principalAmount") as? Number)?.toDouble() ?: 0.0
-                ExpenseWorkScheduler.scheduleExactAlarm(
+                ExpenseWorkScheduler.scheduleUnifiedUpcomingReminder(
                     context = ctx,
-                    triggerAtMs = triggerMs,
-                    module = "byaj_ledger",
+                    sourceModule = "byaj_ledger",
                     itemId = id,
-                    offsetDay = 0,
-                    title = "Byaj Reminder: $person",
-                    subText = "$direction • Due $dueDate",
-                    targetDate = dueDate,
-                    amount = principal
+                    title = "Byaj: $person",
+                    subText = if (direction == "GIVEN") "Receivable" else "Payable",
+                    dueDateIso = dueDate,
+                    amount = principal,
+                    openScreen = "byaj_ledger",
+                    isIncoming = direction == "GIVEN"
+                )
+            }
+        } catch (_: Exception) {
+        }
+
+        // Reschedule Sinking Fund upcoming targets (7, 3, 1, 0 days)
+        try {
+            val snap = userRef.collection("sinking_funds").get().await()
+            for (doc in snap.documents) {
+                val id = doc.getString("id") ?: doc.id
+                val title = doc.getString("title") ?: continue
+                val dueDate = doc.getString("nextDueDate").orEmpty()
+                if (dueDate.isBlank()) continue
+                val targetAmt = (doc.get("targetAmount") as? Number)?.toDouble() ?: 0.0
+                val alreadySaved = (doc.get("alreadySaved") as? Number)?.toDouble() ?: 0.0
+                val remaining = (targetAmt - alreadySaved).coerceAtLeast(0.0)
+                if (remaining <= 0.0) continue
+                ExpenseWorkScheduler.scheduleUnifiedUpcomingReminder(
+                    context = ctx,
+                    sourceModule = "sinking_fund",
+                    itemId = id,
+                    title = title,
+                    subText = doc.getString("category").orEmpty().ifBlank { "Sinking Fund" },
+                    dueDateIso = dueDate,
+                    amount = remaining,
+                    openScreen = "sinking_funds",
+                    isIncoming = false
                 )
             }
         } catch (_: Exception) {
@@ -930,7 +1012,9 @@ object ExpenseWorkScheduler {
     private val INVESTMENT_REMINDER_OFFSETS_DAYS = listOf(15, 7, 3, 1, 0)
     private val CREDIT_CARD_REMINDER_OFFSETS_DAYS = listOf(7, 3, 1, 0)
     private val VEHICLE_DOC_REMINDER_OFFSETS_DAYS = listOf(15, 7, 3, 1, 0)
-    private val BILL_REMINDER_OFFSETS_DAYS = listOf(3, 1, 0)
+    private val BILL_REMINDER_OFFSETS_DAYS = listOf(7, 3, 1, 0)
+    val UPCOMING_REMINDER_OFFSETS_DAYS = listOf(7, 3, 1, 0)
+    val LOAN_REMINDER_OFFSETS_DAYS = listOf(10, 7, 3, 1, 0)
     private val SUBSCRIPTION_REMINDER_OFFSETS_DAYS = listOf(7, 3, 1, 0)
     private val UDHAAR_OVERDUE_OFFSETS_DAYS = listOf(7, 15)
 
@@ -1025,6 +1109,19 @@ object ExpenseWorkScheduler {
         return "$module|$itemId|$offsetDay".hashCode()
     }
 
+    fun deterministicLoanRequestCode(loanId: String, dueDateIso: String, offsetDay: Int): Int {
+        return "LOAN_${loanId}_${dueDateIso}_$offsetDay".hashCode()
+    }
+
+    fun deterministicUpcomingRequestCode(
+        sourceModule: String,
+        itemId: String,
+        dueDateIso: String,
+        offsetDay: Int
+    ): Int {
+        return "UPCOMING_${sourceModule}_${itemId}_${dueDateIso}_$offsetDay".hashCode()
+    }
+
     private fun buildReminderPendingIntent(
         appCtx: Context,
         module: String,
@@ -1033,7 +1130,11 @@ object ExpenseWorkScheduler {
         title: String = "",
         subText: String = "",
         targetDate: String = "",
-        amount: Double = 0.0
+        amount: Double = 0.0,
+        sourceModule: String = "custom",
+        openScreen: String = "upcoming",
+        isIncoming: Boolean = false,
+        customRequestCode: Int? = null
     ): PendingIntent {
         val intent = Intent(appCtx, ReminderAlarmReceiver::class.java).apply {
             action = ReminderAlarmReceiver.ACTION_FIRE_REMINDER
@@ -1044,8 +1145,11 @@ object ExpenseWorkScheduler {
             putExtra(ReminderAlarmReceiver.EXTRA_TARGET_DATE, targetDate)
             putExtra(ReminderAlarmReceiver.EXTRA_DAYS_BEFORE, offsetDay)
             putExtra(ReminderAlarmReceiver.EXTRA_AMOUNT, amount)
+            putExtra(ReminderAlarmReceiver.EXTRA_SOURCE_MODULE, sourceModule)
+            putExtra(ReminderAlarmReceiver.EXTRA_OPEN_SCREEN, openScreen)
+            putExtra(ReminderAlarmReceiver.EXTRA_IS_INCOMING, isIncoming)
         }
-        val reqCode = deterministicRequestCode(module, itemId, offsetDay)
+        val reqCode = customRequestCode ?: deterministicRequestCode(module, itemId, offsetDay)
         return PendingIntent.getBroadcast(
             appCtx,
             reqCode,
@@ -1063,7 +1167,11 @@ object ExpenseWorkScheduler {
         title: String,
         subText: String = "",
         targetDate: String = "",
-        amount: Double = 0.0
+        amount: Double = 0.0,
+        sourceModule: String = "custom",
+        openScreen: String = "upcoming",
+        isIncoming: Boolean = false,
+        customRequestCode: Int? = null
     ) {
         if (triggerAtMs <= System.currentTimeMillis()) return
         val appCtx = context.applicationContext ?: context
@@ -1076,16 +1184,32 @@ object ExpenseWorkScheduler {
             title = title,
             subText = subText,
             targetDate = targetDate,
-            amount = amount
+            amount = amount,
+            sourceModule = sourceModule,
+            openScreen = openScreen,
+            isIncoming = isIncoming,
+            customRequestCode = customRequestCode
         )
         setAlarmSafely(am, triggerAtMs, pi)
     }
 
-    fun cancelExactAlarm(context: Context, module: String, itemId: String, offsetDay: Int) {
+    fun cancelExactAlarm(
+        context: Context,
+        module: String,
+        itemId: String,
+        offsetDay: Int,
+        customRequestCode: Int? = null
+    ) {
         try {
             val appCtx = context.applicationContext ?: context
             val am = appCtx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val pi = buildReminderPendingIntent(appCtx, module, itemId, offsetDay)
+            val pi = buildReminderPendingIntent(
+                appCtx = appCtx,
+                module = module,
+                itemId = itemId,
+                offsetDay = offsetDay,
+                customRequestCode = customRequestCode
+            )
             am.cancel(pi)
             pi.cancel()
         } catch (_: Throwable) {
@@ -1399,35 +1523,147 @@ object ExpenseWorkScheduler {
         }
     }
 
-    // --- 6. Upcoming Payments (3, 1, 0 days before dueDate; skips Paid) ---
+    // --- 6. Unified Upcoming Payments (7, 3, 1, 0 days before dueDate; skips Paid & deduplicates Loans) ---
 
-    fun scheduleUpcomingReminders(context: Context, item: UpcomingEntity) {
+    fun scheduleUpcomingReminders(
+        context: Context,
+        item: UpcomingEntity,
+        previousDueDate: String = ""
+    ) {
         try {
             val appCtx = context.applicationContext ?: context
-            cancelUpcomingReminders(appCtx, item.id)
-            if (item.status.equals("Paid", ignoreCase = true) || item.dueDate.isBlank()) return
-            scheduleDateBeforeOffsets(
-                appCtx = appCtx,
-                module = ReminderAlarmReceiver.MODULE_UPCOMING,
+            if (previousDueDate.isNotBlank() && previousDueDate != item.dueDate) {
+                cancelUpcomingReminders(appCtx, item.id, previousDueDate)
+            }
+            cancelUpcomingReminders(appCtx, item.id, item.dueDate)
+            if (item.status.equals("Paid", ignoreCase = true) || !item.reminderEnabled || item.dueDate.isBlank()) return
+            val isIncoming = item.direction.equals("Incoming", ignoreCase = true) ||
+                item.status.equals("Expected", ignoreCase = true)
+            scheduleUnifiedUpcomingReminder(
+                context = appCtx,
+                sourceModule = "custom",
                 itemId = item.id,
                 title = item.desc,
-                subText = item.status,
-                targetIsoDate = item.dueDate,
+                subText = item.category.takeIf { it.isNotBlank() }.orEmpty(),
+                dueDateIso = item.dueDate,
                 amount = item.amount,
-                offsetsDays = BILL_REMINDER_OFFSETS_DAYS
+                openScreen = "upcoming",
+                isIncoming = isIncoming
             )
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule upcoming payment reminders", t)
         }
     }
 
-    fun cancelUpcomingReminders(context: Context, itemId: String) {
+    fun cancelUpcomingReminders(context: Context, itemId: String, dueDate: String = "") {
         try {
             val appCtx = context.applicationContext ?: context
-            BILL_REMINDER_OFFSETS_DAYS.forEach { d ->
+            UPCOMING_REMINDER_OFFSETS_DAYS.forEach { d ->
                 cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_UPCOMING, itemId, d)
+                if (dueDate.isNotBlank()) {
+                    cancelExactAlarm(
+                        appCtx,
+                        ReminderAlarmReceiver.MODULE_UPCOMING,
+                        itemId,
+                        d,
+                        customRequestCode = deterministicUpcomingRequestCode("custom", itemId, dueDate, d)
+                    )
+                }
             }
-            NotificationHelper.cancelUpcomingNotifications(appCtx, itemId)
+            NotificationHelper.cancelUpcomingNotifications(appCtx, itemId, "custom", dueDate)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun scheduleUnifiedUpcomingReminder(
+        context: Context,
+        sourceModule: String,
+        itemId: String,
+        title: String,
+        subText: String = "",
+        dueDateIso: String,
+        amount: Double,
+        openScreen: String = "upcoming",
+        isIncoming: Boolean = false,
+        offsetsDays: List<Int> = UPCOMING_REMINDER_OFFSETS_DAYS,
+        previousDueDate: String = ""
+    ) {
+        // CRITICAL DEDUPLICATION: Loans use dedicated LOAN_ (10, 7, 3, 1, 0) alarms exclusively.
+        if (sourceModule.equals("loans", ignoreCase = true) || sourceModule.equals("loan", ignoreCase = true)) return
+        if (itemId.isBlank() || title.isBlank() || dueDateIso.isBlank()) return
+        try {
+            val appCtx = context.applicationContext ?: context
+            if (previousDueDate.isNotBlank() && previousDueDate != dueDateIso) {
+                cancelUnifiedUpcomingReminder(appCtx, sourceModule, itemId, previousDueDate)
+            }
+            cancelUnifiedUpcomingReminder(appCtx, sourceModule, itemId, dueDateIso)
+
+            val targetCal = WarrantyVaultHelper.parseIsoToCalendar(dueDateIso) ?: return
+            NotificationHelper.ensureChannels(appCtx)
+            val nowMs = System.currentTimeMillis()
+            val todayIso = MoneyAndDateUtils.todayIsoString()
+
+            offsetsDays.distinct().forEach { daysBefore ->
+                val triggerCal = (targetCal.clone() as Calendar).apply {
+                    add(Calendar.DAY_OF_YEAR, -daysBefore)
+                    set(Calendar.HOUR_OF_DAY, 9)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val markerKey = "${ReminderAlarmReceiver.MODULE_UPCOMING}_${sourceModule}_${itemId}_${dueDateIso}_$daysBefore"
+                val triggerAtMs = if (daysBefore == 0 &&
+                    dueDateIso == todayIso &&
+                    triggerCal.timeInMillis <= nowMs &&
+                    !NotificationHelper.hasSentMarker(appCtx, markerKey, todayIso)
+                ) {
+                    nowMs + 5_000L
+                } else {
+                    triggerCal.timeInMillis
+                }
+                if (triggerAtMs > nowMs) {
+                    scheduleExactAlarm(
+                        context = appCtx,
+                        triggerAtMs = triggerAtMs,
+                        module = ReminderAlarmReceiver.MODULE_UPCOMING,
+                        itemId = itemId,
+                        offsetDay = daysBefore,
+                        title = title,
+                        subText = subText,
+                        targetDate = dueDateIso,
+                        amount = amount,
+                        sourceModule = sourceModule,
+                        openScreen = openScreen,
+                        isIncoming = isIncoming,
+                        customRequestCode = deterministicUpcomingRequestCode(sourceModule, itemId, dueDateIso, daysBefore)
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule unified upcoming reminder", t)
+        }
+    }
+
+    fun cancelUnifiedUpcomingReminder(
+        context: Context,
+        sourceModule: String,
+        itemId: String,
+        dueDateIso: String = ""
+    ) {
+        try {
+            val appCtx = context.applicationContext ?: context
+            UPCOMING_REMINDER_OFFSETS_DAYS.forEach { d ->
+                if (dueDateIso.isNotBlank()) {
+                    cancelExactAlarm(
+                        appCtx,
+                        ReminderAlarmReceiver.MODULE_UPCOMING,
+                        itemId,
+                        d,
+                        customRequestCode = deterministicUpcomingRequestCode(sourceModule, itemId, dueDateIso, d)
+                    )
+                }
+            }
+            NotificationHelper.cancelUpcomingNotifications(appCtx, itemId, sourceModule, dueDateIso)
         } catch (_: Throwable) {
         }
     }
@@ -1538,36 +1774,87 @@ object ExpenseWorkScheduler {
         }
     }
 
-    // --- 9. Loan / EMI Due (3, 1, 0 days before next monthly anniversary) ---
+    // --- 9. Loan / EMI Due (10, 7, 3, 1, 0 days before exact nextDueDate) ---
 
-    fun scheduleLoanEmiReminders(context: Context, loan: LoanEntity) {
+    fun scheduleLoanEmiReminders(
+        context: Context,
+        loan: LoanEntity,
+        previousDueDate: String = ""
+    ) {
         try {
             val appCtx = context.applicationContext ?: context
-            cancelLoanEmiReminders(appCtx, loan.id)
-            if (loan.startDate.isBlank() || loan.emi <= 0.0) return
-            val nextIso = nextMonthlyOccurrenceIso(loan.startDate) ?: return
-            scheduleDateBeforeOffsets(
-                appCtx = appCtx,
-                module = ReminderAlarmReceiver.MODULE_LOAN,
-                itemId = loan.id,
-                title = loan.name,
-                subText = loan.type,
-                targetIsoDate = nextIso,
-                amount = loan.emi,
-                offsetsDays = BILL_REMINDER_OFFSETS_DAYS
-            )
+            if (previousDueDate.isNotBlank() && previousDueDate != loan.effectiveNextDueDate) {
+                cancelLoanEmiReminders(appCtx, loan.id, previousDueDate)
+            }
+            cancelLoanEmiReminders(appCtx, loan.id, loan.effectiveNextDueDate)
+            if (!loan.reminderEnabled || loan.isClosed || loan.emi <= 0.0) return
+            val targetIso = loan.nextDueDate.ifBlank {
+                nextMonthlyOccurrenceIso(loan.startDate).orEmpty()
+            }
+            if (targetIso.isBlank()) return
+
+            val targetCal = WarrantyVaultHelper.parseIsoToCalendar(targetIso) ?: return
+            NotificationHelper.ensureChannels(appCtx)
+            val nowMs = System.currentTimeMillis()
+            val todayIso = MoneyAndDateUtils.todayIsoString()
+
+            LOAN_REMINDER_OFFSETS_DAYS.forEach { daysBefore ->
+                val triggerCal = (targetCal.clone() as Calendar).apply {
+                    add(Calendar.DAY_OF_YEAR, -daysBefore)
+                    set(Calendar.HOUR_OF_DAY, 9)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }
+                val markerKey = "${ReminderAlarmReceiver.MODULE_LOAN}_loan_${loan.id}_${targetIso}_$daysBefore"
+                val triggerAtMs = if (daysBefore == 0 &&
+                    targetIso == todayIso &&
+                    triggerCal.timeInMillis <= nowMs &&
+                    !NotificationHelper.hasSentMarker(appCtx, markerKey, todayIso)
+                ) {
+                    nowMs + 5_000L
+                } else {
+                    triggerCal.timeInMillis
+                }
+                if (triggerAtMs > nowMs) {
+                    scheduleExactAlarm(
+                        context = appCtx,
+                        triggerAtMs = triggerAtMs,
+                        module = ReminderAlarmReceiver.MODULE_LOAN,
+                        itemId = loan.id,
+                        offsetDay = daysBefore,
+                        title = loan.name,
+                        subText = loan.bankName,
+                        targetDate = targetIso,
+                        amount = loan.emi,
+                        sourceModule = "loan",
+                        openScreen = "loans",
+                        isIncoming = false,
+                        customRequestCode = deterministicLoanRequestCode(loan.id, targetIso, daysBefore)
+                    )
+                }
+            }
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseWorkScheduler", "Could not schedule loan EMI reminders", t)
         }
     }
 
-    fun cancelLoanEmiReminders(context: Context, loanId: String) {
+    fun cancelLoanEmiReminders(context: Context, loanId: String, dueDateIso: String = "") {
         try {
             val appCtx = context.applicationContext ?: context
-            BILL_REMINDER_OFFSETS_DAYS.forEach { d ->
+            LOAN_REMINDER_OFFSETS_DAYS.forEach { d ->
                 cancelExactAlarm(appCtx, ReminderAlarmReceiver.MODULE_LOAN, loanId, d)
+                if (dueDateIso.isNotBlank()) {
+                    cancelExactAlarm(
+                        appCtx,
+                        ReminderAlarmReceiver.MODULE_LOAN,
+                        loanId,
+                        d,
+                        customRequestCode = deterministicLoanRequestCode(loanId, dueDateIso, d)
+                    )
+                }
             }
-            NotificationHelper.cancelLoanNotifications(appCtx, loanId)
+            NotificationHelper.cancelLoanNotifications(appCtx, loanId, dueDateIso)
         } catch (_: Throwable) {
         }
     }
@@ -1606,14 +1893,30 @@ object ExpenseWorkScheduler {
         }
     }
 
-    fun enqueueRescheduleAllReminders(context: Context) {
+    @Volatile
+    private var hasRescheduledThisSession = false
+
+    fun enqueueRescheduleAllRemindersIfNeeded(context: Context) {
+        if (hasRescheduledThisSession) return
+        hasRescheduledThisSession = true
+        enqueueRescheduleAllReminders(context, debounceMs = 1500L, replaceExisting = false)
+    }
+
+    fun enqueueRescheduleAllReminders(
+        context: Context,
+        debounceMs: Long = 0L,
+        replaceExisting: Boolean = true
+    ) {
         try {
             val appCtx = context.applicationContext ?: context
-            val req = OneTimeWorkRequestBuilder<RescheduleAllRemindersWorker>().build()
+            val builder = OneTimeWorkRequestBuilder<RescheduleAllRemindersWorker>()
+            if (debounceMs > 0L) {
+                builder.setInitialDelay(debounceMs, TimeUnit.MILLISECONDS)
+            }
             WorkManager.getInstance(appCtx).enqueueUniqueWork(
                 RESCHEDULE_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
-                req
+                if (replaceExisting) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+                builder.build()
             )
         } catch (t: Throwable) {
             StartupSafety.recordException("ExpenseWorkScheduler", "Could not enqueue reschedule-all worker", t)
