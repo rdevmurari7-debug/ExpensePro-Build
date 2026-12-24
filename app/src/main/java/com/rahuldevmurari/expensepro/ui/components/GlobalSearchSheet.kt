@@ -155,7 +155,7 @@ fun GlobalSearchSheet(
             // 1. Transactions (sorted newest date first)
             MoneyAndDateUtils.sortTransactionsDescending(transactions).forEach { tx ->
                 val amountStr = MoneyAndDateUtils.formatEditableDecimal(tx.amount)
-                if (matches(tx.note, tx.category, tx.account, tx.tags, tx.location, tx.remarks, tx.date, tx.type, amountStr)) {
+                if (matches(tx.note, tx.category, tx.subcategory.orEmpty(), tx.account, tx.tags, tx.location, tx.remarks, tx.date, tx.type, amountStr)) {
                     val isIncome = tx.type.equals("Income", ignoreCase = true)
                     val isTransfer = tx.type.equals("Transfer", ignoreCase = true)
                     out.add(
@@ -793,6 +793,26 @@ fun GlobalSearchSheet(
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center
                     )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            viewModel.navigateTo("trash")
+                        },
+                        modifier = Modifier.testTag("gs_check_trash_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RestoreFromTrash,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.gs_check_trash_cta),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             } else {
                 Text(

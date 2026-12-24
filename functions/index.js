@@ -176,3 +176,110 @@ exports.onPaymentRecordUpdated = onDocumentUpdated(
     await sendDataPushToUser(db, targetUid, payload);
   }
 );
+
+/**
+ * 4. Admin Test Push Created -> Send diagnostic FCM push to target user and update status
+ */
+exports.onAdminTestPushCreated = onDocumentCreated(
+  {
+    document: "admin_push_tests/{testId}",
+    database: DATABASE_ID,
+  },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    const data = snap.data() || {};
+    const targetUid = String(data.targetUid || "").trim();
+    const docRef = snap.ref;
+
+    if (!targetUid) {
+      await docRef.set(
+        {
+          status: "FAILED",
+          errorMessage: "Missing targetUid",
+          sentAt: Date.now(),
+        },
+        { merge: true }
+      );
+      return;
+    }
+
+    const db = getDb();
+    try {
+      const tokenDocs = await fetchTokensForUser(db, targetUid);
+      if (tokenDocs.length === 0) {
+        await docRef.set(
+          {
+            status: "NO_TOKEN",
+            tokenCount: 0,
+            successCount: 0,
+            failureCount: 0,
+            errorMessage: "No registered FCM token found for this user.",
+            sentAt: Date.now(),
+          },
+          { merge: true }
+        );
+        return;
+      }
+
+      const messaging = getMessaging();
+      const message = {
+        tokens: tokenDocs.map((x) => x.token),
+        data: {
+          type: "ADMIN_TEST_PUSH",
+          testId: event.params.testId,
+          title: String(data.title || "ExpensePro Test Notification"),
+          body: String(data.body || "Push notifications are working on your device."),
+        },
+        android: {
+          priority: "high",
+        },
+      };
+
+      const resp = await messaging.sendEachForMulticast(message);
+      const cleanupTasks = [];
+      let firstError = "";
+      resp.responses.forEach((r, idx) => {
+        if (!r.success && r.error) {
+          if (!firstError) {
+            firstError = r.error.message || r.error.code || "Unknown FCM error";
+          }
+          const code = r.error.code || "";
+          if (
+            code.includes("registration-token-not-registered") ||
+            code.includes("invalid-registration-token")
+          ) {
+            cleanupTasks.push(
+              db.collection("users").doc(targetUid).collection("fcmTokens").doc(tokenDocs[idx].id).delete()
+            );
+          }
+        }
+      });
+      if (cleanupTasks.length > 0) {
+        await Promise.allSettled(cleanupTasks);
+      }
+
+      await docRef.set(
+        {
+          status: resp.successCount > 0 ? "SENT" : "FAILED",
+          tokenCount: tokenDocs.length,
+          successCount: resp.successCount,
+          failureCount: resp.failureCount,
+          errorMessage: resp.successCount > 0 ? "" : firstError,
+          sentAt: Date.now(),
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      await docRef.set(
+        {
+          status: "FAILED",
+          errorMessage: String((err && err.message) || err || "Unknown error"),
+          sentAt: Date.now(),
+        },
+        { merge: true }
+      );
+    }
+  }
+);
+

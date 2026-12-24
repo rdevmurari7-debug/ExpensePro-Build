@@ -16,6 +16,7 @@ import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
 import com.rahuldevmurari.expensepro.data.model.VehicleDocument
+import com.rahuldevmurari.expensepro.data.model.VehicleMaintenanceLog
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.util.OperationType
 import com.rahuldevmurari.expensepro.util.handleFirestoreError
@@ -26,8 +27,8 @@ import java.util.Locale
 fun FirestoreSyncManager.uploadTransaction(tx: TransactionEntity) {
     val firestore = db ?: return
     val uid = auth?.currentUser?.uid ?: return
-    val isFamily = tx.scope.equals("family", ignoreCase = true) || tx.scope.equals("shared", ignoreCase = true)
-    val normalizedScope = if (isFamily) "family" else "personal"
+    val isFamily = tx.canonicalScope == "family"
+    val normalizedScope = tx.canonicalScope
     val docRef = firestore.collection("users").document(uid).collection("transactions").document(tx.id)
     val payload = hashMapOf<String, Any>(
         "id" to tx.id,
@@ -39,17 +40,36 @@ fun FirestoreSyncManager.uploadTransaction(tx: TransactionEntity) {
         "account" to tx.account.ifBlank { "Cash" },
         "date" to tx.date.ifBlank { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date()) },
         "scope" to normalizedScope,
+        "isFamilyShared" to isFamily,
+        "isInternalTransfer" to tx.isInternalTransfer,
         "tags" to tx.tags,
         "location" to tx.location,
         "remarks" to tx.remarks,
         "receiptLocalFileName" to tx.receiptLocalFileName,
         "receiptCloudUrl" to tx.receiptCloudUrl,
         "timestamp" to tx.timestamp,
+        "isReconciled" to tx.isReconciled,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+    if (!tx.subcategory.isNullOrBlank()) {
+        payload["subcategory"] = tx.subcategory.trim().take(100)
+    }
+    if (tx.deletedAt != null) {
+        payload["deletedAt"] = tx.deletedAt
+    }
     if (!tx.tripId.isNullOrBlank()) {
         payload["tripId"] = tx.tripId
+    }
+    if (tx.paidByMember.isNotBlank()) {
+        payload["paidByMember"] = tx.paidByMember.trim().take(100)
+    }
+    if (!tx.splitBetweenMembers.isNullOrEmpty()) {
+        payload["splitBetweenMembers"] = tx.splitBetweenMembers.map { it.trim().take(80) }.filter { it.isNotBlank() }.take(30)
+        payload["splitMode"] = if (tx.splitMode.equals("EXACT", ignoreCase = true)) "EXACT" else "EQUAL"
+    }
+    if (!tx.exactMemberShares.isNullOrEmpty()) {
+        payload["exactMemberShares"] = tx.exactMemberShares.filterValues { it >= 0.0 }
     }
     if (!tx.categorySplits.isNullOrEmpty()) {
         payload["categorySplits"] = tx.categorySplits.map { sp ->
@@ -102,6 +122,7 @@ fun FirestoreSyncManager.uploadBudget(budget: BudgetEntity) {
         "category" to budget.category,
         "monthlyLimit" to budget.limit.coerceAtLeast(0.0),
         "month" to budget.budgetMonth,
+        "rolloverEnabled" to budget.rolloverEnabled,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -154,6 +175,7 @@ fun FirestoreSyncManager.uploadSubscription(sub: SubscriptionEntity) {
     if (sub.customLogoCloudUrl.isNotBlank()) {
         payload["cloudUrl"] = sub.customLogoCloudUrl
     }
+    sub.deletedAt?.let { payload["deletedAt"] = it }
     docRef.set(payload)
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -196,9 +218,37 @@ fun FirestoreSyncManager.uploadLoan(loan: LoanEntity) {
         "reminderEnabled" to loan.reminderEnabled,
         "autoAdvanceMonthly" to loan.autoAdvanceMonthly,
         "notes" to loan.notes.trim(),
+        "manualClosed" to loan.manualClosed,
+        "nocLocalFileName" to loan.nocLocalFileName.take(180),
+        "nocMimeType" to loan.nocMimeType.take(80),
+        "nocCloudUrl" to loan.nocCloudUrl.take(800),
+        "history" to loan.history.takeLast(400).map { h ->
+            hashMapOf<String, Any>(
+                "id" to h.id,
+                "date" to h.date,
+                "type" to h.type,
+                "amount" to h.amount.coerceAtLeast(0.0),
+                "principalPortion" to h.principalPortion.coerceAtLeast(0.0),
+                "interestPortion" to h.interestPortion.coerceAtLeast(0.0),
+                "mode" to h.mode,
+                "note" to h.note.take(240),
+                "account" to h.account,
+                "txId" to h.txId
+            )
+        },
+        "rateHistory" to loan.rateHistory.takeLast(100).map { r ->
+            hashMapOf<String, Any>(
+                "id" to r.id,
+                "effectiveDate" to r.effectiveDate,
+                "oldRate" to r.oldRate.coerceAtLeast(0.0),
+                "newRate" to r.newRate.coerceAtLeast(0.0),
+                "note" to r.note.take(240)
+            )
+        },
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+    loan.deletedAt?.let { payload["deletedAt"] = it }
     docRef.set(payload)
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -237,6 +287,7 @@ fun FirestoreSyncManager.uploadUpcoming(item: UpcomingEntity) {
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+    item.deletedAt?.let { payload["deletedAt"] = it }
     docRef.set(payload)
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -386,6 +437,13 @@ fun FirestoreSyncManager.uploadRecurringEntry(entry: RecurringEntry) {
         "dayOfMonth" to entry.dayOfMonth.coerceIn(1, 28),
         "lastPostedMonth" to entry.lastPostedMonth.trim().take(10),
         "isActive" to entry.isActive,
+        "isPaused" to entry.isPaused,
+        "skippedMonths" to entry.skippedMonths.distinct().take(120),
+        "endDate" to entry.endDate.trim().take(20),
+        "maxOccurrences" to entry.maxOccurrences.coerceAtLeast(0),
+        "occurrencesPosted" to entry.occurrencesPosted.coerceAtLeast(0),
+        "isVariableAmount" to entry.isVariableAmount,
+        "nextRunDate" to entry.nextRunDate.trim().take(20),
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -423,6 +481,8 @@ fun FirestoreSyncManager.uploadFuelLog(log: FuelLog) {
         "amount" to log.amount.coerceAtLeast(0.0),
         "date" to log.date.trim().take(20),
         "transactionId" to log.transactionId.trim().take(80),
+        "isFullTank" to log.isFullTank,
+        "notes" to log.notes.trim().take(500),
         "timestamp" to log.timestamp,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
@@ -467,6 +527,7 @@ fun FirestoreSyncManager.uploadWarrantyItem(item: WarrantyItem) {
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+    item.deletedAt?.let { payload["deletedAt"] = it }
     docRef.set(payload)
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -502,8 +563,21 @@ fun FirestoreSyncManager.uploadInvestment(item: InvestmentItem) {
         "expectedReturnPercent" to item.expectedReturnPercent.coerceIn(0.0, 100.0),
         "policyOrFolioNo" to item.policyOrFolioNo.trim().take(100),
         "manualCurrentValue" to item.manualCurrentValue?.coerceAtLeast(0.0),
+        "status" to if (item.status == "Matured") "Matured" else "Active",
+        "totalInvested" to item.totalInvested.coerceAtLeast(0.0),
+        "maturityAutoCredit" to item.maturityAutoCredit,
+        "targetAccount" to item.targetAccount.ifBlank { "Bank" }.take(60),
+        "maturedDate" to item.maturedDate.trim().take(20),
+        "maturityTxId" to item.maturityTxId.trim().take(128),
+        "nomineeName" to item.nomineeName.trim().take(120),
+        "nomineeRelation" to item.nomineeRelation.trim().take(60),
+        "nomineePhone" to item.nomineePhone.trim().take(30),
+        "localFileName" to item.localFileName.trim().take(180),
+        "mimeType" to item.mimeType.ifBlank { "image/jpeg" }.take(80),
+        "cloudUrl" to item.cloudUrl.trim().take(800),
         "notes" to item.notes.trim().take(500),
         "timestamp" to item.timestamp,
+        "deletedAt" to item.deletedAt,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -540,12 +614,30 @@ fun FirestoreSyncManager.uploadCreditCardBill(bill: CreditCardBill) {
         "minimumDue" to bill.minimumDue.coerceAtLeast(0.0),
         "notes" to bill.notes.trim().take(500),
         "lastPaidDate" to bill.lastPaidDate.trim().take(20),
+        "annualFeeAmount" to bill.annualFeeAmount.coerceAtLeast(0.0),
+        "feeWaiverTarget" to bill.feeWaiverTarget.coerceAtLeast(0.0),
+        "waiverYearStart" to bill.waiverYearStart.trim().take(20),
+        "manualYearSpendOffset" to bill.manualYearSpendOffset.coerceAtLeast(0.0),
+        "rewardPointsBalance" to bill.rewardPointsBalance,
+        "rewardPointsExpiryDate" to bill.rewardPointsExpiryDate.trim().take(20),
+        "rewardLog" to bill.rewardLog.take(200).map { entry ->
+            hashMapOf(
+                "id" to entry.id,
+                "date" to entry.date.take(20),
+                "type" to if (entry.type == "REDEEMED") "REDEEMED" else "EARNED",
+                "points" to entry.points,
+                "note" to entry.note.take(200)
+            )
+        },
+        "remainingBalance" to bill.remainingBalance.coerceAtLeast(0.0),
+        "partialPaidAmount" to bill.partialPaidAmount.coerceAtLeast(0.0),
         "timestamp" to bill.timestamp,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
     bill.creditLimit?.takeIf { it >= 0.0 }?.let { payload["creditLimit"] = it }
     bill.unbilledSpend?.takeIf { it >= 0.0 }?.let { payload["unbilledSpend"] = it }
+    bill.deletedAt?.let { payload["deletedAt"] = it }
     docRef.set(payload)
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -584,6 +676,7 @@ fun FirestoreSyncManager.uploadVehicleDoc(docItem: VehicleDocument) {
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+    docItem.deletedAt?.let { payload["deletedAt"] = it }
     docRef.set(payload)
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -595,6 +688,46 @@ fun FirestoreSyncManager.deleteVehicleDocFromCloud(id: String) {
     val firestore = db ?: return
     val uid = auth?.currentUser?.uid ?: return
     val docRef = firestore.collection("users").document(uid).collection("vehicle_docs").document(id)
+    docRef.delete()
+        .addOnSuccessListener { markCloudSyncedNow() }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+        }
+}
+
+fun FirestoreSyncManager.uploadVehicleMaintenanceLog(log: VehicleMaintenanceLog) {
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("vehicle_maintenance").document(log.id)
+    val payload = hashMapOf<String, Any>(
+        "id" to log.id,
+        "userId" to uid,
+        "vehicleName" to log.vehicleName.trim().ifBlank { "My Vehicle" }.take(80),
+        "date" to log.date.trim().take(20),
+        "type" to log.type.trim().ifBlank { "Service" }.take(40),
+        "cost" to log.cost.coerceAtLeast(0.0),
+        "odometerKm" to log.odometerKm.coerceAtLeast(0.0),
+        "garage" to log.garage.trim().take(120),
+        "notes" to log.notes.trim().take(500),
+        "localFileName" to log.localFileName.trim().take(180),
+        "mimeType" to log.mimeType.ifBlank { "image/jpeg" }.take(80),
+        "cloudUrl" to log.cloudUrl.trim().take(800),
+        "linkedTxId" to log.linkedTxId.trim().take(128),
+        "timestamp" to log.timestamp,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+    docRef.set(payload)
+        .addOnSuccessListener { markCloudSyncedNow() }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+        }
+}
+
+fun FirestoreSyncManager.deleteVehicleMaintenanceLogFromCloud(id: String) {
+    val firestore = db ?: return
+    val uid = auth?.currentUser?.uid ?: return
+    val docRef = firestore.collection("users").document(uid).collection("vehicle_maintenance").document(id)
     docRef.delete()
         .addOnSuccessListener { markCloudSyncedNow() }
         .addOnFailureListener { e ->
@@ -634,7 +767,11 @@ fun FirestoreSyncManager.clearAllUserData() {
             "refund_watchlist" to refundWatchlist.value.map { it.id },
             "byaj_ledger" to byajEntries.value.map { it.id },
             "sinking_funds" to sinkingFunds.value.map { it.id },
-            "medical_bills" to medicalBills.value.map { it.id }
+            "medical_bills" to medicalBills.value.map { it.id },
+            "vehicle_maintenance" to vehicleMaintenanceLogs.value.map { it.id },
+            "custom_categories" to customCategories.value.map { it.id },
+            "category_rules" to categoryRules.value.map { it.id },
+            "cash_tallies" to cashTallies.value.map { it.id }
         )
 
         val knownRefs = knownCollections.flatMap { (colName, ids) ->

@@ -5,7 +5,12 @@ import com.rahuldevmurari.expensepro.data.model.AppSubscriptionConfig
 import com.rahuldevmurari.expensepro.data.model.BillSplitEntity
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
 import com.rahuldevmurari.expensepro.data.model.ByajEntry
+import com.rahuldevmurari.expensepro.data.model.AdminPushTestRequest
+import com.rahuldevmurari.expensepro.data.model.CashTallySnapshot
+import com.rahuldevmurari.expensepro.data.model.CategoryRuleEntity
+import com.rahuldevmurari.expensepro.data.model.CustomCategoryEntity
 import com.rahuldevmurari.expensepro.data.model.FamilyGroup
+import com.rahuldevmurari.expensepro.data.model.TrashEntryItem
 import com.rahuldevmurari.expensepro.data.model.FamilyInvite
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
@@ -28,6 +33,7 @@ import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
 import com.rahuldevmurari.expensepro.data.model.UserSubscriptionProfile
 import com.rahuldevmurari.expensepro.data.model.UtilityMeterReading
 import com.rahuldevmurari.expensepro.data.model.VehicleDocument
+import com.rahuldevmurari.expensepro.data.model.VehicleMaintenanceLog
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
 import com.rahuldevmurari.expensepro.util.StartupSafety
 import kotlinx.coroutines.flow.StateFlow
@@ -75,6 +81,12 @@ class ExpenseRepository(
     val byajEntries: StateFlow<List<ByajEntry>> = firestoreSyncManager.byajEntries
     val sinkingFunds: StateFlow<List<SinkingFundItem>> = firestoreSyncManager.sinkingFunds
     val medicalBills: StateFlow<List<MedicalBillItem>> = firestoreSyncManager.medicalBills
+    val vehicleMaintenanceLogs: StateFlow<List<VehicleMaintenanceLog>> = firestoreSyncManager.vehicleMaintenanceLogs
+    val customCategories: StateFlow<List<CustomCategoryEntity>> = firestoreSyncManager.customCategories
+    val categoryRules: StateFlow<List<CategoryRuleEntity>> = firestoreSyncManager.categoryRules
+    val cashTallies: StateFlow<List<CashTallySnapshot>> = firestoreSyncManager.cashTallies
+    val trashItems: StateFlow<List<TrashEntryItem>> = firestoreSyncManager.trashItems
+    val trashedTransactions: StateFlow<List<TransactionEntity>> = firestoreSyncManager.trashedTransactions
     val lowBalanceThreshold: StateFlow<Double> = firestoreSyncManager.lowBalanceThreshold
     val subscriptionConfig: StateFlow<AppSubscriptionConfig> = firestoreSyncManager.subscriptionConfig
     val currentUserProfile: StateFlow<UserSubscriptionProfile> = firestoreSyncManager.currentUserProfile
@@ -130,6 +142,48 @@ class ExpenseRepository(
         }
     }
 
+    fun isRecentsPrivacyBlurEnabled(): Boolean {
+        return try {
+            uiPrefs?.getBoolean("recents_privacy_blur", false) ?: false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun setRecentsPrivacyBlurEnabled(enabled: Boolean) {
+        try {
+            uiPrefs?.edit()?.putBoolean("recents_privacy_blur", enabled)?.apply()
+        } catch (_: Throwable) { }
+    }
+
+    fun getBiometricLockTimeoutMs(): Long {
+        return try {
+            uiPrefs?.getLong("biometric_lock_timeout_ms", 0L) ?: 0L
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    fun setBiometricLockTimeoutMs(timeoutMs: Long) {
+        try {
+            uiPrefs?.edit()?.putLong("biometric_lock_timeout_ms", timeoutMs.coerceAtLeast(0L))?.apply()
+        } catch (_: Throwable) { }
+    }
+
+    fun getLastBackgroundedAtMs(): Long {
+        return try {
+            uiPrefs?.getLong("last_backgrounded_at_ms", 0L) ?: 0L
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    fun setLastBackgroundedAtMs(timestampMs: Long) {
+        try {
+            uiPrefs?.edit()?.putLong("last_backgrounded_at_ms", timestampMs)?.apply()
+        } catch (_: Throwable) { }
+    }
+
     // --- User Profile & Family (Direct Firestore) ---
 
     fun setUserName(name: String) {
@@ -182,7 +236,11 @@ class ExpenseRepository(
     }
 
     fun deleteTransaction(id: String) {
-        firestoreSyncManager.deleteTransactionFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("tx", id, System.currentTimeMillis())
+    }
+
+    fun toggleTransactionReconciled(id: String, reconciled: Boolean) {
+        firestoreSyncManager.toggleTransactionReconciled(id, reconciled)
     }
 
     fun insertBudget(budget: BudgetEntity) {
@@ -198,7 +256,7 @@ class ExpenseRepository(
     }
 
     fun deleteSubscription(id: String) {
-        firestoreSyncManager.deleteSubscriptionFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("sub", id, System.currentTimeMillis())
     }
 
     fun insertLoan(loan: LoanEntity) {
@@ -206,7 +264,7 @@ class ExpenseRepository(
     }
 
     fun deleteLoan(id: String) {
-        firestoreSyncManager.deleteLoanFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("loan", id, System.currentTimeMillis())
     }
 
     fun insertUpcoming(upcoming: UpcomingEntity) {
@@ -214,7 +272,7 @@ class ExpenseRepository(
     }
 
     fun deleteUpcoming(id: String) {
-        firestoreSyncManager.deleteUpcomingFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("upcoming", id, System.currentTimeMillis())
     }
 
     fun saveUdhaarEntry(entry: UdhaarEntry) {
@@ -273,12 +331,20 @@ class ExpenseRepository(
         firestoreSyncManager.deleteFuelLogFromCloud(id)
     }
 
+    fun saveVehicleMaintenanceLog(log: VehicleMaintenanceLog) {
+        firestoreSyncManager.uploadVehicleMaintenanceLog(log)
+    }
+
+    fun deleteVehicleMaintenanceLog(id: String) {
+        firestoreSyncManager.deleteVehicleMaintenanceLogFromCloud(id)
+    }
+
     fun saveWarrantyItem(item: WarrantyItem) {
         firestoreSyncManager.uploadWarrantyItem(item)
     }
 
     fun deleteWarrantyItem(id: String) {
-        firestoreSyncManager.deleteWarrantyItemFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("warranty", id, System.currentTimeMillis())
     }
 
     fun saveInvestment(item: InvestmentItem) {
@@ -286,7 +352,7 @@ class ExpenseRepository(
     }
 
     fun deleteInvestment(id: String) {
-        firestoreSyncManager.deleteInvestmentFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("investment", id, System.currentTimeMillis())
     }
 
     fun saveCreditCardBill(bill: CreditCardBill) {
@@ -294,7 +360,7 @@ class ExpenseRepository(
     }
 
     fun deleteCreditCardBill(id: String) {
-        firestoreSyncManager.deleteCreditCardBillFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("credit_card", id, System.currentTimeMillis())
     }
 
     fun saveVehicleDoc(doc: VehicleDocument) {
@@ -302,7 +368,7 @@ class ExpenseRepository(
     }
 
     fun deleteVehicleDoc(id: String) {
-        firestoreSyncManager.deleteVehicleDocFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("vehicle_doc", id, System.currentTimeMillis())
     }
 
     fun saveBillSplit(split: BillSplitEntity) {
@@ -352,6 +418,14 @@ class ExpenseRepository(
 
     fun renameFamilyGroup(newName: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
         firestoreSyncManager.renameFamilyGroupInCloud(newName, onResult)
+    }
+
+    fun updateFamilyGroupPolicy(policy: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        firestoreSyncManager.updateFamilyGroupPolicyInCloud(policy, onResult)
+    }
+
+    fun recordFamilyMonthSettlement(yearMonth: String, note: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        firestoreSyncManager.recordFamilyMonthSettlementInCloud(yearMonth, note, onResult)
     }
 
     fun submitPaymentRequest(requestedPlan: String, billingCycle: String, amount: Double, utrOrRef: String) {
@@ -457,6 +531,9 @@ class ExpenseRepository(
         bundle.byajEntries.forEach { firestoreSyncManager.uploadByajEntry(it) }
         bundle.sinkingFunds.forEach { firestoreSyncManager.uploadSinkingFund(it) }
         bundle.medicalBills.forEach { firestoreSyncManager.uploadMedicalBill(it) }
+        bundle.customCategories.forEach { firestoreSyncManager.uploadCustomCategory(it) }
+        bundle.categoryRules.forEach { firestoreSyncManager.uploadCategoryRule(it) }
+        bundle.cashTallies.forEach { firestoreSyncManager.uploadCashTally(it) }
     }
 
     fun saveTripWallet(trip: TripWalletEntity) {
@@ -464,7 +541,7 @@ class ExpenseRepository(
     }
 
     fun deleteTripWallet(tripId: String) {
-        firestoreSyncManager.deleteTripWalletFromCloud(tripId)
+        firestoreSyncManager.setEntityDeletedAt("trip", tripId, System.currentTimeMillis())
     }
 
     fun saveShoppingList(list: ShoppingListEntity) {
@@ -472,7 +549,7 @@ class ExpenseRepository(
     }
 
     fun deleteShoppingList(id: String) {
-        firestoreSyncManager.deleteShoppingListFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("shopping", id, System.currentTimeMillis())
     }
 
     fun saveRefundWatchlistItem(item: RefundWatchlistItem) {
@@ -480,7 +557,7 @@ class ExpenseRepository(
     }
 
     fun deleteRefundWatchlistItem(id: String) {
-        firestoreSyncManager.deleteRefundWatchlistItemFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("refund", id, System.currentTimeMillis())
     }
 
     fun saveByajEntry(entry: ByajEntry) {
@@ -488,7 +565,7 @@ class ExpenseRepository(
     }
 
     fun deleteByajEntry(id: String) {
-        firestoreSyncManager.deleteByajEntryFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("byaj", id, System.currentTimeMillis())
     }
 
     fun saveSinkingFund(item: SinkingFundItem) {
@@ -496,7 +573,7 @@ class ExpenseRepository(
     }
 
     fun deleteSinkingFund(id: String) {
-        firestoreSyncManager.deleteSinkingFundFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("sinking", id, System.currentTimeMillis())
     }
 
     fun saveMedicalBill(item: MedicalBillItem) {
@@ -504,7 +581,7 @@ class ExpenseRepository(
     }
 
     fun deleteMedicalBill(id: String) {
-        firestoreSyncManager.deleteMedicalBillFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("medical", id, System.currentTimeMillis())
     }
 
     fun saveUtilityMeter(reading: UtilityMeterReading) {
@@ -512,8 +589,46 @@ class ExpenseRepository(
     }
 
     fun deleteUtilityMeter(id: String) {
-        firestoreSyncManager.deleteUtilityMeterFromCloud(id)
+        firestoreSyncManager.setEntityDeletedAt("utility", id, System.currentTimeMillis())
     }
+
+    fun restoreFromTrash(moduleKey: String, id: String) {
+        firestoreSyncManager.setEntityDeletedAt(moduleKey, id, null)
+    }
+
+    fun deletePermanentlyFromTrash(item: TrashEntryItem) {
+        firestoreSyncManager.deleteEntityPermanentlyFromTrash(item)
+    }
+
+    fun saveCustomCategory(cat: CustomCategoryEntity) {
+        firestoreSyncManager.uploadCustomCategory(cat)
+    }
+
+    fun deleteCustomCategory(id: String) {
+        firestoreSyncManager.deleteCustomCategoryFromCloud(id)
+    }
+
+    fun saveCategoryRule(rule: CategoryRuleEntity) {
+        firestoreSyncManager.uploadCategoryRule(rule)
+    }
+
+    fun deleteCategoryRule(id: String) {
+        firestoreSyncManager.deleteCategoryRuleFromCloud(id)
+    }
+
+    fun saveCashTally(snapshot: CashTallySnapshot) {
+        firestoreSyncManager.uploadCashTally(snapshot)
+    }
+
+    fun deleteCashTally(id: String) {
+        firestoreSyncManager.deleteCashTallyFromCloud(id)
+    }
+
+    fun sendAdminTestPush(
+        targetUid: String,
+        targetEmail: String,
+        onResult: (AdminPushTestRequest?, String?) -> Unit
+    ) = firestoreSyncManager.sendAdminTestPush(targetUid, targetEmail, onResult)
 
     fun updateLowBalanceThreshold(threshold: Double) {
         firestoreSyncManager.updateLowBalanceThresholdCloud(threshold)

@@ -53,6 +53,7 @@ fun BankStatementImportSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val existingTransactions by viewModel.transactions.collectAsState()
+    val categoryRules by viewModel.categoryRules.collectAsState()
     val duplicateAlertAllowed = viewModel.canAccessFeature(FeatureKeys.DUPLICATE_ALERT)
 
     val accountOptions = remember { viewModel.getAvailableAccountNames().ifEmpty { listOf("Bank", "Cash", "Credit Card") } }
@@ -106,7 +107,10 @@ fun BankStatementImportSheet(
             errorMessage = null
             when (val res = BankStatementParser.parseUri(context, uri, nameHint, password)) {
                 is StatementParseResult.Success -> {
-                    parsedRows = res.rows
+                    parsedRows = res.rows.map { row ->
+                        val rule = com.rahuldevmurari.expensepro.util.CategoryRuleMatcher.findBestMatch(row.note, categoryRules)
+                        if (rule != null) row.copy(category = rule.category) else row
+                    }
                     usedOcrFallback = res.usedOcrFallback
                     mappingTable = null
                     showPasswordDialog = false
@@ -184,6 +188,15 @@ fun BankStatementImportSheet(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    TextButton(
+                        onClick = {
+                            onDismiss()
+                            viewModel.navigateTo("auto_category_rules")
+                        },
+                        modifier = Modifier.testTag("stmt_auto_rules_btn")
+                    ) {
+                        Text("Rules", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("stmt_close_btn")) {
                         Icon(

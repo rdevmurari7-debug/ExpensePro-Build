@@ -78,7 +78,7 @@ fun AdminDeskScreen(viewModel: ExpenseViewModel) {
     val allUsers by viewModel.allUsersForAdmin.collectAsState()
     val allPaymentRecords by viewModel.allPaymentRecordsForAdmin.collectAsState()
 
-    // 0 = Users & Subscriptions, 1 = Payments & Billing, 2 = Custom Plans & UPI
+    // 0 = Users & Subscriptions, 1 = Payments & Billing, 2 = Custom Plans & UPI, 3 = User Health
     var activeTab by remember { mutableIntStateOf(0) }
     var userSearch by remember { mutableStateOf("") }
     var userFilter by remember { mutableStateOf("ALL") } // ALL, PAID, FREE, EXPIRING, EXPIRED
@@ -176,7 +176,7 @@ fun AdminDeskScreen(viewModel: ExpenseViewModel) {
             )
         }
 
-        // 3-Tab Switcher: 0 = Users, 1 = Payments, 2 = Custom Plans & UPI
+        // 4-Tab Switcher: 0 = Users, 1 = Payments, 2 = Custom Plans & UPI, 3 = Health
         item(key = "admin_tabs") {
             Row(
                 modifier = Modifier
@@ -184,28 +184,30 @@ fun AdminDeskScreen(viewModel: ExpenseViewModel) {
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(4.dp),
+                    .padding(4.dp)
+                    .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 listOf(
                     0 to "${stringResource(R.string.admin_tab_users)} (${allUsers.size})",
                     1 to "${stringResource(R.string.admin_tab_payments)} ($pendingPayCount)",
-                    2 to stringResource(R.string.admin_tab_plans)
+                    2 to stringResource(R.string.admin_tab_plans),
+                    3 to stringResource(R.string.admin_tab_health)
                 ).forEach { (idx, label) ->
                     val sel = activeTab == idx
                     Box(
                         modifier = Modifier
-                            .weight(1f)
+                            .defaultMinSize(minWidth = 84.dp, minHeight = 40.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (sel) Color(0xFF2563EB) else Color.Transparent)
+                            .background(if (sel) MaterialTheme.colorScheme.primary else Color.Transparent)
                             .clickable { activeTab = idx }
-                            .padding(vertical = 10.dp, horizontal = 4.dp)
+                            .padding(vertical = 10.dp, horizontal = 12.dp)
                             .testTag("admin_tab_$idx"),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = label,
-                            color = if (sel) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -602,6 +604,17 @@ fun AdminDeskScreen(viewModel: ExpenseViewModel) {
                             }
                         }
                     }
+                }
+            }
+
+            3 -> {
+                item(key = "admin_user_health_content") {
+                    AdminUserHealthContent(
+                        users = allUsers,
+                        onSendTestPush = { user, onResult ->
+                            viewModel.sendAdminTestPush(user, onResult)
+                        }
+                    )
                 }
             }
 

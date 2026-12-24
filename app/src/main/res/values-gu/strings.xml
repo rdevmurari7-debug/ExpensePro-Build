@@ -1041,7 +1041,7 @@
     <string name="hub_udhaar_split_sub">%1$d બાકી</string>
     <string name="hub_udhaar_split_clear">બધું ચૂકતે</string>
     <string name="hub_gullak_sub">%1$d સક્રિય લક્ષ્યો</string>
-    <string name="hub_smart_folder_sub">5 વોલ્ટ તૈયાર</string>
+    <string name="hub_smart_folder_sub">%1$d વોલ્ટ તૈયાર</string>
     <string name="hub_family_sub">%1$d સભ્યો</string>
     <string name="hub_quick_section_label">ક્વિક હબ</string>
 
@@ -1698,5 +1698,212 @@
     <string name="upc_auto_advance_note">આપમેળે પુનરાવર્તિત — આગલી તારીખ %1$s થશે</string>
     <string name="upc_delete_title">આગામી ચુકવણી કાઢી નાખવી?</string>
     <string name="upc_delete_msg">\"%1$s\" દૂર કરો અને તેના રિમાઇન્ડર રદ કરો?</string>
+    <!-- v4.4 Part A: Complete & Polish -->
+    <string name="sf_section_bills_money">બિલ અને પૈસા</string>
+    <string name="sf_section_assets_vaults">સંપત્તિ અને વોલ્ટ</string>
+    <string name="sf_section_daily_family">દૈનિક અને પરિવાર</string>
+
+    <string name="nw_true_label">કુલ વાસ્તવિક નેટ વર્થ</string>
+    <string name="nw_mode_liquid">લિક્વિડ</string>
+    <string name="nw_mode_true">કુલ નેટ વર્થ</string>
+    <string name="nw_breakdown_title">નેટ વર્થ વિગત</string>
+    <string name="nw_assets_header">સંપત્તિ</string>
+    <string name="nw_liabilities_header">દેવાદારી</string>
+    <string name="nw_liquid_row">બેંક + રોકડ બેલેન્સ</string>
+    <string name="nw_investments_row">રોકાણ અને હોલ્ડિંગ્સ</string>
+    <string name="nw_gullak_row">બચત ગુલ્લક</string>
+    <string name="nw_receivables_row">લેવાનું (ઉધાર / વ્યાજ)</string>
+    <string name="nw_refunds_row">બાકી રિફંડ</string>
+    <string name="nw_loans_row">બાકી લોન</string>
+    <string name="nw_cc_dues_row">ક્રેડિટ કાર્ડ બાકી</string>
+    <string name="nw_payables_row">આપવાનું (ઉધાર / વ્યાજ)</string>
+
+    <string name="budget_alert_80_title">બજેટ 80%% વપરાયું: %1$s</string>
+    <string name="budget_alert_100_title">બજેટ મર્યાદા પાર: %1$s</string>
+    <string name="budget_alert_body">આ મહિને %2$s માંથી %1$s ખર્ચ થયો.</string>
+    <string name="budget_rollover_formula">બેઝ %1$s + રોલઓવર %2$s = %3$s ઉપલબ્ધ</string>
+    <string name="budget_rollover_toggle">વપરાયા વગરનું બજેટ રોલઓવર કરો</string>
+    <string name="budget_badge_80">%1$d%% વપરાયું • એલર્ટ</string>
+    <string name="budget_badge_100">મર્યાદા પાર!</string>
+
+    <string name="filter_personal">અંગત</string>
+    <string name="filter_family">પરિવાર</string>
+    <string name="filter_business">બિઝનેસ</string>
+    <string name="filter_split">સ્પ્લિટ</string>
+    <string name="filter_trip">ટ્રિપ</string>
+    <string name="scope_personal_label">અંગત</string>
+    <string name="scope_family_label">પરિવાર</string>
+    <string name="scope_business_label">બિઝનેસ</string>
+    <string name="finance_scope_breakdown_title">ખર્ચ સ્કોપ વિગત</string>
+
+    <string name="merchant_merge_btn">ડુપ્લિકેટ મર્ચન્ટ મર્જ કરો</string>
+    <string name="merchant_merge_title">ડુપ્લિકેટ મર્ચન્ટ મર્જ કરો</string>
+    <string name="merchant_merge_hint">2 કે વધુ નામ પસંદ કરો અને જૂની એન્ટ્રી એક કરવા અંતિમ નામ લખો.</string>
+    <string name="merchant_merge_canonical_label">અંતિમ મર્ચન્ટ નામ</string>
+    <string name="merchant_merge_confirm_btn">મર્જ કરો</string>
+    <string name="merchant_merge_done_toast">%1$d એન્ટ્રીને %2$s માં મર્જ કરી</string>
+
+    <string name="loan_chip_part_prepay">પાર્ટ-પ્રીપે</string>
+    <string name="loan_chip_schedule">શેડ્યૂલ</string>
+    <string name="loan_chip_rates">વ્યાજ ઇતિહાસ</string>
+    <string name="loan_chip_close_noc">ક્લોઝ / NOC</string>
+    <string name="loan_chip_noc_saved">NOC વોલ્ટ</string>
+    <string name="loan_part_prepay_title">પાર્ટ-પ્રીપેમેન્ટ નોંધો</string>
+    <string name="loan_part_prepay_amount_label">પ્રીપેમેન્ટ રકમ (₹)</string>
+    <string name="loan_part_prepay_note_label">નોંધ (વૈકલ્પિક)</string>
+    <string name="loan_part_prepay_save_btn">પ્રીપેમેન્ટ સાચવો</string>
+    <string name="loan_part_prepay_saved_toast">પાર્ટ-પ્રીપેમેન્ટ નોંધાયું</string>
+    <string name="loan_mode_reduce_tenure">મુદત ઘટાડો</string>
+    <string name="loan_mode_reduce_emi">EMI ઘટાડો</string>
+    <string name="loan_pp_preview_balance">નવી મૂળ રકમ: %1$s</string>
+    <string name="loan_pp_preview_emi_tenure">નવો EMI: %1$s • મુદત: %2$d મહિના</string>
+    <string name="loan_schedule_title">લોન શેડ્યૂલ (Amortization)</string>
+    <string name="loan_schedule_empty">શેડ્યૂલ જોવા EMI અને વ્યાજ દર ઉમેરો.</string>
+    <string name="loan_rate_history_title">વ્યાજ દર ઇતિહાસ</string>
+    <string name="loan_rate_history_empty">હજુ કોઈ ફેરફાર નોંધાયો નથી.</string>
+    <string name="loan_new_rate_label">નવો વાર્ષિક દર (%)</string>
+    <string name="loan_rate_effective_date_label">લાગુ તારીખ</string>
+    <string name="loan_rate_note_label">કારણ / નોંધ (વૈકલ્પિક)</string>
+    <string name="loan_rate_save_btn">દર અપડેટ કરો</string>
+    <string name="loan_rate_saved_toast">વ્યાજ દર અપડેટ થયો</string>
+    <string name="loan_noc_title">લોન ક્લોઝર અને NOC વોલ્ટ</string>
+    <string name="loan_mark_closed_toggle">લોન બંધ કરો (એલાર્મ રદ થશે)</string>
+    <string name="loan_noc_hint">ક્લોઝર લેટર અથવા NOC જોડો (ઈમેજ કે PDF, વધુમાં વધુ 950 KB).</string>
+    <string name="loan_noc_pick_image">ઈમેજ પસંદ કરો</string>
+    <string name="loan_noc_pick_pdf">PDF પસંદ કરો</string>
+    <string name="loan_noc_open_btn">ખોલો</string>
+    <string name="loan_noc_save_btn">સાચવો</string>
+    <string name="loan_noc_too_large_toast">ફાઈલ 950 KB મર્યાદાથી મોટી છે.</string>
+    <string name="loan_noc_attach_failed_toast">ફાઈલ સાચવી શકાઈ નહીં.</string>
+    <string name="loan_closed_toast">લોન બંધ નોંધાઈ</string>
+    <string name="loan_reopened_toast">લોન ફરી શરૂ થઈ</string>
+
+    <string name="family_policy_title">એડિટ / ડિલીટ પરવાનગી</string>
+    <string name="family_policy_creator_only">માત્ર બનાવનાર (ઓનર બદલી શકે)</string>
+    <string name="family_policy_all_members">બધા સભ્યો એડિટ કે ડિલીટ કરી શકે</string>
+    <string name="family_policy_updated_toast">પરવાનગી નીતિ અપડેટ થઈ</string>
+    <string name="family_settlement_title">%1$s સેટલમેન્ટ</string>
+    <string name="family_settled_badge">સેટલ થઈ ગયું</string>
+    <string name="family_settlement_all_even">આ મહિને બધાનો હિસાબ સરખો છે.</string>
+    <string name="family_settle_month_btn">મહિનો સેટલ કરો</string>
+    <string name="family_settled_toast">%1$s સેટલ નોંધાયું</string>
+    <string name="family_creator_locked_badge">માત્ર બનાવનાર</string>
+
+    <string name="trip_participants_label">સભ્યનું નામ (વૈકલ્પિક)</string>
+    <string name="trip_split_paid_by_label">કોણે ચૂકવ્યું</string>
+    <string name="trip_split_between_label">કોની વચ્ચે વહેંચવું</string>
+    <string name="trip_split_equal">સરખે ભાગે</string>
+    <string name="trip_split_exact">ચોક્કસ ₹</string>
+    <string name="trip_split_exact_status">ફાળવેલ: %1$s • તફાવત: %2$s</string>
+    <string name="trip_group_summary_title">સભ્ય સ્પ્લિટ સારાંશ</string>
+    <string name="trip_member_paid_share">ચૂકવ્યું %1$s • હિસ્સો %2$s</string>
+    <string name="trip_settlement_plan_title">ન્યૂનતમ ટ્રાન્સફર સેટલમેન્ટ</string>
+    <string name="trip_settlement_settled">બધા સભ્યોનો હિસાબ સરખો છે!</string>
+    <string name="trip_settlement_line">%1$s → %2$s ને આપે</string>
+    <string name="trip_push_udhaar_btn">ઉધારમાં ઉમેરો</string>
+    <string name="trip_pushed_udhaar_toast">%1$s → %2$s ઉધારમાં ઉમેરાયું</string>
+    <string name="trip_share_settlement_btn">WhatsApp પર સેટલમેન્ટ શેર કરો</string>
+
+    <!-- v4.4 Part B: Investments -->
+    <string name="inv_toast_maturity_credited">મેચ્યોરિટી રકમ ખાતામાં જમા થઈ ગઈ!</string>
+    <string name="inv_badge_matured">મેચ્યોર</string>
+    <string name="inv_nominee_chip">નોમિની</string>
+    <string name="inv_cert_attached">સર્ટિફિકેટ</string>
+    <string name="inv_auto_credit_badge">ઓટો-ક્રેડિટ</string>
+    <string name="inv_btn_credit_maturity">મેચ્યોરિટી જમા કરો</string>
+    <string name="inv_cert_too_large">ફાઇલ 950 KB કરતાં મોટી છે. નાનો ફોટો અથવા PDF પસંદ કરો.</string>
+    <string name="inv_cert_failed">સર્ટિફિકેટ ફાઇલ જોડી શકાઈ નથી.</string>
+    <string name="inv_auto_credit_toggle">મેચ્યોરિટી પર ઓટો-ક્રેડિટ</string>
+    <string name="inv_auto_credit_hint">પસંદ કરેલ ખાતામાં મેચ્યોરિટી રકમ જમા કરવાની યાદ અપાવો</string>
+    <string name="inv_nominee_header">નોમિની વિગતો (વૈકલ્પિક)</string>
+    <string name="inv_nominee_privacy_note">ફક્ત સામાન્ય વિગતો — આધાર, પાન અથવા બેંક નંબર દાખલ કરશો નહીં.</string>
+    <string name="inv_nominee_name">નોમિનીનું નામ</string>
+    <string name="inv_nominee_relation">સંબંધ</string>
+    <string name="inv_nominee_phone">નોમિની ફોન</string>
+    <string name="inv_cert_section">પોલિસી / FD સર્ટિફિકેટ (≤ 950 KB)</string>
+    <string name="inv_cert_photo">ફોટો</string>
+    <string name="inv_cert_pdf">PDF</string>
+    <string name="inv_maturity_dialog_title">મેચ્યોરિટી રકમ જમા કરો</string>
+    <string name="inv_maturity_dialog_desc">%1$s માટે ક્રેડિટ એન્ટ્રી ઉમેરો અને તેને મેચ્યોર માર્ક કરો.</string>
+    <string name="inv_maturity_amount_label">મેચ્યોરિટી રકમ (₹)</string>
+    <string name="inv_maturity_date_label">જમા તારીખ</string>
+
+    <!-- v4.4 Part B: Credit Card Bills -->
+    <string name="cc_points_toast_saved">રિવોર્ડ પોઈન્ટ્સ અપડેટ થઈ ગયા!</string>
+    <string name="cc_partial_balance_badge">બાકી: %1$s (ચૂકવેલ %2$s)</string>
+    <string name="cc_fee_waived_msg">વાર્ષિક ફી માફ (%1$s ની બચત!)</string>
+    <string name="cc_fee_waiver_progress">%2$s ફી માફ કરવા માટે %1$s વધુ ખર્ચો</string>
+    <string name="cc_points_balance">%1$d પોઈન્ટ્સ</string>
+    <string name="cc_points_expiry_label">સમાપ્તિ: %1$s</string>
+    <string name="cc_points_log_btn">+ પોઈન્ટ્સ લખો</string>
+    <string name="cc_fee_waiver_section">વાર્ષિક ફી માફી ટ્રેકર</string>
+    <string name="cc_field_annual_fee">વાર્ષિક ફી (₹)</string>
+    <string name="cc_field_waiver_target">માફી લક્ષ્ય (₹)</string>
+    <string name="cc_field_waiver_start">વર્ષ શરૂઆત (yyyy-MM-dd)</string>
+    <string name="cc_field_manual_offset">અગાઉનો ખર્ચ ઓફસેટ (₹)</string>
+    <string name="cc_points_section">રિવોર્ડ પોઈન્ટ્સ ટ્રેકર</string>
+    <string name="cc_field_points_balance">પોઈન્ટ્સ બેલેન્સ</string>
+    <string name="cc_field_points_expiry">સમાપ્તિ તારીખ (વૈકલ્પિક)</string>
+    <string name="cc_partial_interest_warning">પૂરું બિલ ભરાઈ રહ્યું નથી! બાકી %1$s પર ઊંચું કાર્ડ વ્યાજ (36–42%% વાર્ષિક) લાગી શકે છે.</string>
+    <string name="cc_points_dialog_title">રિવોર્ડ પોઈન્ટ્સ દાખલ કરો</string>
+    <string name="cc_points_earned">મળ્યા</string>
+    <string name="cc_points_redeemed">રિડીમ કર્યા</string>
+    <string name="cc_points_value_label">પોઈન્ટ્સ</string>
+    <string name="cc_points_note_label">નોંધ (વૈકલ્પિક)</string>
+    <string name="cc_points_date_label">તારીખ</string>
+    <string name="cc_points_recent_log">તાજેતરની પ્રવૃત્તિ</string>
+
+    <!-- v4.4 Part B: Utility & Solar Meter -->
+    <string name="meter_solar_carry_badge">કેરી ફોરવર્ડ: %1$s kWh</string>
+    <string name="meter_slab_active_badge">સ્લેબ ટેરિફ</string>
+    <string name="meter_solar_carry_input">કેરી-ફોરવર્ડ ક્રેડિટ (kWh)</string>
+    <string name="meter_slab_toggle">સ્લેબ-આધારિત ટેરિફ વાપરો</string>
+    <string name="meter_slab1_upto">સ્લેબ 1 સુધી (યુનિટ)</string>
+    <string name="meter_slab_rate">દર ₹/યુનિટ</string>
+    <string name="meter_slab2_upto">સ્લેબ 2 સુધી (યુનિટ)</string>
+    <string name="meter_slab3_rate">સ્લેબ 3+ દર (₹/યુનિટ)</string>
+    <string name="meter_duty_pct">ડ્યુટી / ટેક્સ (%)</string>
+    <string name="meter_scan_btn">મીટર સ્કેન</string>
+    <string name="meter_ocr_pick_hint">ઓળખાયેલ રીડિંગ પસંદ કરો:</string>
+
+    <!-- v4.4 Part C: Trash, Categories, Auto-Rules, Cash Counter, Reconciliation, Privacy & Backup -->
+    <string name="admin_tab_health">હેલ્થ</string>
+    <string name="cash_counter_title">કેશ કાઉન્ટર / ગલ્લો ટેલી</string>
+    <string name="cash_counter_btn_label">કેશ કાઉન્ટર / ગલ્લો ટેલી</string>
+    <string name="cash_counter_adjustment_logged">કેશ એડજસ્ટમેન્ટ એન્ટ્રી નોંધાઈ</string>
+    <string name="cash_counter_saved_toast">કેશ ટેલી સ્નેપશોટ સેવ થયો</string>
+    <string name="bank_reconcile_title">બેંક મિલાવટ (Reconciliation)</string>
+    <string name="bank_reconcile_empty">આ ફિલ્ટરમાં કોઈ બેંક વ્યવહાર નથી.</string>
+    <string name="settings_custom_categories_title">કસ્ટમ કેટેગરી અને સબ-કેટેગરી</string>
+    <string name="settings_custom_categories_sub">કેટેગરી ઉમેરો, ક્રમ બદલો, નેસ્ટ અને મર્જ કરો</string>
+    <string name="settings_auto_rules_title">ઓટો-કેટેગરી નિયમો</string>
+    <string name="settings_auto_rules_sub">નોટ્સ, OCR અને સ્ટેટમેન્ટ ઇમ્પોર્ટ પર ઓટો-ટેગ</string>
+    <string name="settings_trash_title">રીસાયકલ બિન (ટ્રેસ)</string>
+    <string name="settings_trash_sub">કાઢી નાખેલ રેકોર્ડ 30 દિવસ સુરક્ષિત રહે છે</string>
+    <string name="trash_moved_snackbar">ટ્રેસમાં ખસેડ્યું (30 દિવસ)</string>
+    <string name="gs_check_trash_cta">રીસાયકલ બિન (ટ્રેસ) માં જુઓ</string>
+    <string name="settings_biometric_timeout_title">બાયોમેટ્રિક લોક સમય</string>
+    <string name="settings_biometric_timeout_sub">બેકગ્રાઉન્ડથી પાછા ફર્યા પછી એપ ફરી લોક કરો</string>
+    <string name="timeout_immediate">તરત જ</string>
+    <string name="timeout_1m">1 મિ</string>
+    <string name="timeout_5m">5 મિ</string>
+    <string name="timeout_15m">15 મિ</string>
+    <string name="settings_privacy_blur_title">રીસન્ટ્સ પ્રાઇવસી બ્લર</string>
+    <string name="settings_privacy_blur_sub">એપ સ્વિચર અને સ્ક્રીનશોટમાં બેલેન્સ છુપાવો</string>
+    <string name="settings_encrypted_backup_title">એન્ક્રિપ્ટેડ બેકઅપ અને ZIP નિકાસ</string>
+    <string name="settings_encrypted_backup_sub">AES-256 .epbak બેકઅપ અને સંપૂર્ણ CSV આર્કાઇવ</string>
+    <string name="action_export_epbak">.epbak નિકાસ</string>
+    <string name="action_restore_epbak">.epbak રીસ્ટોર</string>
+    <string name="action_export_zip_csv">સંપૂર્ણ ડેટા નિકાસ (.ZIP CSV)</string>
+    <string name="epbak_set_password_title">બેકઅપ પાસવર્ડ સેટ કરો</string>
+    <string name="epbak_set_password_sub">AES-256 એન્ક્રિપ્શનથી સુરક્ષિત રાખો. આ પાસવર્ડ યાદ રાખો — તે રિકવર થઈ શકશે નહીં.</string>
+    <string name="epbak_enter_password_title">એન્ક્રિપ્ટેડ બેકઅપ ખોલો</string>
+    <string name="epbak_enter_password_sub">આ .epbak ફાઇલનો પાસવર્ડ દાખલ કરો.</string>
+    <string name="epbak_password_label">પાસવર્ડ</string>
+    <string name="epbak_confirm_password_label">પાસવર્ડની પુષ્ટિ કરો</string>
+    <string name="action_save_file">ફાઇલ સેવ કરો</string>
+    <string name="action_decrypt_preview">ડિક્રિપ્ટ અને પૂર્વાવલોકન</string>
+    <string name="epbak_export_success">એન્ક્રિપ્ટેડ બેકઅપ સેવ થયો (%1$d રેકોર્ડ)</string>
+    <string name="zip_csv_export_success">ZIP આર્કાઇવ નિકાસ થયો (%1$d CSV ફાઇલો)</string>
 </resources>
 

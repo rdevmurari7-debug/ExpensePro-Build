@@ -49,7 +49,10 @@ data class CaTaxSummary(
     val openingBalance: Double = 0.0,
     val closingBalance: Double = 0.0,
     val fyTransactions: List<TransactionEntity> = emptyList(),
-    val medicalSummary: MedicalTaxSummary = MedicalTaxSummary()
+    val medicalSummary: MedicalTaxSummary = MedicalTaxSummary(),
+    val personalExpense: Double = 0.0,
+    val familyExpense: Double = 0.0,
+    val businessExpense: Double = 0.0
 )
 
 /**
@@ -94,15 +97,19 @@ object CaTaxReportExporter {
         val fyStartEpochDay = MoneyAndDateUtils.toEpochDay(startYear, 4, 1)
         val openingBalance = MoneyAndDateUtils.computeOpeningBalance(transactions, fyStartEpochDay)
 
-        val totalIncome = MoneyAndDateUtils.roundTo2(fyTxs.filter { it.type.equals("Income", ignoreCase = true) }.sumOf { it.amount })
-        val totalExpense = MoneyAndDateUtils.roundTo2(fyTxs.filter { it.type.equals("Expense", ignoreCase = true) }.sumOf { it.amount })
+        val totalIncome = MoneyAndDateUtils.roundTo2(fyTxs.filter { !it.isTransferEntry && it.type.equals("Income", ignoreCase = true) }.sumOf { it.amount })
+        val totalExpense = MoneyAndDateUtils.roundTo2(fyTxs.filter { !it.isTransferEntry && it.type.equals("Expense", ignoreCase = true) }.sumOf { it.amount })
         val netSavings = MoneyAndDateUtils.roundTo2(totalIncome - totalExpense)
         val closingBalance = MoneyAndDateUtils.roundTo2(openingBalance + netSavings)
+        val personalExp = MoneyAndDateUtils.roundTo2(fyTxs.filter { !it.isTransferEntry && it.type.equals("Expense", ignoreCase = true) && it.canonicalScope == "personal" }.sumOf { it.amount })
+        val familyExp = MoneyAndDateUtils.roundTo2(fyTxs.filter { !it.isTransferEntry && it.type.equals("Expense", ignoreCase = true) && it.canonicalScope == "family" }.sumOf { it.amount })
+        val businessExp = MoneyAndDateUtils.roundTo2(fyTxs.filter { !it.isTransferEntry && it.type.equals("Expense", ignoreCase = true) && it.canonicalScope == "business" }.sumOf { it.amount })
 
         val catCounts = mutableMapOf<String, Int>()
         val catExpense = mutableMapOf<String, Double>()
         val catIncome = mutableMapOf<String, Double>()
         fyTxs.forEach { tx ->
+            if (tx.isTransferEntry) return@forEach
             val splits = tx.categorySplits
             if (tx.type.equals("Expense", ignoreCase = true) && !splits.isNullOrEmpty()) {
                 splits.forEach { sp ->
@@ -143,7 +150,7 @@ object CaTaxReportExporter {
                 c.contains("Insurance", ignoreCase = true) ||
                 n.contains("80D", ignoreCase = true)
         val healthInsTxs = fyTxs.filter { tx ->
-            if (!tx.type.equals("Expense", ignoreCase = true)) return@filter false
+            if (tx.isTransferEntry || !tx.type.equals("Expense", ignoreCase = true)) return@filter false
             val splits = tx.categorySplits
             if (!splits.isNullOrEmpty()) {
                 splits.any { isHealthCategory(it.category, it.note) } || tx.note.contains("80D", ignoreCase = true)
@@ -219,7 +226,10 @@ object CaTaxReportExporter {
                 totalPending = medPending,
                 totalSettled = medSettled,
                 netOutOfPocket = medOop
-            )
+            ),
+            personalExpense = personalExp,
+            familyExpense = familyExp,
+            businessExpense = businessExp
         )
     }
 
@@ -289,6 +299,13 @@ object CaTaxReportExporter {
             canvas.drawText("Closing Balance (C/F): ${MoneyAndDateUtils.formatInrBankCrDr(summary.closingBalance)}", 36f, y, bodyPaint)
             y += 15f
             canvas.drawText("Tax & Investments Total: ${MoneyAndDateUtils.formatInrSmart(summary.totalTaxInvestments)}", 36f, y, bodyPaint)
+            y += 15f
+            canvas.drawText(
+                "Scope Expense — Personal: ${MoneyAndDateUtils.formatInrSmart(summary.personalExpense)} | Family: ${MoneyAndDateUtils.formatInrSmart(summary.familyExpense)} | Business: ${MoneyAndDateUtils.formatInrSmart(summary.businessExpense)}",
+                36f,
+                y,
+                bodyPaint
+            )
             y += 24f
 
             canvas.drawText("TAX & INVESTMENT BUCKETS (80C / 80D)", 36f, y, headerPaint)
@@ -407,6 +424,9 @@ object CaTaxReportExporter {
             sb.appendLine("Net Savings,${MoneyAndDateUtils.formatPlainSmart(summary.netSavings)}")
             sb.appendLine("Closing Balance (C/F),${MoneyAndDateUtils.formatPlainSmart(summary.closingBalance)}")
             sb.appendLine("Tax & Investments,${MoneyAndDateUtils.formatPlainSmart(summary.totalTaxInvestments)}")
+            sb.appendLine("Scope Expense - Personal,${MoneyAndDateUtils.formatPlainSmart(summary.personalExpense)}")
+            sb.appendLine("Scope Expense - Family,${MoneyAndDateUtils.formatPlainSmart(summary.familyExpense)}")
+            sb.appendLine("Scope Expense - Business,${MoneyAndDateUtils.formatPlainSmart(summary.businessExpense)}")
             sb.appendLine()
             sb.appendLine("Tax Bucket,Count,Amount (INR)")
             summary.taxInvestmentBuckets.forEach { b ->

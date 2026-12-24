@@ -61,12 +61,16 @@ class OfflineMediaSyncWorker(
                     MODULE_UTILITY_METERS -> "utility_meters"
                     MODULE_REFUNDS -> "refund_watchlist"
                     MODULE_MEDICAL -> "medical_bills"
+                    MODULE_LOANS -> "loans"
+                    MODULE_INVESTMENTS -> "investments"
+                    MODULE_VEHICLE_MAINTENANCE -> "vehicle_maintenance"
                     else -> null
                 }
                 if (collectionName != null) {
                     val fields = when (module) {
                         MODULE_SUBSCRIPTION_LOGOS -> mapOf("cloudUrl" to downloadUrl, "customLogoCloudUrl" to downloadUrl)
                         MODULE_RECEIPTS -> mapOf("receiptCloudUrl" to downloadUrl, "cloudUrl" to downloadUrl)
+                        MODULE_LOANS -> mapOf("nocCloudUrl" to downloadUrl, "cloudUrl" to downloadUrl)
                         else -> mapOf("cloudUrl" to downloadUrl)
                     }
                     db.collection("users").document(user.uid)
@@ -91,6 +95,9 @@ class OfflineMediaSyncWorker(
         const val MODULE_UTILITY_METERS = "utility_meters"
         const val MODULE_REFUNDS = "refunds"
         const val MODULE_MEDICAL = "medical"
+        const val MODULE_LOANS = "loans"
+        const val MODULE_INVESTMENTS = "investments"
+        const val MODULE_VEHICLE_MAINTENANCE = "vehicle_maintenance"
         const val MODULE_ADMIN_QR = "admin_qr"
 
         private const val KEY_MODULE = "module"

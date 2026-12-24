@@ -46,6 +46,7 @@ fun InvestmentsScreen(viewModel: ExpenseViewModel) {
     var editingItem by remember { mutableStateOf<InvestmentItem?>(null) }
     var updatingValueItem by remember { mutableStateOf<InvestmentItem?>(null) }
     var markingPaidItem by remember { mutableStateOf<InvestmentItem?>(null) }
+    var creditingMaturityItem by remember { mutableStateOf<InvestmentItem?>(null) }
     var deletingItem by remember { mutableStateOf<InvestmentItem?>(null) }
 
     val projectionsById = remember(investments) {
@@ -295,6 +296,7 @@ fun InvestmentsScreen(viewModel: ExpenseViewModel) {
                     projection = proj,
                     onUpdateValue = { updatingValueItem = item },
                     onMarkPaid = { markingPaidItem = item },
+                    onCreditMaturity = { creditingMaturityItem = item },
                     onEdit = {
                         editingItem = item
                         showAddEditDialog = true
@@ -341,6 +343,20 @@ fun InvestmentsScreen(viewModel: ExpenseViewModel) {
         )
     }
 
+    creditingMaturityItem?.let { target ->
+        val proj = projectionsById[target.id] ?: SmartFoldersHelper.calculateInvestmentProjection(target)
+        CreditInvestmentMaturityDialog(
+            item = target,
+            suggestedAmount = proj.currentValue.coerceAtLeast(proj.maturityProjectedValue),
+            onDismiss = { creditingMaturityItem = null },
+            onConfirm = { amount, dateIso, account ->
+                viewModel.creditInvestmentMaturity(target, amount, dateIso, account)
+                creditingMaturityItem = null
+                Toast.makeText(context, context.getString(R.string.inv_toast_maturity_credited), Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
     deletingItem?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingItem = null },
@@ -373,10 +389,13 @@ private fun InvestmentCard(
     projection: com.rahuldevmurari.expensepro.util.InvestmentProjection,
     onUpdateValue: () -> Unit,
     onMarkPaid: () -> Unit,
+    onCreditMaturity: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     val profitColor = if (projection.currentProfit >= 0.0) Color(0xFF059669) else Color(0xFFDC2626)
+    val profitPct = if (projection.totalInvested > 0.0) (projection.currentProfit / projection.totalInvested) * 100.0 else 0.0
+    val isMatured = item.status == "Matured"
     val typeAccent = when (item.type) {
         SmartFoldersHelper.INV_TYPE_SIP -> Color(0xFF2563EB)
         SmartFoldersHelper.INV_TYPE_FD -> Color(0xFF0F766E)
@@ -436,6 +455,20 @@ private fun InvestmentCard(
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                             )
                         }
+                        if (isMatured) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFF059669).copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.inv_badge_matured),
+                                    color = Color(0xFF059669),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -460,7 +493,7 @@ private fun InvestmentCard(
                     }
                 }
                 Row {
-                    IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onEdit, modifier = Modifier.testTag("inv_edit_${item.id}")) {
                         Icon(
                             Icons.Default.Edit,
                             contentDescription = stringResource(R.string.sf_action_edit),
@@ -468,7 +501,7 @@ private fun InvestmentCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                    IconButton(onClick = onDelete, modifier = Modifier.testTag("inv_delete_${item.id}")) {
                         Icon(
                             Icons.Default.DeleteOutline,
                             contentDescription = stringResource(R.string.sf_action_delete),
@@ -507,6 +540,12 @@ private fun InvestmentCard(
                             fontWeight = FontWeight.Bold,
                             color = profitColor
                         )
+                        Text(
+                            text = "$sign${String.format(Locale.US, "%.1f", profitPct)}%",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = profitColor
+                        )
                     }
                 }
             }
@@ -536,41 +575,108 @@ private fun InvestmentCard(
                 fontWeight = FontWeight.SemiBold,
                 color = Color(0xFF0F766E)
             )
+            if (item.nomineeName.isNotBlank() || item.localFileName.isNotBlank() || item.cloudUrl.isNotBlank() || item.maturityAutoCredit) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (item.nomineeName.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = "${stringResource(R.string.inv_nominee_chip)}: ${item.nomineeName}${if (item.nomineeRelation.isNotBlank()) " (${item.nomineeRelation})" else ""}",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    if (item.localFileName.isNotBlank() || item.cloudUrl.isNotBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF0284C7).copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.inv_cert_attached),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF0284C7),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    if (item.maturityAutoCredit && !isMatured) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF7C3AED).copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.inv_auto_credit_badge, item.targetAccount.ifBlank { "Bank" }),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF7C3AED),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
 
             // Action Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onUpdateValue,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            if (!isMatured) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.inv_btn_update_value),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    OutlinedButton(
+                        onClick = onUpdateValue,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).testTag("inv_update_val_${item.id}"),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.inv_btn_update_value),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Button(
+                        onClick = onMarkPaid,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E)),
+                        modifier = Modifier.weight(1f).testTag("inv_mark_paid_${item.id}"),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.inv_btn_mark_paid),
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                Button(
-                    onClick = onMarkPaid,
+                OutlinedButton(
+                    onClick = onCreditMaturity,
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F766E)),
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                    modifier = Modifier.fillMaxWidth().testTag("inv_credit_maturity_${item.id}"),
+                    border = BorderStroke(1.dp, Color(0xFF059669)),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
                 ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, tint = Color(0xFF059669), modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        text = stringResource(R.string.inv_btn_mark_paid),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = stringResource(R.string.inv_btn_credit_maturity),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF059669)
                     )
                 }
             }

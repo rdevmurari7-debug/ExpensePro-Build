@@ -1,13 +1,16 @@
 package com.rahuldevmurari.expensepro.ui.screens
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -27,11 +30,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.R
+import com.rahuldevmurari.expensepro.data.model.TripMemberSummary
+import com.rahuldevmurari.expensepro.data.model.TripSettlementTransfer
+import com.rahuldevmurari.expensepro.data.model.TripSplitCalculator
 import com.rahuldevmurari.expensepro.data.model.TripWalletEntity
 import com.rahuldevmurari.expensepro.ui.components.TransactionItemCard
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +88,17 @@ fun TripWalletScreen(viewModel: ExpenseViewModel) {
                 .toList()
                 .sortedByDescending { it.second }
         }
+        val settlementResult by produceState(
+            initialValue = emptyList<TripMemberSummary>() to emptyList<TripSettlementTransfer>(),
+            selectedTrip.members,
+            tripTxs
+        ) {
+            value = withContext(Dispatchers.Default) {
+                TripSplitCalculator.computeSettlement(selectedTrip.members, tripTxs)
+            }
+        }
+        val memberSummaries = settlementResult.first
+        val settlementTransfers = settlementResult.second
 
         LazyColumn(
             modifier = Modifier
@@ -309,6 +328,125 @@ fun TripWalletScreen(viewModel: ExpenseViewModel) {
                 }
             }
 
+            if (selectedTrip.members.isNotEmpty() && memberSummaries.isNotEmpty()) {
+                item(key = "trip_group_settlement_card") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, Color(0xFF0D9488).copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("trip_settlement_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.trip_group_summary_title),
+                                color = Color(0xFF0D9488),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            memberSummaries.forEach { ms ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(ms.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(
+                                            text = stringResource(R.string.trip_member_paid_share, formatInr(ms.paid), formatInr(ms.share)),
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = (if (ms.net >= 0.0) "+" else "") + formatInr(ms.net),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (ms.net > 0.01) Color(0xFF10B981) else if (ms.net < -0.01) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+
+                            Text(
+                                text = stringResource(R.string.trip_settlement_plan_title),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            if (settlementTransfers.isEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.trip_settlement_settled),
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF10B981),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                settlementTransfers.forEach { t ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${stringResource(R.string.trip_settlement_line, t.from, t.to)} • ${formatInr(t.amount)}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                viewModel.pushTripSettlementToUdhaar(t.from, t.to, t.amount, selectedTrip.title)
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.trip_pushed_udhaar_toast, t.from, t.to),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            },
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("trip_push_udhaar_${t.from}_${t.to}")
+                                        ) {
+                                            Text(stringResource(R.string.trip_push_udhaar_btn), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        val sb = StringBuilder()
+                                        sb.append("🧳 *${selectedTrip.title}* Settlement Plan\n\n")
+                                        settlementTransfers.forEach { t ->
+                                            sb.append("• ${t.from} pays ${t.to}: ${formatInr(t.amount)}\n")
+                                        }
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, sb.toString())
+                                        }
+                                        runCatching { context.startActivity(Intent.createChooser(share, selectedTrip.title)) }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("trip_share_settlement_btn")
+                                ) {
+                                    Icon(Icons.Default.Share, null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(stringResource(R.string.trip_share_settlement_btn), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             item(key = "tx_header") {
                 Text(
                     text = stringResource(R.string.trip_expenses_title, tripTxs.size),
@@ -529,6 +667,8 @@ private fun TripWalletFormDialog(
     var peopleStr by remember { mutableStateOf((editing?.peopleCount ?: 1).toString()) }
     var notes by remember { mutableStateOf(editing?.notes ?: "") }
     var status by remember { mutableStateOf(editing?.status ?: "Active") }
+    var members by remember { mutableStateOf(editing?.members ?: emptyList()) }
+    var newMemberText by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -576,6 +716,50 @@ private fun TripWalletFormDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                // Optional Participants list for group split & settlement
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = newMemberText,
+                        onValueChange = { newMemberText = it },
+                        label = { Text(stringResource(R.string.trip_participants_label), fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("trip_member_input")
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            val clean = newMemberText.trim()
+                            if (clean.isNotBlank() && members.none { it.equals(clean, ignoreCase = true) }) {
+                                members = members + clean
+                                peopleStr = maxOf(peopleStr.toIntOrNull() ?: 1, members.size).toString()
+                                newMemberText = ""
+                            }
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("trip_member_add_btn")
+                    ) {
+                        Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
+                    }
+                }
+                if (members.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        members.forEach { m ->
+                            InputChip(
+                                selected = true,
+                                onClick = { members = members - m },
+                                label = { Text(m, fontSize = 11.sp) },
+                                trailingIcon = { Icon(Icons.Default.Close, null, modifier = Modifier.size(14.dp)) }
+                            )
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = status == "Active",
@@ -602,6 +786,7 @@ private fun TripWalletFormDialog(
                 onClick = {
                     val cleanTitle = title.trim()
                     if (cleanTitle.isEmpty()) return@Button
+                    val parsedPeople = (peopleStr.toIntOrNull() ?: 1).coerceAtLeast(1)
                     onSave(
                         TripWalletEntity(
                             id = editing?.id ?: "trip_${UUID.randomUUID().toString().take(8)}",
@@ -609,10 +794,11 @@ private fun TripWalletFormDialog(
                             startDate = startDate.trim(),
                             endDate = endDate.trim(),
                             budget = budgetStr.toDoubleOrNull() ?: 0.0,
-                            peopleCount = (peopleStr.toIntOrNull() ?: 1).coerceAtLeast(1),
+                            peopleCount = maxOf(parsedPeople, members.size),
                             notes = notes.trim(),
                             status = status,
-                            timestamp = editing?.timestamp ?: System.currentTimeMillis()
+                            timestamp = editing?.timestamp ?: System.currentTimeMillis(),
+                            members = members
                         )
                     )
                 },

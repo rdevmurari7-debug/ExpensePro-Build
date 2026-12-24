@@ -626,6 +626,70 @@ fun FinanceScreen(
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
+
+                    // 3-Way Scope Breakdown Card (Personal / Family / Business)
+                    val personalAmt = metrics.scopeExpenseTotals["personal"] ?: 0.0
+                    val familyAmt = metrics.scopeExpenseTotals["family"] ?: 0.0
+                    val businessAmt = metrics.scopeExpenseTotals["business"] ?: 0.0
+                    val scopeTotal = (personalAmt + familyAmt + businessAmt).coerceAtLeast(0.0)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("finance_scope_breakdown_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.finance_scope_breakdown_title),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            listOf(
+                                Triple(stringResource(R.string.filter_personal), personalAmt, Color(0xFF2563EB)),
+                                Triple(stringResource(R.string.filter_family), familyAmt, Color(0xFF10B981)),
+                                Triple(stringResource(R.string.filter_business), businessAmt, Color(0xFFF59E0B))
+                            ).forEach { (label, amt, col) ->
+                                val frac = if (scopeTotal > 0.0) (amt / scopeTotal).toFloat().coerceIn(0f, 1f) else 0f
+                                val pct = if (scopeTotal > 0.0) (amt / scopeTotal) * 100.0 else 0.0
+                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "$label (${String.format(Locale.US, "%.0f", pct)}%)",
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        Text(
+                                            text = formatInr(amt),
+                                            color = col,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { frac },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(3.dp)),
+                                        color = col,
+                                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
 
                 SafeToSpendMeterCard(

@@ -102,13 +102,16 @@ object PdfPassbookExporter {
             color = Color.parseColor("#E2E8F0")
         }
 
-        val totalIncome = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { it.type == "Income" }.sumOf { it.amount })
-        val totalExpense = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { it.type == "Expense" }.sumOf { it.amount })
+        val totalIncome = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { !it.isTransferEntry && it.type == "Income" }.sumOf { it.amount })
+        val totalExpense = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { !it.isTransferEntry && it.type == "Expense" }.sumOf { it.amount })
         val netSavings = MoneyAndDateUtils.roundTo2(totalIncome - totalExpense)
         val closingBalance = MoneyAndDateUtils.roundTo2(openingBalance + netSavings)
+        val personalExp = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { !it.isTransferEntry && it.type == "Expense" && it.canonicalScope == "personal" }.sumOf { it.amount })
+        val familyExp = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { !it.isTransferEntry && it.type == "Expense" && it.canonicalScope == "family" }.sumOf { it.amount })
+        val businessExp = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { !it.isTransferEntry && it.type == "Expense" && it.canonicalScope == "business" }.sumOf { it.amount })
 
         val categoryTotals = mutableMapOf<String, Double>()
-        sortedTransactions.filter { it.type == "Expense" }.forEach { tx ->
+        sortedTransactions.filter { !it.isTransferEntry && it.type == "Expense" }.forEach { tx ->
             val splits = tx.categorySplits
             if (!splits.isNullOrEmpty()) {
                 splits.forEach { sp ->
@@ -187,7 +190,14 @@ object PdfPassbookExporter {
         val closePaint = if (closingBalance >= 0.0) greenValuePaint else redValuePaint
         canvas.drawText(MoneyAndDateUtils.formatInrBankCrDr(closingBalance), 40f + flowColW * 3, y + 42f, closePaint)
 
-        y += 76f
+        y += 66f
+        canvas.drawText(
+            "Scope Expense — Personal: ${formatCurrency(personalExp)}  |  Family: ${formatCurrency(familyExp)}  |  Business: ${formatCurrency(businessExp)}",
+            36f,
+            y + 8f,
+            labelPaint
+        )
+        y += 22f
 
         // 4. Category Summary Table
         if (topCategories.isNotEmpty()) {

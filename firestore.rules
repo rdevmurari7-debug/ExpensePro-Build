@@ -44,7 +44,13 @@ service cloud.firestore {
              data.account is string && data.account.size() <= 50 &&
              data.date is string && data.date.size() <= 20 &&
              (!('note' in data) || (data.note is string && data.note.size() <= 500)) &&
-             (!('scope' in data) || (data.scope is string && (data.scope == 'personal' || data.scope == 'shared' || data.scope == 'family'))) &&
+             (!('scope' in data) || (data.scope is string && (data.scope == 'personal' || data.scope == 'shared' || data.scope == 'family' || data.scope == 'business' || data.scope == 'PERSONAL' || data.scope == 'FAMILY' || data.scope == 'BUSINESS'))) &&
+             (!('isInternalTransfer' in data) || data.isInternalTransfer is bool) &&
+             (!('isFamilyShared' in data) || data.isFamilyShared is bool) &&
+             (!('paidByMember' in data) || (data.paidByMember is string && data.paidByMember.size() <= 100)) &&
+             (!('splitBetweenMembers' in data) || data.splitBetweenMembers == null || (data.splitBetweenMembers is list && data.splitBetweenMembers.size() <= 30)) &&
+             (!('splitMode' in data) || (data.splitMode is string && (data.splitMode == 'EQUAL' || data.splitMode == 'EXACT'))) &&
+             (!('exactMemberShares' in data) || data.exactMemberShares == null || data.exactMemberShares is map) &&
              (!('tags' in data) || (data.tags is string && data.tags.size() <= 200)) &&
              (!('location' in data) || (data.location is string && data.location.size() <= 200)) &&
              (!('remarks' in data) || (data.remarks is string && data.remarks.size() <= 500)) &&
@@ -56,6 +62,9 @@ service cloud.firestore {
              (!('receiptCloudUrl' in data) || (data.receiptCloudUrl is string && data.receiptCloudUrl.size() <= 800)) &&
              (!('tripId' in data) || data.tripId == null || (data.tripId is string && data.tripId.size() <= 128)) &&
              (!('categorySplits' in data) || data.categorySplits == null || (data.categorySplits is list && data.categorySplits.size() <= 10)) &&
+             (!('subcategory' in data) || data.subcategory == null || (data.subcategory is string && data.subcategory.size() <= 100)) &&
+             (!('isReconciled' in data) || data.isReconciled is bool) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -64,9 +73,10 @@ service cloud.firestore {
       return data.userId is string && data.userId.size() <= 128 &&
              data.category is string && data.category.size() <= 100 &&
              data.monthlyLimit is number && data.monthlyLimit >= 0 &&
-             data.month is string && data.month.size() <= 20 &&
-             data.createdAt is timestamp && data.createdAt <= request.time &&
-             data.updatedAt is timestamp && data.updatedAt <= request.time;
+              data.month is string && data.month.size() <= 20 &&
+              (!('rolloverEnabled' in data) || data.rolloverEnabled is bool) &&
+              data.createdAt is timestamp && data.createdAt <= request.time &&
+              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidSubscription(data) {
@@ -76,6 +86,7 @@ service cloud.firestore {
              data.billingCycleMonths is int && data.billingCycleMonths > 0 &&
              data.startDate is string && data.startDate.size() <= 20 &&
              (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 20)) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -99,6 +110,13 @@ service cloud.firestore {
              (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
              (!('autoAdvanceMonthly' in data) || data.autoAdvanceMonthly is bool) &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+             (!('history' in data) || (data.history is list && data.history.size() <= 400)) &&
+             (!('rateHistory' in data) || (data.rateHistory is list && data.rateHistory.size() <= 100)) &&
+             (!('manualClosed' in data) || data.manualClosed is bool) &&
+             (!('nocLocalFileName' in data) || (data.nocLocalFileName is string && data.nocLocalFileName.size() <= 180)) &&
+             (!('nocMimeType' in data) || (data.nocMimeType is string && data.nocMimeType.size() <= 80)) &&
+             (!('nocCloudUrl' in data) || (data.nocCloudUrl is string && data.nocCloudUrl.size() <= 800)) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -115,6 +133,7 @@ service cloud.firestore {
              (!('direction' in data) || (data.direction is string && (data.direction == 'Payable' || data.direction == 'Incoming'))) &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
              (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -161,13 +180,20 @@ service cloud.firestore {
     function isValidRecurringEntry(data) {
       return data.userId is string && data.userId.size() <= 128 &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
-             data.amount is number && data.amount > 0 &&
+             data.amount is number && data.amount >= 0 &&
              data.type is string && (data.type == 'Expense' || data.type == 'Income' || data.type == 'Debit' || data.type == 'Credit') &&
              data.category is string && data.category.size() <= 100 &&
              data.account is string && data.account.size() <= 50 &&
              data.dayOfMonth is int && data.dayOfMonth >= 1 && data.dayOfMonth <= 28 &&
              (!('lastPostedMonth' in data) || (data.lastPostedMonth is string && data.lastPostedMonth.size() <= 10)) &&
              (!('isActive' in data) || data.isActive is bool) &&
+             (!('isPaused' in data) || data.isPaused is bool) &&
+             (!('skippedMonths' in data) || (data.skippedMonths is list && data.skippedMonths.size() <= 120)) &&
+             (!('endDate' in data) || (data.endDate is string && data.endDate.size() <= 20)) &&
+             (!('maxOccurrences' in data) || (data.maxOccurrences is int && data.maxOccurrences >= 0)) &&
+             (!('occurrencesPosted' in data) || (data.occurrencesPosted is int && data.occurrencesPosted >= 0)) &&
+             (!('isVariableAmount' in data) || data.isVariableAmount is bool) &&
+             (!('nextRunDate' in data) || (data.nextRunDate is string && data.nextRunDate.size() <= 20)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -183,6 +209,26 @@ service cloud.firestore {
              data.amount is number && data.amount >= 0 &&
              data.date is string && data.date.size() <= 20 &&
              (!('transactionId' in data) || (data.transactionId is string && data.transactionId.size() <= 128)) &&
+             (!('isFullTank' in data) || data.isFullTank is bool) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVehicleMaintenance(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.vehicleName is string && data.vehicleName.size() >= 1 && data.vehicleName.size() <= 80 &&
+             data.date is string && data.date.size() <= 20 &&
+             data.type is string && data.type.size() <= 40 &&
+             data.cost is number && data.cost >= 0 &&
+             (!('odometerKm' in data) || (data.odometerKm is number && data.odometerKm >= 0)) &&
+             (!('garage' in data) || (data.garage is string && data.garage.size() <= 120)) &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             (!('localFileName' in data) || (data.localFileName is string && data.localFileName.size() <= 180)) &&
+             (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 80)) &&
+             (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
+             (!('linkedTxId' in data) || (data.linkedTxId is string && data.linkedTxId.size() <= 128)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
@@ -202,6 +248,7 @@ service cloud.firestore {
              (!('localImageFileName' in data) || (data.localImageFileName is string && data.localImageFileName.size() <= 160)) &&
              (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -218,8 +265,21 @@ service cloud.firestore {
              data.expectedReturnPercent is number && data.expectedReturnPercent >= 0 && data.expectedReturnPercent <= 100 &&
              (!('policyOrFolioNo' in data) || (data.policyOrFolioNo is string && data.policyOrFolioNo.size() <= 100)) &&
              (!('manualCurrentValue' in data) || data.manualCurrentValue == null || (data.manualCurrentValue is number && data.manualCurrentValue >= 0)) &&
+             (!('status' in data) || (data.status is string && (data.status == 'Active' || data.status == 'Matured'))) &&
+             (!('totalInvested' in data) || (data.totalInvested is number && data.totalInvested >= 0)) &&
+             (!('maturityAutoCredit' in data) || data.maturityAutoCredit is bool) &&
+             (!('targetAccount' in data) || (data.targetAccount is string && data.targetAccount.size() <= 60)) &&
+             (!('maturedDate' in data) || (data.maturedDate is string && data.maturedDate.size() <= 20)) &&
+             (!('maturityTxId' in data) || (data.maturityTxId is string && data.maturityTxId.size() <= 128)) &&
+             (!('nomineeName' in data) || (data.nomineeName is string && data.nomineeName.size() <= 120)) &&
+             (!('nomineeRelation' in data) || (data.nomineeRelation is string && data.nomineeRelation.size() <= 60)) &&
+             (!('nomineePhone' in data) || (data.nomineePhone is string && data.nomineePhone.size() <= 30)) &&
+             (!('localFileName' in data) || (data.localFileName is string && data.localFileName.size() <= 180)) &&
+             (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 80)) &&
+             (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -236,7 +296,17 @@ service cloud.firestore {
              (!('lastPaidDate' in data) || (data.lastPaidDate is string && data.lastPaidDate.size() <= 20)) &&
              (!('creditLimit' in data) || data.creditLimit == null || (data.creditLimit is number && data.creditLimit >= 0)) &&
              (!('unbilledSpend' in data) || data.unbilledSpend == null || (data.unbilledSpend is number && data.unbilledSpend >= 0)) &&
+             (!('annualFeeAmount' in data) || (data.annualFeeAmount is number && data.annualFeeAmount >= 0)) &&
+             (!('feeWaiverTarget' in data) || (data.feeWaiverTarget is number && data.feeWaiverTarget >= 0)) &&
+             (!('waiverYearStart' in data) || (data.waiverYearStart is string && data.waiverYearStart.size() <= 20)) &&
+             (!('manualYearSpendOffset' in data) || (data.manualYearSpendOffset is number && data.manualYearSpendOffset >= 0)) &&
+             (!('rewardPointsBalance' in data) || data.rewardPointsBalance is number) &&
+             (!('rewardPointsExpiryDate' in data) || (data.rewardPointsExpiryDate is string && data.rewardPointsExpiryDate.size() <= 20)) &&
+             (!('rewardLog' in data) || (data.rewardLog is list && data.rewardLog.size() <= 200)) &&
+             (!('remainingBalance' in data) || (data.remainingBalance is number && data.remainingBalance >= 0)) &&
+             (!('partialPaidAmount' in data) || (data.partialPaidAmount is number && data.partialPaidAmount >= 0)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -253,6 +323,7 @@ service cloud.firestore {
              (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 80)) &&
              (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -279,8 +350,10 @@ service cloud.firestore {
              data.budget is number && data.budget >= 0 &&
              (!('peopleCount' in data) || (data.peopleCount is int && data.peopleCount >= 0)) &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
+             (!('members' in data) || (data.members is list && data.members.size() <= 40)) &&
              data.status is string && (data.status == 'Active' || data.status == 'Completed') &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -295,6 +368,7 @@ service cloud.firestore {
              (!('expenseTransactionId' in data) || (data.expenseTransactionId is string && data.expenseTransactionId.size() <= 128)) &&
              (!('receiptLocalFileName' in data) || (data.receiptLocalFileName is string && data.receiptLocalFileName.size() <= 160)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -316,12 +390,17 @@ service cloud.firestore {
              (!('solarExportReading' in data) || (data.solarExportReading is number && data.solarExportReading >= 0)) &&
              (!('solarTotalGeneration' in data) || (data.solarTotalGeneration is number && data.solarTotalGeneration >= 0)) &&
              (!('solarExportCreditRate' in data) || (data.solarExportCreditRate is number && data.solarExportCreditRate >= 0)) &&
+             (!('carryForwardCreditUnits' in data) || (data.carryForwardCreditUnits is number && data.carryForwardCreditUnits >= 0)) &&
+             (!('useSlabTariff' in data) || data.useSlabTariff is bool) &&
+             (!('tariffSlabs' in data) || (data.tariffSlabs is list && data.tariffSlabs.size() <= 20)) &&
+             (!('dutyTaxPercent' in data) || (data.dutyTaxPercent is number && data.dutyTaxPercent >= 0 && data.dutyTaxPercent <= 100)) &&
              (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
              (!('reminderDayOfMonth' in data) || (data.reminderDayOfMonth is int && data.reminderDayOfMonth >= 1 && data.reminderDayOfMonth <= 28)) &&
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
              (!('localImageFileName' in data) || (data.localImageFileName is string && data.localImageFileName.size() <= 160)) &&
              (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -345,6 +424,7 @@ service cloud.firestore {
              (!('cloudUrl' in data) || (data.cloudUrl is string && data.cloudUrl.size() <= 800)) &&
              (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -365,6 +445,7 @@ service cloud.firestore {
              (!('payments' in data) || (data.payments is list && data.payments.size() <= 300)) &&
              (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -381,6 +462,7 @@ service cloud.firestore {
              (!('notes' in data) || (data.notes is string && data.notes.size() <= 600)) &&
              (!('sourceKey' in data) || (data.sourceKey is string && data.sourceKey.size() <= 160)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -409,6 +491,7 @@ service cloud.firestore {
              (!('reminderEnabled' in data) || data.reminderEnabled is bool) &&
              (!('linkedTransactionId' in data) || (data.linkedTransactionId is string && data.linkedTransactionId.size() <= 128)) &&
              (!('timestamp' in data) || data.timestamp is number) &&
+             (!('deletedAt' in data) || data.deletedAt == null || data.deletedAt is number) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -421,6 +504,9 @@ service cloud.firestore {
              (!('ownerEmail' in data) || (data.ownerEmail is string && data.ownerEmail.size() <= 150)) &&
              data.memberUids is list && data.memberUids.size() <= 25 &&
              data.members is list && data.members.size() <= 25 &&
+             (!('editDeletePolicy' in data) || (data.editDeletePolicy is string && (data.editDeletePolicy == 'CREATOR_ONLY' || data.editDeletePolicy == 'ALL_MEMBERS'))) &&
+             (!('lastSettledMonth' in data) || (data.lastSettledMonth is string && data.lastSettledMonth.size() <= 20)) &&
+             (!('lastSettledNote' in data) || (data.lastSettledNote is string && data.lastSettledNote.size() <= 300)) &&
              (!('createdAt' in data) || data.createdAt is timestamp || data.createdAt is number) &&
              (!('updatedAt' in data) || data.updatedAt is timestamp || data.updatedAt is number);
     }
@@ -482,6 +568,52 @@ service cloud.firestore {
              (!('entry' in data) || (data.entry is string && data.entry.size() <= 200)) &&
              (!('updatedAt' in data) || data.updatedAt is timestamp) &&
              (!('joinedAt' in data) || data.joinedAt is timestamp);
+    }
+
+    function isValidCustomCategory(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.type is string && (data.type == 'Expense' || data.type == 'Income') &&
+             (!('emoji' in data) || (data.emoji is string && data.emoji.size() <= 16)) &&
+             (!('colorHex' in data) || data.colorHex is int) &&
+             (!('sortOrder' in data) || data.sortOrder is int) &&
+             (!('subcategories' in data) || (data.subcategories is list && data.subcategories.size() <= 50)) &&
+             (!('isBuiltIn' in data) || data.isBuiltIn is bool) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp || data.updatedAt is number);
+    }
+
+    function isValidCategoryRule(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             data.keyword is string && data.keyword.size() >= 1 && data.keyword.size() <= 100 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+             (!('subcategory' in data) || data.subcategory == null || (data.subcategory is string && data.subcategory.size() <= 80)) &&
+             (!('scope' in data) || data.scope == null || (data.scope is string && data.scope.size() <= 30)) &&
+             (!('account' in data) || data.account == null || (data.account is string && data.account.size() <= 60)) &&
+             (!('isActive' in data) || data.isActive is bool) &&
+             (!('timestamp' in data) || data.timestamp is number) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp || data.updatedAt is number);
+    }
+
+    function isValidCashTally(data) {
+      return data.userId is string && data.userId.size() <= 128 &&
+             (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 80)) &&
+             data.totalCounted is number && data.totalCounted >= 0 &&
+             data.appBalance is number &&
+             data.difference is number &&
+             (!('denominations' in data) || data.denominations is map) &&
+             (!('looseCoins' in data) || data.looseCoins is number) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             (!('timestamp' in data) || data.timestamp is number);
+    }
+
+    function isValidAdminPushTest(data) {
+      return data.targetUid is string && data.targetUid.size() >= 1 && data.targetUid.size() <= 128 &&
+             (!('targetEmail' in data) || (data.targetEmail is string && data.targetEmail.size() <= 150)) &&
+             (!('requestedBy' in data) || (data.requestedBy is string && data.requestedBy.size() <= 150)) &&
+             (!('title' in data) || (data.title is string && data.title.size() <= 120)) &&
+             (!('body' in data) || (data.body is string && data.body.size() <= 300)) &&
+             (!('status' in data) || (data.status is string && data.status.size() <= 30)) &&
+             (!('createdAt' in data) || data.createdAt is timestamp || data.createdAt is number);
     }
 
     // Dynamic App Config (Subscription plans, pricing, admin UPI/QR, feature matrix)
@@ -646,6 +778,13 @@ service cloud.firestore {
                          isValidLoan(incoming());
 
         allow delete: if isOwner(userId) && isValidId(loanId);
+
+        // Loan Payment History Subcollection (v4.4 Part C)
+        match /history/{entryId} {
+          allow get, list: if isOwner(userId) || isAdmin();
+          allow create, update: if isOwner(userId) && isValidId(entryId);
+          allow delete: if isOwner(userId) && isValidId(entryId);
+        }
       }
 
       // Upcoming Payments Subcollection
@@ -983,6 +1122,69 @@ service cloud.firestore {
                          isValidMedicalBill(incoming());
         allow delete: if isOwner(userId) && isValidId(billId);
       }
+
+      // Vehicle Service / Repair / Tyre Maintenance Logs Subcollection
+      match /vehicle_maintenance/{logId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == userId &&
+                         isValidVehicleMaintenance(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == existing().userId &&
+                         isValidVehicleMaintenance(incoming());
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Custom Categories & Subcategories Subcollection (owner R/W, admin read)
+      match /custom_categories/{catId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(catId) &&
+                         incoming().userId == userId &&
+                         isValidCustomCategory(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(catId) &&
+                         incoming().userId == existing().userId &&
+                         isValidCustomCategory(incoming());
+        allow delete: if isOwner(userId) && isValidId(catId);
+      }
+
+      // Auto-Category Keyword Rules Subcollection (owner R/W, admin read)
+      match /category_rules/{ruleId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         incoming().userId == userId &&
+                         isValidCategoryRule(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         incoming().userId == existing().userId &&
+                         isValidCategoryRule(incoming());
+        allow delete: if isOwner(userId) && isValidId(ruleId);
+      }
+
+      // Cash Note Tally Snapshots Subcollection (owner R/W, admin read)
+      match /cash_tallies/{tallyId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) &&
+                         isValidId(tallyId) &&
+                         incoming().userId == userId &&
+                         isValidCashTally(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(tallyId) &&
+                         incoming().userId == existing().userId &&
+                         isValidCashTally(incoming());
+        allow delete: if isOwner(userId) && isValidId(tallyId);
+      }
+    }
+
+    // Admin Push Test Queue (Admin-only create/read; Cloud Function updates delivery status)
+    match /admin_push_tests/{testId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(testId) && isValidAdminPushTest(incoming());
+      allow delete: if isAdmin();
     }
 
     // Shared Family Groups Collection (Owner + MemberUids + Members + Shared Transactions)
@@ -1017,20 +1219,52 @@ service cloud.firestore {
 
       match /shared_transactions/{transactionId} {
         allow get, list: if isSignedIn() && isValidId(groupId);
-        allow create, update: if isSignedIn() &&
-                                 isValidId(groupId) &&
-                                 isValidId(transactionId) &&
-                                 isValidTransaction(incoming());
-        allow delete: if isSignedIn() && isValidId(groupId) && isValidId(transactionId);
+        allow create: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(transactionId) &&
+                         isValidTransaction(incoming());
+        allow update: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(transactionId) &&
+                         isValidTransaction(incoming()) && (
+                           !exists(/databases/$(database)/documents/family_groups/$(groupId)) ||
+                           get(/databases/$(database)/documents/family_groups/$(groupId)).data.ownerUid == request.auth.uid ||
+                           get(/databases/$(database)/documents/family_groups/$(groupId)).data.get('editDeletePolicy', 'ALL_MEMBERS') == 'ALL_MEMBERS' ||
+                           existing().userId == request.auth.uid
+                         );
+        allow delete: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(transactionId) && (
+                           !exists(/databases/$(database)/documents/family_groups/$(groupId)) ||
+                           get(/databases/$(database)/documents/family_groups/$(groupId)).data.ownerUid == request.auth.uid ||
+                           get(/databases/$(database)/documents/family_groups/$(groupId)).data.get('editDeletePolicy', 'ALL_MEMBERS') == 'ALL_MEMBERS' ||
+                           existing().userId == request.auth.uid
+                         );
       }
 
       match /transactions/{transactionId} {
         allow get, list: if isSignedIn() && isValidId(groupId);
-        allow create, update: if isSignedIn() &&
-                                 isValidId(groupId) &&
-                                 isValidId(transactionId) &&
-                                 isValidTransaction(incoming());
-        allow delete: if isSignedIn() && isValidId(groupId) && isValidId(transactionId);
+        allow create: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(transactionId) &&
+                         isValidTransaction(incoming());
+        allow update: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(transactionId) &&
+                         isValidTransaction(incoming()) && (
+                           !exists(/databases/$(database)/documents/family_groups/$(groupId)) ||
+                           get(/databases/$(database)/documents/family_groups/$(groupId)).data.ownerUid == request.auth.uid ||
+                           get(/databases/$(database)/documents/family_groups/$(groupId)).data.get('editDeletePolicy', 'ALL_MEMBERS') == 'ALL_MEMBERS' ||
+                           existing().userId == request.auth.uid
+                         );
+        allow delete: if isSignedIn() &&
+                         isValidId(groupId) &&
+                         isValidId(transactionId) && (
+                           !exists(/databases/$(database)/documents/family_groups/$(groupId)) ||
+                           get(/databases/$(database)/documents/family_groups/$(groupId)).data.ownerUid == request.auth.uid ||
+                           get(/databases/$(database)/documents/family_groups/$(groupId)).data.get('editDeletePolicy', 'ALL_MEMBERS') == 'ALL_MEMBERS' ||
+                           existing().userId == request.auth.uid
+                         );
       }
 
       match /members/{memberId} {

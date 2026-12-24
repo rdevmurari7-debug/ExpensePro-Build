@@ -33,19 +33,25 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.QuickTemplate
 import com.rahuldevmurari.expensepro.data.model.RecurringEntry
+import com.rahuldevmurari.expensepro.data.model.VehicleMaintenanceLog
 import com.rahuldevmurari.expensepro.ui.components.EXPENSE_CATEGORIES
 import com.rahuldevmurari.expensepro.ui.components.INCOME_CATEGORIES
 import com.rahuldevmurari.expensepro.ui.components.NotificationHealthFixCard
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 import com.rahuldevmurari.expensepro.util.NotificationHelper
 import com.rahuldevmurari.expensepro.util.NotificationSettings
+import com.rahuldevmurari.expensepro.util.VehicleMileageCalculator
 import androidx.compose.ui.res.stringResource
 import com.rahuldevmurari.expensepro.R
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -374,6 +380,11 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
     val context = LocalContext.current
     val recurringList by viewModel.recurringEntries.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
+    var editingRecurring by remember { mutableStateOf<RecurringEntry?>(null) }
+    var confirmVariableEntry by remember { mutableStateOf<RecurringEntry?>(null) }
+    var deleteConfirmEntry by remember { mutableStateOf<RecurringEntry?>(null) }
+    val currentYm = remember { SimpleDateFormat("yyyy-MM", Locale.US).format(Date()) }
+    val todayIso = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -386,11 +397,14 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
                 onBack = { viewModel.navigateTo("more") },
                 actionButton = {
                     Button(
-                        onClick = { showAddDialog = true },
+                        onClick = {
+                            editingRecurring = null
+                            showAddDialog = true
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.wrapContentWidth().testTag("recurring_add_button")
+                        modifier = Modifier.wrapContentWidth().heightIn(min = 48.dp).testTag("recurring_add_button")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -425,7 +439,7 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "Entries post once per month on their scheduled day",
+                            text = "Pause, skip a month, set end limits or variable bills",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
                         )
@@ -441,7 +455,7 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
                         },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier.wrapContentWidth()
+                        modifier = Modifier.wrapContentWidth().heightIn(min = 48.dp).testTag("recurring_check_now_btn")
                     ) {
                         Text("Check Now", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
@@ -476,69 +490,198 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
             items(recurringList, key = { it.id }) { item ->
                 val isIncome = item.type == "Income"
                 val accent = if (isIncome) Color(0xFF10B981) else Color(0xFFEF4444)
+                val isSkippedThisMonth = item.skippedMonths.contains(currentYm)
+                val isPostedThisMonth = item.lastPostedMonth == currentYm
+                val isEndedByMax = item.maxOccurrences > 0 && item.occurrencesPosted >= item.maxOccurrences
+                val isEndedByDate = item.endDate.isNotBlank() && todayIso > item.endDate
+                val isEnded = isEndedByMax || isEndedByDate
+
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            item.isPaused -> Color(0xFFF59E0B).copy(alpha = 0.5f)
+                            isEnded -> MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                            else -> MaterialTheme.colorScheme.outline
+                        }
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 5.dp)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = item.title,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Surface(
-                                    color = accent.copy(alpha = 0.14f),
-                                    shape = RoundedCornerShape(6.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "Day ${item.dayOfMonth}",
-                                        color = accent,
-                                        fontSize = 10.sp,
+                                        text = item.title,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Surface(
+                                        color = accent.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "Day ${item.dayOfMonth}",
+                                            color = accent,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (item.isPaused) {
+                                        StatusMiniBadge("Paused", Color(0xFFF59E0B))
+                                    }
+                                    if (isSkippedThisMonth) {
+                                        StatusMiniBadge("Skipped $currentYm", Color(0xFF6366F1))
+                                    }
+                                    if (item.isVariableAmount) {
+                                        StatusMiniBadge("Variable", Color(0xFF0EA5E9))
+                                    }
+                                    if (isEnded) {
+                                        StatusMiniBadge(
+                                            if (isEndedByMax) "Ended (${item.occurrencesPosted}/${item.maxOccurrences})" else "Ended (${item.endDate})",
+                                            Color(0xFF64748B)
+                                        )
+                                    } else if (item.maxOccurrences > 0) {
+                                        StatusMiniBadge("${item.occurrencesPosted}/${item.maxOccurrences} posted", Color(0xFF10B981))
+                                    } else if (item.endDate.isNotBlank()) {
+                                        StatusMiniBadge("Until ${item.endDate}", Color(0xFF64748B))
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${item.category} • ${item.account}" +
+                                        if (item.lastPostedMonth.isNotBlank()) " • Last: ${item.lastPostedMonth}" else "",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = (if (isIncome) "+ " else "- ") +
+                                        if (item.isVariableAmount && item.amount <= 0.0) "Variable ₹"
+                                        else formatInr(item.amount) + if (item.isVariableAmount) " (est.)" else "",
+                                    color = accent,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Switch(
+                                    checked = item.isActive,
+                                    onCheckedChange = { viewModel.toggleRecurringActive(item) },
+                                    modifier = Modifier.testTag("rec_active_${item.id}")
+                                )
+                                IconButton(
+                                    onClick = {
+                                        editingRecurring = item
+                                        showAddDialog = true
+                                    },
+                                    modifier = Modifier.testTag("rec_edit_${item.id}")
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit Rule", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { deleteConfirmEntry = item },
+                                    modifier = Modifier.testTag("rec_delete_${item.id}")
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete Rule", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+
+                        // Action chips: Pause/Resume, Skip This Month, Confirm & Log (for Variable)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { viewModel.toggleRecurringPause(item) },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("rec_pause_${item.id}")
+                            ) {
+                                Icon(
+                                    if (item.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    if (item.isPaused) "Resume" else "Pause",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            if (!isSkippedThisMonth && !isPostedThisMonth && !isEnded) {
+                                OutlinedButton(
+                                    onClick = {
+                                        viewModel.skipRecurringThisMonth(item)
+                                        Toast.makeText(context, "Skipped ${item.title} for $currentYm", Toast.LENGTH_SHORT).show()
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("rec_skip_${item.id}")
+                                ) {
+                                    Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        "Skip This Month",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
-                            Text(
-                                text = "${item.category} • ${item.account}" +
-                                        if (item.lastPostedMonth.isNotBlank()) " • Last: ${item.lastPostedMonth}" else "",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = (if (isIncome) "+ " else "- ") + formatInr(item.amount),
-                                color = accent,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
 
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Switch(
-                                checked = item.isActive,
-                                onCheckedChange = { viewModel.toggleRecurringActive(item) }
-                            )
-                            IconButton(
-                                onClick = { viewModel.deleteRecurringEntry(item.id) },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                            if (item.isVariableAmount && !isPostedThisMonth && !isSkippedThisMonth && !isEnded) {
+                                Button(
+                                    onClick = { confirmVariableEntry = item },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA5E9)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("rec_confirm_var_${item.id}")
+                                ) {
+                                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        "Confirm & Log",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -548,17 +691,25 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
     }
 
     if (showAddDialog) {
-        var title by remember { mutableStateOf("") }
-        var amountStr by remember { mutableStateOf("") }
-        var type by remember { mutableStateOf("Expense") }
-        var account by remember { mutableStateOf("Bank") }
-        var dayStr by remember { mutableStateOf("1") }
-        var category by remember { mutableStateOf("🏡 Rent & Maint.") }
+        val editing = editingRecurring
+        var title by remember(editing) { mutableStateOf(editing?.title.orEmpty()) }
+        var amountStr by remember(editing) {
+            mutableStateOf(editing?.amount?.takeIf { it > 0.0 }?.toString().orEmpty())
+        }
+        var type by remember(editing) { mutableStateOf(editing?.type?.ifBlank { null } ?: "Expense") }
+        var account by remember(editing) { mutableStateOf(editing?.account?.ifBlank { null } ?: "Bank") }
+        var dayStr by remember(editing) { mutableStateOf((editing?.dayOfMonth ?: 1).toString()) }
+        var category by remember(editing) { mutableStateOf(editing?.category?.ifBlank { null } ?: "🏡 Rent & Maint.") }
         var catExpanded by remember { mutableStateOf(false) }
+        var isVariableAmount by remember(editing) { mutableStateOf(editing?.isVariableAmount ?: false) }
+        var endDate by remember(editing) { mutableStateOf(editing?.endDate.orEmpty()) }
+        var maxOccStr by remember(editing) {
+            mutableStateOf(editing?.maxOccurrences?.takeIf { it > 0 }?.toString().orEmpty())
+        }
 
         val cats = if (type == "Income") INCOME_CATEGORIES else EXPENSE_CATEGORIES
 
-        Dialog(onDismissRequest = { showAddDialog = false }) {
+        Dialog(onDismissRequest = { showAddDialog = false; editingRecurring = null }) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 shape = RoundedCornerShape(22.dp),
@@ -572,24 +723,31 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Add Auto-Recurring Rule", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(
+                        if (editing == null) "Add Auto-Recurring Rule" else "Edit Auto-Recurring Rule",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
 
-                    // Quick presets
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf("Salary" to "Income", "House Rent" to "Expense", "SIP" to "Expense", "Broadband" to "Expense", "EMI" to "Expense").forEach { (preset, pType) ->
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.clickable {
-                                    title = preset
-                                    type = pType
-                                    category = if (pType == "Income") INCOME_CATEGORIES.first() else EXPENSE_CATEGORIES.first()
+                    if (editing == null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf("Salary" to "Income", "House Rent" to "Expense", "SIP" to "Expense", "Broadband" to "Expense", "EMI" to "Expense").forEach { (preset, pType) ->
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clickable {
+                                            title = preset
+                                            type = pType
+                                            category = if (pType == "Income") INCOME_CATEGORIES.first() else EXPENSE_CATEGORIES.first()
+                                        }
+                                ) {
+                                    Text(preset, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                                 }
-                            ) {
-                                Text(preset, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
                             }
                         }
                     }
@@ -617,11 +775,31 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
                         modifier = Modifier.fillMaxWidth()
                     )
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Variable Amount", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Ask for final amount before posting (e.g. Electricity/Credit bill)",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = isVariableAmount,
+                            onCheckedChange = { isVariableAmount = it },
+                            modifier = Modifier.testTag("rec_variable_switch")
+                        )
+                    }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = amountStr,
-                            onValueChange = { amountStr = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
-                            label = { Text("Amount (₹)") },
+                            onValueChange = { amountStr = MoneyAndDateUtils.sanitizeDecimalInput(it) },
+                            label = { Text(if (isVariableAmount) "Est. Amount (₹)" else "Amount (₹)") },
                             keyboardOptions = KeyboardOptions(
                                 capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
                                 autoCorrectEnabled = false,
@@ -639,10 +817,60 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
                                 capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
                                 autoCorrectEnabled = false,
                                 keyboardType = KeyboardType.Number,
-                                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Next
                             ),
                             singleLine = true,
                             modifier = Modifier.weight(0.8f)
+                        )
+                    }
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = endDate,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("End Date (opt.)") },
+                            placeholder = { Text("Never") },
+                            trailingIcon = {
+                                if (endDate.isNotBlank()) {
+                                    IconButton(onClick = { endDate = "" }) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear End Date", modifier = Modifier.size(16.dp))
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            val cal = Calendar.getInstance()
+                                            DatePickerDialog(
+                                                context,
+                                                { _, y, m, d ->
+                                                    endDate = String.format(Locale.US, "%04d-%02d-%02d", y, m + 1, d)
+                                                },
+                                                cal.get(Calendar.YEAR),
+                                                cal.get(Calendar.MONTH),
+                                                cal.get(Calendar.DAY_OF_MONTH)
+                                            ).show()
+                                        }
+                                    ) {
+                                        Icon(Icons.Default.DateRange, contentDescription = "Pick End Date", modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.2f).testTag("rec_end_date_input")
+                        )
+                        OutlinedTextField(
+                            value = maxOccStr,
+                            onValueChange = { maxOccStr = it.filter { ch -> ch.isDigit() }.take(3) },
+                            label = { Text("Max Runs") },
+                            placeholder = { Text("∞") },
+                            keyboardOptions = KeyboardOptions(
+                                capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
+                                keyboardType = KeyboardType.Number,
+                                imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                            ),
+                            singleLine = true,
+                            modifier = Modifier.weight(0.8f).testTag("rec_max_occ_input")
                         )
                     }
 
@@ -675,9 +903,9 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
-                            onClick = { showAddDialog = false },
+                            onClick = { showAddDialog = false; editingRecurring = null },
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Text("Cancel", maxLines = 1, softWrap = false)
                         }
@@ -685,17 +913,36 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
                             onClick = {
                                 val amt = amountStr.toDoubleOrNull() ?: 0.0
                                 val day = (dayStr.toIntOrNull() ?: 1).coerceIn(1, 28)
-                                if (title.isBlank() || amt <= 0.0) {
+                                val maxOcc = (maxOccStr.toIntOrNull() ?: 0).coerceAtLeast(0)
+                                if (title.isBlank() || (amt <= 0.0 && !isVariableAmount)) {
                                     Toast.makeText(context, "Enter valid title and amount", Toast.LENGTH_SHORT).show()
                                     return@Button
                                 }
-                                viewModel.saveRecurringEntry(title, amt, type, category, account, day)
+                                viewModel.saveRecurringEntry(
+                                    title = title,
+                                    amount = amt,
+                                    type = type,
+                                    category = category,
+                                    account = account,
+                                    dayOfMonth = day,
+                                    existingId = editing?.id,
+                                    isActive = editing?.isActive ?: true,
+                                    lastPostedMonth = editing?.lastPostedMonth.orEmpty(),
+                                    isPaused = editing?.isPaused ?: false,
+                                    skippedMonths = editing?.skippedMonths.orEmpty(),
+                                    endDate = endDate,
+                                    maxOccurrences = maxOcc,
+                                    occurrencesPosted = editing?.occurrencesPosted ?: 0,
+                                    isVariableAmount = isVariableAmount,
+                                    nextRunDate = editing?.nextRunDate.orEmpty()
+                                )
                                 showAddDialog = false
+                                editingRecurring = null
                                 Toast.makeText(context, "Auto-recurring rule saved!", Toast.LENGTH_SHORT).show()
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB)),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("rec_save_btn")
                         ) {
                             Text("Save Rule", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
@@ -703,6 +950,114 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
                 }
             }
         }
+    }
+
+    confirmVariableEntry?.let { target ->
+        var actualAmtStr by remember(target) {
+            mutableStateOf(target.amount.takeIf { it > 0.0 }?.toString().orEmpty())
+        }
+        var selectedAcc by remember(target) { mutableStateOf(target.account.ifBlank { "Bank" }) }
+        AlertDialog(
+            onDismissRequest = { confirmVariableEntry = null },
+            title = { Text("Confirm & Log ${target.title}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Enter the exact amount for $currentYm to log this ${target.type.lowercase()}.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = actualAmtStr,
+                        onValueChange = { actualAmtStr = MoneyAndDateUtils.sanitizeDecimalInput(it) },
+                        label = { Text("Final Amount (₹)") },
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Done
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("rec_var_confirm_amount")
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("Bank", "Cash", "Credit Card").forEach { acc ->
+                            FilterChip(
+                                selected = selectedAcc == acc,
+                                onClick = { selectedAcc = acc },
+                                label = { Text(acc, fontSize = 11.sp, maxLines = 1, softWrap = false) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val amt = actualAmtStr.toDoubleOrNull() ?: 0.0
+                        if (amt <= 0.0) {
+                            Toast.makeText(context, "Enter a valid amount > 0", Toast.LENGTH_SHORT).show()
+                            return@Button
+                        }
+                        viewModel.confirmVariableRecurring(target, amt, selectedAcc)
+                        confirmVariableEntry = null
+                        Toast.makeText(context, "Logged ${formatInr(amt)} for ${target.title}!", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0EA5E9)),
+                    modifier = Modifier.testTag("rec_var_confirm_save")
+                ) {
+                    Text("Log Entry", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmVariableEntry = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    deleteConfirmEntry?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteConfirmEntry = null },
+            title = { Text("Delete Recurring Rule?") },
+            text = { Text("Remove \"${target.title}\" and cancel its scheduled reminders?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteRecurringEntry(target.id)
+                        deleteConfirmEntry = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
+                ) {
+                    Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmEntry = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StatusMiniBadge(text: String, color: Color) {
+    Surface(
+        color = color.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(6.dp)
+    ) {
+        Text(
+            text = text,
+            color = color,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+        )
     }
 }
 
@@ -713,14 +1068,22 @@ fun RecurringEntriesScreen(viewModel: ExpenseViewModel) {
 fun FuelMileageScreen(viewModel: ExpenseViewModel) {
     val context = LocalContext.current
     val fuelLogs by viewModel.fuelLogs.collectAsState()
+    val maintenanceLogs by viewModel.vehicleMaintenanceLogs.collectAsState()
     var showAddDialog by remember { mutableStateOf(false) }
     var editingLog by remember { mutableStateOf<FuelLog?>(null) }
+    var deleteFuelTarget by remember { mutableStateOf<FuelLog?>(null) }
+    var showMaintDialog by remember { mutableStateOf(false) }
+    var editingMaintLog by remember { mutableStateOf<VehicleMaintenanceLog?>(null) }
+    var deleteMaintTarget by remember { mutableStateOf<VehicleMaintenanceLog?>(null) }
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Fuel & Mileage, 1 = Vehicle & Doc Expiry
     var addVehicleDocTrigger by remember { mutableIntStateOf(0) }
 
     val currentYm = remember { SimpleDateFormat("yyyy-MM", Locale.US).format(Date()) }
-    val groupedByVehicle = remember(fuelLogs) {
-        fuelLogs.groupBy { it.vehicleName.trim().ifBlank { "My Vehicle" } }
+    val summaries = remember(fuelLogs, maintenanceLogs) {
+        VehicleMileageCalculator.calculateAll(fuelLogs, maintenanceLogs)
+    }
+    val summaryByVehicleKey = remember(summaries) {
+        summaries.associateBy { it.vehicleName.trim().lowercase(Locale.US) }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -816,7 +1179,7 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
 
-                if (groupedByVehicle.isEmpty()) {
+                if (summaries.isEmpty()) {
                     item {
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
@@ -832,7 +1195,7 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                                 Icon(Icons.Default.LocalGasStation, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(42.dp))
                                 Text("No Fuel / Mileage logs yet", fontWeight = FontWeight.Bold, fontSize = 15.sp)
                                 Text(
-                                    "Log your Petrol, Diesel, or CNG refills with Previous & Current Odometer to see exact km/L (or km/kg) and Cost/km!",
+                                    "Log 2 Full Tank refills to see accurate Tank-to-Tank km/L (or km/kg). Add servicing & repairs below for Total Running Cost (₹/km)!",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp
                                 )
@@ -840,126 +1203,128 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                         }
                     }
                 } else {
-                    // Vehicle Summary Cards
-                    groupedByVehicle.forEach { (vehicleName, logs) ->
-                        item(key = "veh_summary_$vehicleName") {
-                            val sortedByOdo = logs.sortedBy { it.odometerKm }
-                            val lastLog = sortedByOdo.last()
-                            val prevOdoForLast = when {
-                                lastLog.previousOdometerKm > 0.0 && lastLog.previousOdometerKm < lastLog.odometerKm -> lastLog.previousOdometerKm
-                                sortedByOdo.size >= 2 -> sortedByOdo[sortedByOdo.size - 2].odometerKm
-                                else -> 0.0
-                            }
-                            val latestDist = if (prevOdoForLast > 0.0) (lastLog.odometerKm - prevOdoForLast) else 0.0
-                            val latestMileage: Double? = if (latestDist > 0.0 && lastLog.fuelQuantity > 0.0) {
-                                latestDist / lastLog.fuelQuantity
-                            } else null
-                            val latestCostPerKm: Double? = if (latestDist > 0.0 && lastLog.amount > 0.0) {
-                                lastLog.amount / latestDist
-                            } else null
+                    // Vehicle Summary Cards (Strict Tank-to-Tank + Total Running Cost ₹/km)
+                    items(summaries, key = { "veh_summary_${it.vehicleName}" }) { summary ->
+                        val vLogs = fuelLogs.filter { it.vehicleName.trim().equals(summary.vehicleName, ignoreCase = true) }
+                        val lastLog = vLogs.maxByOrNull { it.odometerKm }
+                        val monthlyFuel = vLogs.filter { it.date.startsWith(currentYm) }.sumOf { it.amount }
+                        val unit = summary.unit.ifBlank { "L" }
+                        val latestFuelType = lastLog?.fuelType?.ifBlank { null } ?: if (unit == "kg") "CNG" else "Petrol"
 
-                            // Aggregate distance across logs that have a valid span
-                            var totalSpanDist = 0.0
-                            var totalSpanFuel = 0.0
-                            var totalSpanAmt = 0.0
-                            sortedByOdo.forEachIndexed { i, entry ->
-                                val prev = when {
-                                    entry.previousOdometerKm > 0.0 && entry.previousOdometerKm < entry.odometerKm -> entry.previousOdometerKm
-                                    i > 0 -> sortedByOdo[i - 1].odometerKm
-                                    else -> 0.0
-                                }
-                                val d = if (prev > 0.0) (entry.odometerKm - prev) else 0.0
-                                if (d > 0.0 && entry.fuelQuantity > 0.0) {
-                                    totalSpanDist += d
-                                    totalSpanFuel += entry.fuelQuantity
-                                    totalSpanAmt += entry.amount
-                                }
-                            }
-                            val avgMileage: Double? = if (totalSpanDist > 0.0 && totalSpanFuel > 0.0) totalSpanDist / totalSpanFuel else null
-                            val avgCostPerKm: Double? = if (totalSpanDist > 0.0 && totalSpanAmt > 0.0) totalSpanAmt / totalSpanDist else latestCostPerKm
-
-                            val monthlySpend = logs.filter { it.date.startsWith(currentYm) }.sumOf { it.amount }
-                            val unit = lastLog.unit.ifBlank { if (lastLog.fuelType.equals("CNG", ignoreCase = true)) "kg" else "L" }
-
-                            Surface(
-                                color = MaterialTheme.colorScheme.surface,
-                                shape = RoundedCornerShape(18.dp),
-                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                            ) {
-                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                                            Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = Color(0xFFF59E0B))
-                                            Text(vehicleName, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Surface(
-                                                color = Color(0xFFF59E0B).copy(alpha = 0.16f),
-                                                shape = RoundedCornerShape(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = lastLog.fuelType.ifBlank { if (unit == "kg") "CNG" else "Petrol" },
-                                                    color = Color(0xFFD97706),
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = "${logs.size} refills",
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontSize = 11.sp
-                                        )
-                                    }
-
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                                        Icon(Icons.Default.DirectionsCar, contentDescription = null, tint = Color(0xFFF59E0B))
+                                        Text(summary.vehicleName, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Surface(
-                                            color = Color(0xFF10B981).copy(alpha = 0.12f),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.weight(1f)
+                                            color = Color(0xFFF59E0B).copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(6.dp)
                                         ) {
-                                            Column(modifier = Modifier.padding(10.dp)) {
-                                                Text("LIVE MILEAGE", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
-                                                Text(
-                                                    text = if (latestMileage != null) "${String.format(Locale.US, "%.1f", latestMileage)} km/$unit" else "Need prev odo",
-                                                    fontSize = 15.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = Color(0xFF10B981),
-                                                    maxLines = 1
-                                                )
-                                                if (avgMileage != null) {
-                                                    Text("Avg: ${String.format(Locale.US, "%.1f", avgMileage)} km/$unit", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                }
-                                            }
-                                        }
-                                        Surface(
-                                            color = Color(0xFF2563EB).copy(alpha = 0.12f),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Column(modifier = Modifier.padding(10.dp)) {
-                                                Text("COST / KM", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
-                                                Text(
-                                                    text = if (avgCostPerKm != null) "₹${String.format(Locale.US, "%.2f", avgCostPerKm)}/km" else "—",
-                                                    fontSize = 15.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = Color(0xFF2563EB),
-                                                    maxLines = 1
-                                                )
-                                                Text("Month: ${formatInr(monthlySpend)}", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                                            }
+                                            Text(
+                                                text = latestFuelType,
+                                                color = Color(0xFFD97706),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
                                         }
                                     }
                                     Text(
-                                        text = "Latest Odo: ${lastLog.odometerKm.toLong()} km" +
-                                            if (latestDist > 0.0) " • Last trip: ${latestDist.toLong()} km" else "",
+                                        text = "${vLogs.size} refills • ${summary.fullTankCount} full",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp
+                                    )
+                                }
+
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(
+                                        color = Color(0xFF10B981).copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text("TANK-TO-TANK", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981))
+                                            Text(
+                                                text = if (summary.tankToTankMileage != null) {
+                                                    "${String.format(Locale.US, "%.1f", summary.tankToTankMileage)} km/$unit"
+                                                } else {
+                                                    "Need 2 Full fills"
+                                                },
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF10B981),
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = if (lastLog != null) "Odo: ${lastLog.odometerKm.toLong()} km" else "No refills yet",
+                                                fontSize = 10.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = Color(0xFF2563EB).copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text("TOTAL COST / KM", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
+                                            Text(
+                                                text = if (summary.totalRunningCostPerKm != null) {
+                                                    "₹${String.format(Locale.US, "%.2f", summary.totalRunningCostPerKm)}/km"
+                                                } else "—",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF2563EB),
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = if (summary.fuelCostPerKm != null && summary.maintenanceCostPerKm != null) {
+                                                    "Fuel ₹${String.format(Locale.US, "%.1f", summary.fuelCostPerKm)} • Svc ₹${String.format(Locale.US, "%.1f", summary.maintenanceCostPerKm)}"
+                                                } else {
+                                                    "Month: ${formatInr(monthlyFuel)}"
+                                                },
+                                                fontSize = 10.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Fuel: ${formatInr(summary.totalFuelCost)}",
                                         fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "Service/Care: ${formatInr(summary.totalMaintenanceCost)}",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "Dist: ${summary.totalTrackedKm.toLong()} km",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -978,11 +1343,8 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                     }
 
                     items(fuelLogs, key = { it.id }) { log ->
-                        val spanKm = if (log.previousOdometerKm > 0.0 && log.odometerKm > log.previousOdometerKm) {
-                            log.odometerKm - log.previousOdometerKm
-                        } else 0.0
-                        val logMileage = if (spanKm > 0.0 && log.fuelQuantity > 0.0) spanKm / log.fuelQuantity else null
-                        val logCostPerKm = if (spanKm > 0.0 && log.amount > 0.0) log.amount / spanKm else null
+                        val vSummary = summaryByVehicleKey[log.vehicleName.trim().lowercase(Locale.US)]
+                        val tankMileage = vSummary?.mileageByFullTankLogId?.get(log.id)
 
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
@@ -991,12 +1353,12 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         Text(
                                             text = "${log.vehicleName} • ${log.fuelQuantity} ${log.unit}",
                                             fontWeight = FontWeight.Bold,
@@ -1017,6 +1379,18 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                             )
                                         }
+                                        Surface(
+                                            color = if (log.isFullTank) Color(0xFF10B981).copy(alpha = 0.14f) else Color(0xFF6366F1).copy(alpha = 0.14f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = if (log.isFullTank) "Full Tank" else "Partial",
+                                                color = if (log.isFullTank) Color(0xFF10B981) else Color(0xFF6366F1),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
                                     }
                                     Text(
                                         text = buildString {
@@ -1030,42 +1404,62 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontSize = 11.sp
                                     )
-                                    if (logMileage != null) {
+                                    if (tankMileage != null) {
                                         Text(
-                                            text = buildString {
-                                                append("${String.format(Locale.US, "%.1f", logMileage)} km/${log.unit}")
-                                                if (logCostPerKm != null) {
-                                                    append(" • ₹${String.format(Locale.US, "%.2f", logCostPerKm)}/km")
-                                                }
-                                            },
+                                            text = "Tank-to-Tank: ${String.format(Locale.US, "%.1f", tankMileage)} km/${log.unit}",
                                             color = Color(0xFF10B981),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
                                     }
+                                    if (log.notes.isNotBlank()) {
+                                        Text(
+                                            text = log.notes,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(formatInr(log.amount), color = Color(0xFFEF4444), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                                     IconButton(
                                         onClick = {
                                             editingLog = log
                                             showAddDialog = true
                                         },
-                                        modifier = Modifier.size(32.dp).testTag("fuel_edit_${log.id}")
+                                        modifier = Modifier.testTag("fuel_edit_${log.id}")
                                     ) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Edit Fuel Log", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Edit, contentDescription = "Edit Fuel Log", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
                                     }
                                     IconButton(
-                                        onClick = { viewModel.deleteFuelLog(log.id) },
-                                        modifier = Modifier.size(32.dp).testTag("fuel_delete_${log.id}")
+                                        onClick = { deleteFuelTarget = log },
+                                        modifier = Modifier.testTag("fuel_delete_${log.id}")
                                     ) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Delete, contentDescription = "Delete Fuel Log", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
                         }
                     }
                 }
+
+                // Service / Repair / Tyre / Battery Maintenance Log section
+                vehicleMaintenanceListSection(
+                    maintenanceLogs = maintenanceLogs,
+                    onAddClick = {
+                        editingMaintLog = null
+                        showMaintDialog = true
+                    },
+                    onEditClick = { mLog ->
+                        editingMaintLog = mLog
+                        showMaintDialog = true
+                    },
+                    onDeleteClick = { mLog ->
+                        deleteMaintTarget = mLog
+                    }
+                )
             }
         }
     }
@@ -1101,6 +1495,8 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
         var dateStr by remember(editingLog) {
             mutableStateOf(editingLog?.date?.ifBlank { null } ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()))
         }
+        var isFullTank by remember(editingLog) { mutableStateOf(editingLog?.isFullTank ?: true) }
+        var notesStr by remember(editingLog) { mutableStateOf(editingLog?.notes.orEmpty()) }
         val unit = if (fuelType == "CNG") "kg" else "L"
 
         val livePrev = prevOdoStr.toDoubleOrNull() ?: 0.0
@@ -1245,11 +1641,39 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                         }
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Full Tank Fill", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Turn off for partial top-ups (included in next Full Tank mileage)",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = isFullTank,
+                            onCheckedChange = { isFullTank = it },
+                            modifier = Modifier.testTag("fuel_full_tank_switch")
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = notesStr,
+                        onValueChange = { notesStr = it },
+                        label = { Text("Notes / Petrol Pump (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("fuel_notes_input")
+                    )
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
                             onClick = { showAddDialog = false; editingLog = null },
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 46.dp)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                         ) {
                             Text("Cancel", maxLines = 1, softWrap = false)
                         }
@@ -1276,7 +1700,9 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                                     date = dateStr,
                                     existingId = editingLog?.id,
                                     fuelType = fuelType,
-                                    previousOdometerKm = prevOdo
+                                    previousOdometerKm = prevOdo,
+                                    isFullTank = isFullTank,
+                                    notes = notesStr.trim()
                                 )
                                 showAddDialog = false
                                 editingLog = null
@@ -1284,7 +1710,7 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B)),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).heightIn(min = 46.dp).testTag("fuel_save_btn")
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("fuel_save_btn")
                         ) {
                             Text("Save Log", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                         }
@@ -1292,6 +1718,67 @@ fun FuelMileageScreen(viewModel: ExpenseViewModel) {
                 }
             }
         }
+    }
+
+    if (showMaintDialog) {
+        val defaultVehicle = editingMaintLog?.vehicleName?.ifBlank { null }
+            ?: fuelLogs.firstOrNull()?.vehicleName
+            ?: "My Bike / Car"
+        VehicleMaintenanceDialog(
+            editing = editingMaintLog,
+            defaultVehicleName = defaultVehicle,
+            onDismiss = { showMaintDialog = false; editingMaintLog = null },
+            onSave = { entity, logAsExpense, paymentAccount ->
+                viewModel.saveVehicleMaintenanceLog(entity, logAsExpense, paymentAccount)
+                showMaintDialog = false
+                editingMaintLog = null
+                Toast.makeText(context, "Maintenance log saved!", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    deleteFuelTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteFuelTarget = null },
+            title = { Text("Delete Fuel Log?") },
+            text = { Text("Remove refill for ${target.vehicleName} on ${target.date} (${formatInr(target.amount)})?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteFuelLog(target.id)
+                        deleteFuelTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
+                ) {
+                    Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteFuelTarget = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    deleteMaintTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteMaintTarget = null },
+            title = { Text("Delete Maintenance Log?") },
+            text = { Text("Remove ${target.type} record for ${target.vehicleName} on ${target.date} (${formatInr(target.cost)})?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteVehicleMaintenanceLog(target)
+                        deleteMaintTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
+                ) {
+                    Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteMaintTarget = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 
@@ -1483,9 +1970,138 @@ fun NotificationSettingsScreen(viewModel: ExpenseViewModel) {
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     ) {
                         Text("Save Alert Limits", color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    }
+                }
+            }
+        }
+
+        // Preferred Reminder Time & Quiet Hours Card (v4.4 Part B Item 14)
+        item {
+            fun formatTime12h(h: Int, m: Int): String {
+                val cal = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, h.coerceIn(0, 23))
+                    set(Calendar.MINUTE, m.coerceIn(0, 59))
+                }
+                return SimpleDateFormat("hh:mm a", Locale.US).format(cal.time)
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "SCHEDULE & QUIET HOURS",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // Preferred Reminder Time
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Preferred Reminder Time", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Used when scheduling bills, EMIs & utility alerts",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                TimePickerDialog(
+                                    context,
+                                    { _, h, m ->
+                                        val updated = settings.copy(preferredHour = h, preferredMinute = m)
+                                        updateSettings(updated)
+                                        Toast.makeText(context, "Reminder time updated to ${formatTime12h(h, m)}", Toast.LENGTH_SHORT).show()
+                                    },
+                                    settings.preferredHour,
+                                    settings.preferredMinute,
+                                    false
+                                ).show()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("notif_preferred_time_btn")
+                        ) {
+                            Text(
+                                formatTime12h(settings.preferredHour, settings.preferredMinute),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+
+                    NotifToggleRow(
+                        title = "Quiet Hours",
+                        subtitle = "Defer non-urgent reminders until morning",
+                        checked = settings.quietHoursEnabled
+                    ) {
+                        updateSettings(settings.copy(quietHoursEnabled = it))
+                    }
+
+                    if (settings.quietHoursEnabled) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    TimePickerDialog(
+                                        context,
+                                        { _, h, m ->
+                                            updateSettings(settings.copy(quietStartHour = h, quietStartMinute = m))
+                                        },
+                                        settings.quietStartHour,
+                                        settings.quietStartMinute,
+                                        false
+                                    ).show()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("notif_quiet_start_btn")
+                            ) {
+                                Text(
+                                    "From ${formatTime12h(settings.quietStartHour, settings.quietStartMinute)}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    TimePickerDialog(
+                                        context,
+                                        { _, h, m ->
+                                            updateSettings(settings.copy(quietEndHour = h, quietEndMinute = m))
+                                        },
+                                        settings.quietEndHour,
+                                        settings.quietEndMinute,
+                                        false
+                                    ).show()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("notif_quiet_end_btn")
+                            ) {
+                                Text(
+                                    "Until ${formatTime12h(settings.quietEndHour, settings.quietEndMinute)}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -289,6 +289,10 @@ internal fun parseUserSubscriptionProfile(doc: DocumentSnapshot): UserSubscripti
         val lastPaymentDate = (doc.get("lastPaymentDate") as? Number)?.toLong()
         val lastPaymentAmount = (doc.get("lastPaymentAmount") as? Number)?.toDouble() ?: 0.0
         val updatedMs = doc.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time ?: 0L
+        val appVersion = doc.getString("appVersion").orEmpty().trim()
+        val appVersionCode = (doc.get("appVersionCode") as? Number)?.toInt() ?: 0
+        val lastActiveAt = (doc.get("lastActiveAt") as? Number)?.toLong() ?: updatedMs
+        val platform = doc.getString("platform").orEmpty().ifBlank { "android" }
         UserSubscriptionProfile(
             uid = uid,
             email = email,
@@ -299,7 +303,11 @@ internal fun parseUserSubscriptionProfile(doc: DocumentSnapshot): UserSubscripti
             featureOverrides = overrides,
             lastPaymentDate = lastPaymentDate,
             lastPaymentAmount = lastPaymentAmount,
-            updatedAtMs = updatedMs
+            updatedAtMs = updatedMs,
+            appVersion = appVersion,
+            appVersionCode = appVersionCode,
+            lastActiveAt = lastActiveAt,
+            platform = platform
         )
     } catch (_: Throwable) {
         null

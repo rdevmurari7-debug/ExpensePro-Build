@@ -32,12 +32,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.R
+import com.rahuldevmurari.expensepro.data.model.TariffSlab
 import com.rahuldevmurari.expensepro.data.model.UtilityMeterReading
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import com.rahuldevmurari.expensepro.util.ExpenseWorkScheduler
 import com.rahuldevmurari.expensepro.util.ImageCompressorUtil
+import com.rahuldevmurari.expensepro.util.MeterOcrHelper
 import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.rahuldevmurari.expensepro.util.OfflineMediaSyncWorker
 import kotlinx.coroutines.launch
 import java.io.File
@@ -345,6 +349,22 @@ fun UtilityMeterScreen(viewModel: ExpenseViewModel) {
                                         fontSize = 11.sp
                                     )
                                 }
+                                if (reading.isSolar && reading.carryForwardCreditUnits > 0.0) {
+                                    Text(
+                                        text = stringResource(R.string.meter_solar_carry_badge, MoneyAndDateUtils.formatEditableDecimal(reading.carryForwardCreditUnits)),
+                                        color = Color(0xFF059669),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                if (reading.useSlabTariff && reading.tariffSlabs.isNotEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.meter_slab_active_badge, MoneyAndDateUtils.formatEditableDecimal(reading.dutyTaxPercent)),
+                                        color = Color(0xFF4F46E5),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
 
                             OutlinedButton(
@@ -402,11 +422,10 @@ fun UtilityMeterScreen(viewModel: ExpenseViewModel) {
                         )
                     }
                     if (finalEntity.reminderEnabled) {
-                        val cal = Calendar.getInstance().apply {
+                        val rawCal = Calendar.getInstance().apply {
                             set(Calendar.DAY_OF_MONTH, finalEntity.reminderDayOfMonth.coerceIn(1, 28))
-                            set(Calendar.HOUR_OF_DAY, 9)
-                            set(Calendar.MINUTE, 0)
-                            set(Calendar.SECOND, 0)
+                        }
+                        val cal = ExpenseWorkScheduler.applyPreferredTimeAndQuietHours(context, rawCal).apply {
                             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.MONTH, 1)
                         }
                         ExpenseWorkScheduler.scheduleExactAlarm(
@@ -495,15 +514,66 @@ private fun UtilityMeterFormDialog(
     var exportStr by remember { mutableStateOf(editing?.let { MoneyAndDateUtils.formatEditableDecimal(it.solarExportReading, true) } ?: "") }
     var solarGenStr by remember { mutableStateOf(editing?.let { MoneyAndDateUtils.formatEditableDecimal(it.solarTotalGeneration, true) } ?: "") }
     var exportRateStr by remember { mutableStateOf(editing?.let { MoneyAndDateUtils.formatEditableDecimal(it.solarExportCreditRate, true) } ?: "") }
+    val inferredCarryCredit = remember(latestSame, editing) {
+        if (editing != null) editing.carryForwardCreditUnits
+        else if (latestSame != null && latestSame.isSolar) {
+            (latestSame.carryForwardCreditUnits - latestSame.solarNetUnits).coerceAtLeast(0.0)
+        } else 0.0
+    }
+    var carryForwardUnitsStr by remember(editing, latestSame) {
+        mutableStateOf(MoneyAndDateUtils.formatEditableDecimal(inferredCarryCredit, blankIfZero = inferredCarryCredit <= 0.0))
+    }
+    var useSlabTariff by remember { mutableStateOf(editing?.useSlabTariff ?: false) }
+    var dutyTaxStr by remember { mutableStateOf(editing?.let { MoneyAndDateUtils.formatEditableDecimal(it.dutyTaxPercent, true) } ?: "") }
+    val initialSlabs = remember(editing) {
+        if (editing != null && editing.tariffSlabs.isNotEmpty()) editing.tariffSlabs
+        else listOf(
+            TariffSlab(uptoUnits = 100.0, ratePerUnit = 3.5),
+            TariffSlab(uptoUnits = 250.0, ratePerUnit = 5.5),
+            TariffSlab(uptoUnits = null, ratePerUnit = 7.5)
+        )
+    }
+    var slab1UptoStr by remember { mutableStateOf(initialSlabs.getOrNull(0)?.uptoUnits?.let { MoneyAndDateUtils.formatEditableDecimal(it) } ?: "100") }
+    var slab1RateStr by remember { mutableStateOf(initialSlabs.getOrNull(0)?.ratePerUnit?.let { MoneyAndDateUtils.formatEditableDecimal(it) } ?: "3.5") }
+    var slab2UptoStr by remember { mutableStateOf(initialSlabs.getOrNull(1)?.uptoUnits?.let { MoneyAndDateUtils.formatEditableDecimal(it) } ?: "250") }
+    var slab2RateStr by remember { mutableStateOf(initialSlabs.getOrNull(1)?.ratePerUnit?.let { MoneyAndDateUtils.formatEditableDecimal(it) } ?: "5.5") }
+    var slab3RateStr by remember { mutableStateOf(initialSlabs.getOrNull(2)?.ratePerUnit?.let { MoneyAndDateUtils.formatEditableDecimal(it) } ?: "7.5") }
 
     var reminderEnabled by remember { mutableStateOf(editing?.reminderEnabled ?: false) }
     var reminderDayStr by remember { mutableStateOf((editing?.reminderDayOfMonth ?: 1).toString()) }
     var notes by remember { mutableStateOf(editing?.notes ?: "") }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
+    var ocrCandidates by remember { mutableStateOf<List<Double>>(emptyList()) }
+    var isScanningOcr by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) photoUri = uri
+    }
+    val ocrPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            photoUri = uri
+            scope.launch {
+                isScanningOcr = true
+                val found = withContext(Dispatchers.IO) {
+                    val temp = ImageCompressorUtil.compressAndSaveImageUri(
+                        context = context,
+                        sourceUri = uri,
+                        module = "utility_meters",
+                        targetBaseName = "meter_ocr_tmp"
+                    )
+                    if (temp != null) {
+                        val res = MeterOcrHelper.extractReadingCandidates(temp.file)
+                        ImageCompressorUtil.deleteAttachmentFile(context, "utility_meters", temp.fileName)
+                        res.candidates
+                    } else emptyList()
+                }
+                ocrCandidates = found
+                isScanningOcr = false
+            }
+        }
     }
 
     val validationErrText = stringResource(R.string.meter_validation_curr_lt_prev)
@@ -596,6 +666,14 @@ private fun UtilityMeterFormDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = carryForwardUnitsStr,
+                        onValueChange = { carryForwardUnitsStr = MoneyAndDateUtils.sanitizeDecimalInput(it, 2) },
+                        label = { Text(stringResource(R.string.meter_solar_carry_input)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -670,15 +748,114 @@ private fun UtilityMeterFormDialog(
                     )
                 }
 
-                OutlinedButton(
-                    onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (photoUri != null || !editing?.localImageFileName.isNullOrBlank()) stringResource(R.string.meter_photo_attached) else stringResource(R.string.meter_attach_photo))
+                    Text(stringResource(R.string.meter_slab_toggle), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Switch(
+                        checked = useSlabTariff,
+                        onCheckedChange = { useSlabTariff = it },
+                        modifier = Modifier.testTag("meter_slab_switch")
+                    )
+                }
+                if (useSlabTariff) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = slab1UptoStr,
+                            onValueChange = { slab1UptoStr = MoneyAndDateUtils.sanitizeDecimalInput(it, 1) },
+                            label = { Text(stringResource(R.string.meter_slab1_upto)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = slab1RateStr,
+                            onValueChange = { slab1RateStr = MoneyAndDateUtils.sanitizeDecimalInput(it, 2) },
+                            label = { Text(stringResource(R.string.meter_slab_rate)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = slab2UptoStr,
+                            onValueChange = { slab2UptoStr = MoneyAndDateUtils.sanitizeDecimalInput(it, 1) },
+                            label = { Text(stringResource(R.string.meter_slab2_upto)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = slab2RateStr,
+                            onValueChange = { slab2RateStr = MoneyAndDateUtils.sanitizeDecimalInput(it, 2) },
+                            label = { Text(stringResource(R.string.meter_slab_rate)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = slab3RateStr,
+                            onValueChange = { slab3RateStr = MoneyAndDateUtils.sanitizeDecimalInput(it, 2) },
+                            label = { Text(stringResource(R.string.meter_slab3_rate)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = dutyTaxStr,
+                            onValueChange = { dutyTaxStr = MoneyAndDateUtils.sanitizeDecimalInput(it, 2) },
+                            label = { Text(stringResource(R.string.meter_duty_pct)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { ocrPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        enabled = !isScanningOcr,
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("meter_scan_ocr_btn")
+                    ) {
+                        if (isScanningOcr) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.meter_scan_btn), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                    ) {
+                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (photoUri != null || !editing?.localImageFileName.isNullOrBlank()) stringResource(R.string.meter_photo_attached) else stringResource(R.string.meter_attach_photo), fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+                if (ocrCandidates.isNotEmpty()) {
+                    Text(stringResource(R.string.meter_ocr_pick_hint), fontSize = 10.sp, color = Color(0xFF059669), fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ocrCandidates.forEach { cand ->
+                            val label = MoneyAndDateUtils.formatEditableDecimal(cand)
+                            AssistChip(
+                                onClick = {
+                                    if (meterType == "Solar") importStr = label else currStr = label
+                                },
+                                label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            )
+                        }
+                    }
                 }
 
                 errorMsg?.let {
@@ -726,6 +903,16 @@ private fun UtilityMeterFormDialog(
                             solarExportReading = exp,
                             solarTotalGeneration = solarGenStr.toDoubleOrNull() ?: 0.0,
                             solarExportCreditRate = exportRateStr.toDoubleOrNull() ?: 0.0,
+                            carryForwardCreditUnits = carryForwardUnitsStr.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 0.0,
+                            useSlabTariff = useSlabTariff,
+                            tariffSlabs = if (useSlabTariff) {
+                                listOfNotNull(
+                                    slab1RateStr.toDoubleOrNull()?.let { TariffSlab(slab1UptoStr.toDoubleOrNull() ?: 100.0, it) },
+                                    slab2RateStr.toDoubleOrNull()?.let { TariffSlab(slab2UptoStr.toDoubleOrNull() ?: 250.0, it) },
+                                    slab3RateStr.toDoubleOrNull()?.let { TariffSlab(null, it) }
+                                )
+                            } else emptyList(),
+                            dutyTaxPercent = dutyTaxStr.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0,
                             reminderEnabled = reminderEnabled,
                             reminderDayOfMonth = (reminderDayStr.toIntOrNull() ?: 1).coerceIn(1, 28),
                             notes = notes.trim(),

@@ -131,6 +131,21 @@ class ExpenseWidgetProvider : AppWidgetProvider() {
             refreshAllWidgets(appCtx)
         }
 
+        fun updateSpendTotalsOnly(
+            context: Context,
+            monthSpend: Double,
+            todaySpend: Double
+        ) {
+            val appCtx = context.applicationContext
+            appCtx.getSharedPreferences(WIDGET_UI_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_MONTH_SPEND, formatCurrency(monthSpend.coerceAtLeast(0.0)))
+                .putString(KEY_TODAY_SPEND, formatCurrency(todaySpend.coerceAtLeast(0.0)))
+                .putBoolean(KEY_SIGNED_OUT, false)
+                .apply()
+            refreshAllWidgets(appCtx)
+        }
+
         fun clearWidgetDisplayOnSignOut(context: Context) {
             val appCtx = context.applicationContext
             val locCtx = runCatching { AppLanguageManager.wrapContext(appCtx) }.getOrDefault(appCtx)

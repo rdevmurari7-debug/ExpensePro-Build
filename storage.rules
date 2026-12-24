@@ -28,8 +28,8 @@ service firebase.storage {
         request.resource.size <= 1 * 1024 * 1024;
     }
 
-    // User-owned compressed bill/warranty/vehicle attachments (owner or admin read/delete, owner write <= 5 MB)
-    match /users/{userId}/attachments/{module}/{fileName} {
+    // User-owned compressed bill/warranty/vehicle/loan/investment attachments (owner or admin read/delete, owner write <= 5 MB)
+    match /users/{userId}/attachments/{module}/{allPaths=**} {
       allow read, delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
       allow write: if isSignedIn() &&
         request.auth.uid == userId &&

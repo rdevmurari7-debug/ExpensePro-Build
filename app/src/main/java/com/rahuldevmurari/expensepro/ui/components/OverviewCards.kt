@@ -15,6 +15,7 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Search
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.BuildConfig
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.ui.theme.AppColors
+import com.rahuldevmurari.expensepro.ui.viewmodel.TrueNetWorthBreakdown
 import com.rahuldevmurari.expensepro.util.MoneyAndDateUtils
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -414,8 +416,16 @@ fun NetWorthCard(
     balanceAccount: Double,
     balanceCash: Double,
     isBalanceHidden: Boolean,
-    onToggleVisibility: () -> Unit
+    onToggleVisibility: () -> Unit,
+    trueNetWorth: Double = netWorth,
+    breakdown: TrueNetWorthBreakdown = TrueNetWorthBreakdown(liquidAccountsAndCash = netWorth, totalAssets = netWorth, trueNetWorth = trueNetWorth),
+    netWorthMode: String = "LIQUID",
+    onModeChange: (String) -> Unit = {}
 ) {
+    var showBreakdownDialog by remember { mutableStateOf(false) }
+    val isTrueMode = netWorthMode.equals("TRUE", ignoreCase = true)
+    val displayedAmount = if (isTrueMode) trueNetWorth else netWorth
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -426,13 +436,31 @@ fun NetWorthCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = stringResource(R.string.overview_total_net_worth),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = if (isTrueMode) stringResource(R.string.nw_true_label) else stringResource(R.string.overview_total_net_worth),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    maxLines = 1
+                )
+                IconButton(
+                    onClick = { showBreakdownDialog = true },
+                    modifier = Modifier.testTag("net_worth_info_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = stringResource(R.string.nw_breakdown_title),
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
             IconButton(
                 onClick = onToggleVisibility,
                 modifier = Modifier.testTag("net_worth_eye_toggle")
@@ -446,8 +474,50 @@ fun NetWorthCard(
             }
         }
 
+        // Sleek compact toggle pill: Liquid | True Net Worth
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(bottom = 4.dp)
+        ) {
+            Surface(
+                color = if (!isTrueMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, if (!isTrueMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color.Transparent),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { onModeChange("LIQUID") }
+                    .testTag("nw_mode_liquid")
+            ) {
+                Text(
+                    text = stringResource(R.string.nw_mode_liquid),
+                    color = if (!isTrueMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+            Surface(
+                color = if (isTrueMode) Color(0xFF10B981).copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, if (isTrueMode) Color(0xFF10B981).copy(alpha = 0.45f) else Color.Transparent),
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clickable { onModeChange("TRUE") }
+                    .testTag("nw_mode_true")
+            ) {
+                Text(
+                    text = stringResource(R.string.nw_mode_true),
+                    color = if (isTrueMode) Color(0xFF059669) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
+            }
+        }
+
         Text(
-            text = if (isBalanceHidden) "••••••••" else MoneyAndDateUtils.formatInrBankCrDr(netWorth),
+            text = if (isBalanceHidden) "••••••••" else MoneyAndDateUtils.formatInrBankCrDr(displayedAmount),
             color = MaterialTheme.colorScheme.onBackground,
             fontSize = 32.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -494,6 +564,48 @@ fun NetWorthCard(
             }
         }
     }
+
+    if (showBreakdownDialog) {
+        val masked = "••••••"
+        fun fmtVal(v: Double): String = if (isBalanceHidden) masked else MoneyAndDateUtils.formatInrBankCrDr(v)
+        AlertDialog(
+            onDismissRequest = { showBreakdownDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(stringResource(R.string.nw_breakdown_title), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(R.string.nw_assets_header), color = Color(0xFF059669), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    NwRow(stringResource(R.string.nw_liquid_row), fmtVal(breakdown.liquidAccountsAndCash), Color(0xFF2563EB))
+                    NwRow(stringResource(R.string.nw_investments_row), fmtVal(breakdown.investmentsValue), Color(0xFF059669))
+                    NwRow(stringResource(R.string.nw_gullak_row), fmtVal(breakdown.gullakSaved), Color(0xFF059669))
+                    NwRow(stringResource(R.string.nw_receivables_row), fmtVal(breakdown.receivableUdhaarByaj), Color(0xFF059669))
+                    NwRow(stringResource(R.string.nw_refunds_row), fmtVal(breakdown.pendingRefunds), Color(0xFF059669))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text(stringResource(R.string.nw_liabilities_header), color = Color(0xFFDC2626), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                    NwRow(stringResource(R.string.nw_loans_row), if (isBalanceHidden) masked else "- ${MoneyAndDateUtils.formatInrSmart(breakdown.loansRemainingPrincipal)}", Color(0xFFDC2626))
+                    NwRow(stringResource(R.string.nw_cc_dues_row), if (isBalanceHidden) masked else "- ${MoneyAndDateUtils.formatInrSmart(breakdown.creditCardDues)}", Color(0xFFDC2626))
+                    NwRow(stringResource(R.string.nw_payables_row), if (isBalanceHidden) masked else "- ${MoneyAndDateUtils.formatInrSmart(breakdown.payableUdhaarByaj)}", Color(0xFFDC2626))
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    NwRow(stringResource(R.string.nw_true_label), fmtVal(breakdown.trueNetWorth), MaterialTheme.colorScheme.onSurface, bold = true)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showBreakdownDialog = false }) {
+                    Text(stringResource(R.string.action_close), fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun NwRow(label: String, value: String, color: Color, bold: Boolean = false) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, fontSize = if (bold) 12.sp else 11.sp, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Normal, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontSize = if (bold) 13.sp else 11.sp, fontWeight = FontWeight.Bold, color = color)
+    }
 }
 
 @Composable
@@ -502,7 +614,11 @@ fun NetWorthCardDeferred(
     balanceAccount: Double,
     balanceCash: Double,
     isBalanceHiddenFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
-    onToggleVisibility: () -> Unit
+    onToggleVisibility: () -> Unit,
+    trueNetWorth: Double = netWorth,
+    breakdown: TrueNetWorthBreakdown = TrueNetWorthBreakdown(liquidAccountsAndCash = netWorth, totalAssets = netWorth, trueNetWorth = trueNetWorth),
+    netWorthMode: String = "LIQUID",
+    onModeChange: (String) -> Unit = {}
 ) {
     val isHidden by isBalanceHiddenFlow.collectAsState()
     NetWorthCard(
@@ -510,7 +626,11 @@ fun NetWorthCardDeferred(
         balanceAccount = balanceAccount,
         balanceCash = balanceCash,
         isBalanceHidden = isHidden,
-        onToggleVisibility = onToggleVisibility
+        onToggleVisibility = onToggleVisibility,
+        trueNetWorth = trueNetWorth,
+        breakdown = breakdown,
+        netWorthMode = netWorthMode,
+        onModeChange = onModeChange
     )
 }
 

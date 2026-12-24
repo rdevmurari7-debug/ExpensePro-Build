@@ -105,11 +105,40 @@ fun SubScreenHeader(
 // --------------------------------------------------------------------------
 @Composable
 fun AccountsScreen(viewModel: ExpenseViewModel) {
+    val context = LocalContext.current
     val metrics by viewModel.metrics.collectAsState()
+    val allTransactions by viewModel.transactions.collectAsState()
+    var showCashCounter by remember { mutableStateOf(false) }
+    var showReconcileSection by remember { mutableStateOf(false) }
+    var reconcileFilter by remember { mutableStateOf("ALL") } // ALL, MATCHED, PENDING
+
+    val bankTransactions = remember(allTransactions) {
+        allTransactions
+            .filter {
+                it.account.equals("Bank", ignoreCase = true) ||
+                    it.account.equals("Account", ignoreCase = true)
+            }
+            .sortedWith(compareByDescending<com.rahuldevmurari.expensepro.data.model.TransactionEntity> { it.date }.thenByDescending { it.timestamp })
+    }
+    val reconciledBalance = remember(bankTransactions) {
+        bankTransactions.filter { it.isReconciled }.sumOf { tx ->
+            if (tx.type.equals("Income", ignoreCase = true)) tx.amount else -tx.amount
+        }
+    }
+    val unreconciledDiff = remember(metrics.balanceAccount, reconciledBalance) {
+        metrics.balanceAccount - reconciledBalance
+    }
+    val visibleBankTx = remember(bankTransactions, reconcileFilter) {
+        when (reconcileFilter) {
+            "MATCHED" -> bankTransactions.filter { it.isReconciled }
+            "PENDING" -> bankTransactions.filter { !it.isReconciled }
+            else -> bankTransactions
+        }.take(60)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        contentPadding = PaddingValues(bottom = 32.dp)
     ) {
         item {
             SubScreenHeader(
@@ -133,6 +162,30 @@ fun AccountsScreen(viewModel: ExpenseViewModel) {
                     icon = Icons.Default.AccountBalanceWallet,
                     iconColor = Color(0xFF10B981)
                 )
+
+                // Cash Note Counter / Galla Tally shortcut
+                OutlinedButton(
+                    onClick = { showCashCounter = true },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("accounts_cash_counter_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Calculate,
+                        contentDescription = stringResource(R.string.cash_counter_title),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.cash_counter_btn_label),
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
                 AccountBalanceCard(
                     title = stringResource(R.string.account_bank_title),
                     subtitle = stringResource(R.string.account_bank_sub),
@@ -198,8 +251,192 @@ fun AccountsScreen(viewModel: ExpenseViewModel) {
                         )
                     }
                 }
+
+                // Bank Reconciliation Toggle Card
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showReconcileSection = !showReconcileSection }
+                        .testTag("accounts_bank_reconcile_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF10B981).copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FactCheck,
+                                contentDescription = stringResource(R.string.bank_reconcile_title),
+                                tint = Color(0xFF10B981),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.bank_reconcile_title),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${bankTransactions.count { it.isReconciled }}/${bankTransactions.size} matched",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showReconcileSection) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
+
+        if (showReconcileSection) {
+            item(key = "reconcile_summary_strip") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("App Bal", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(formatInr(metrics.balanceAccount), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Matched", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(formatInr(reconciledBalance), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF10B981), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                Text("Pending Diff", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(formatInr(unreconciledDiff), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (kotlin.math.abs(unreconciledDiff) < 0.01) Color(0xFF10B981) else Color(0xFFF59E0B), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("ALL" to "All", "MATCHED" to "Matched", "PENDING" to "Pending").forEach { (key, label) ->
+                            FilterChip(
+                                selected = reconcileFilter == key,
+                                onClick = { reconcileFilter = key },
+                                label = { Text(label, maxLines = 1) },
+                                modifier = Modifier.testTag("reconcile_filter_$key")
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (visibleBankTx.isEmpty()) {
+                item(key = "reconcile_empty") {
+                    Text(
+                        text = stringResource(R.string.bank_reconcile_empty),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    )
+                }
+            } else {
+                items(visibleBankTx, key = { "rec_${it.id}" }) { tx ->
+                    val isIncome = tx.type.equals("Income", ignoreCase = true)
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (tx.isReconciled) Color(0xFF10B981).copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            IconButton(
+                                onClick = { viewModel.toggleTransactionReconciled(tx.id, !tx.isReconciled) },
+                                modifier = Modifier.testTag("reconcile_toggle_${tx.id}")
+                            ) {
+                                Icon(
+                                    imageVector = if (tx.isReconciled) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                                    contentDescription = if (tx.isReconciled) "Mark unreconciled" else "Mark reconciled",
+                                    tint = if (tx.isReconciled) Color(0xFF10B981) else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tx.note.ifBlank { tx.category },
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${tx.date} • ${tx.category}",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = (if (isIncome) "+" else "-") + formatInr(tx.amount),
+                                color = if (isIncome) Color(0xFF10B981) else Color(0xFFEF4444),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCashCounter) {
+        CashNoteCounterDialog(
+            appCashBalance = metrics.balanceCash,
+            onDismiss = { showCashCounter = false },
+            onLogAdjustment = { diff, note ->
+                viewModel.logCashAdjustment(diff, note)
+                Toast.makeText(context, context.getString(R.string.cash_counter_adjustment_logged), Toast.LENGTH_SHORT).show()
+                showCashCounter = false
+            },
+            onSaveSnapshot = { snapshot ->
+                viewModel.saveCashTally(snapshot)
+                Toast.makeText(context, context.getString(R.string.cash_counter_saved_toast), Toast.LENGTH_SHORT).show()
+            }
+        )
     }
 }
 

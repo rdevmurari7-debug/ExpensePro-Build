@@ -8,8 +8,11 @@ import com.rahuldevmurari.expensepro.data.model.BillSplitParticipant
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
 import com.rahuldevmurari.expensepro.data.model.ByajEntry
 import com.rahuldevmurari.expensepro.data.model.ByajPayment
+import com.rahuldevmurari.expensepro.data.model.CashTallySnapshot
+import com.rahuldevmurari.expensepro.data.model.CategoryRuleEntity
 import com.rahuldevmurari.expensepro.data.model.CategorySplit
 import com.rahuldevmurari.expensepro.data.model.CreditCardBill
+import com.rahuldevmurari.expensepro.data.model.CustomCategoryEntity
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.InvestmentItem
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
@@ -63,7 +66,10 @@ data class BackupDataBundle(
     val refundWatchlist: List<RefundWatchlistItem> = emptyList(),
     val byajEntries: List<ByajEntry> = emptyList(),
     val sinkingFunds: List<SinkingFundItem> = emptyList(),
-    val medicalBills: List<MedicalBillItem> = emptyList()
+    val medicalBills: List<MedicalBillItem> = emptyList(),
+    val customCategories: List<CustomCategoryEntity> = emptyList(),
+    val categoryRules: List<CategoryRuleEntity> = emptyList(),
+    val cashTallies: List<CashTallySnapshot> = emptyList()
 ) {
     val totalItemCount: Int
         get() = transactions.size + udhaarEntries.size + quickTemplates.size +
@@ -71,7 +77,8 @@ data class BackupDataBundle(
                 subscriptions.size + loans.size + upcomingPayments.size + recurringEntries.size +
                 warrantyItems.size + investments.size + creditCardBills.size + vehicleDocs.size +
                 billSplits.size + tripWallets.size + shoppingLists.size + utilityMeters.size +
-                refundWatchlist.size + byajEntries.size + sinkingFunds.size + medicalBills.size
+                refundWatchlist.size + byajEntries.size + sinkingFunds.size + medicalBills.size +
+                customCategories.size + categoryRules.size + cashTallies.size
 }
 
 object BackupRestoreManager {
@@ -83,9 +90,25 @@ object BackupRestoreManager {
         try {
             val timestamp = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())
             val fileName = "ExpensePro_Backup_$timestamp.json"
+            val jsonText = serializeBundleToJsonString(bundle)
+            val cacheFile = File(context.cacheDir, fileName)
+            cacheFile.writeText(jsonText, Charsets.UTF_8)
+            val saved = ExportStorageHelper.saveToDedicatedFolder(
+                context = context,
+                sourceFile = cacheFile,
+                fileName = fileName,
+                mimeType = "application/json"
+            )
+            Result.success(saved)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun serializeBundleToJsonString(bundle: BackupDataBundle): String {
             val root = JSONObject().apply {
                 put("app", "ExpensePro")
-                put("schemaVersion", 1)
+                put("schemaVersion", 2)
                 put("appVersion", BuildConfig.VERSION_NAME)
                 put("exportedAt", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).format(Date()))
 
@@ -104,6 +127,13 @@ object BackupRestoreManager {
                             put("location", tx.location)
                             put("remarks", tx.remarks)
                             put("timestamp", tx.timestamp)
+                            put("isReconciled", tx.isReconciled)
+                            if (!tx.subcategory.isNullOrBlank()) {
+                                put("subcategory", tx.subcategory)
+                            }
+                            if (tx.deletedAt != null) {
+                                put("deletedAt", tx.deletedAt)
+                            }
                             if (!tx.tripId.isNullOrBlank()) {
                                 put("tripId", tx.tripId)
                             }
@@ -562,21 +592,56 @@ object BackupRestoreManager {
                         })
                     }
                 })
+
+                put("custom_categories", JSONArray().apply {
+                    bundle.customCategories.forEach { c ->
+                        put(JSONObject().apply {
+                            put("id", c.id)
+                            put("name", c.name)
+                            put("type", c.type)
+                            put("emoji", c.emoji)
+                            put("colorHex", c.colorHex)
+                            put("orderIndex", c.orderIndex)
+                            put("subcategories", JSONArray(c.subcategories))
+                            put("timestamp", c.timestamp)
+                        })
+                    }
+                })
+
+                put("category_rules", JSONArray().apply {
+                    bundle.categoryRules.forEach { r ->
+                        put(JSONObject().apply {
+                            put("id", r.id)
+                            put("keyword", r.keyword)
+                            put("category", r.category)
+                            put("subcategory", r.subcategory)
+                            put("scope", r.scope)
+                            put("account", r.account)
+                            put("isActive", r.isActive)
+                            put("timestamp", r.timestamp)
+                        })
+                    }
+                })
+
+                put("cash_tallies", JSONArray().apply {
+                    bundle.cashTallies.forEach { t ->
+                        put(JSONObject().apply {
+                            put("id", t.id)
+                            put("date", t.date)
+                            put("counts", JSONObject().apply {
+                                t.counts.forEach { (k, v) -> put(k, v) }
+                            })
+                            put("looseCoins", t.looseCoins)
+                            put("countedTotal", t.countedTotal)
+                            put("appCashBalance", t.appCashBalance)
+                            put("difference", t.difference)
+                            put("notes", t.notes)
+                            put("timestamp", t.timestamp)
+                        })
+                    }
+                })
             }
-
-            val cacheFile = File(context.cacheDir, fileName)
-            cacheFile.writeText(root.toString(2), Charsets.UTF_8)
-
-            val saved = ExportStorageHelper.saveToDedicatedFolder(
-                context = context,
-                sourceFile = cacheFile,
-                fileName = fileName,
-                mimeType = "application/json"
-            )
-            Result.success(saved)
-        } catch (e: Exception) {
-            Result.failure(e)
-        }
+            return root.toString(2)
     }
 
     suspend fun parseBackupFromUri(
@@ -587,9 +652,16 @@ object BackupRestoreManager {
             val rawText = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
                 it.readText()
             } ?: return@withContext Result.failure(IllegalStateException("Unable to read selected file"))
+            parseBundleFromJsonString(rawText)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
+    fun parseBundleFromJsonString(rawText: String): Result<BackupDataBundle> {
+        return try {
             if (rawText.isBlank()) {
-                return@withContext Result.failure(IllegalArgumentException("Backup file is empty"))
+                return Result.failure(IllegalArgumentException("Backup file is empty"))
             }
 
             val root = JSONObject(rawText)
@@ -617,6 +689,9 @@ object BackupRestoreManager {
             val byajList = parseByajEntries(root.optJSONArray("byaj_ledger"))
             val sinkingList = parseSinkingFunds(root.optJSONArray("sinking_funds"))
             val medicalList = parseMedicalBills(root.optJSONArray("medical_bills"))
+            val customCatList = parseCustomCategories(root.optJSONArray("custom_categories"))
+            val ruleList = parseCategoryRules(root.optJSONArray("category_rules"))
+            val tallyList = parseCashTallies(root.optJSONArray("cash_tallies"))
 
             val bundle = BackupDataBundle(
                 exportedAt = root.optString("exportedAt", ""),
@@ -642,11 +717,14 @@ object BackupRestoreManager {
                 refundWatchlist = refundList,
                 byajEntries = byajList,
                 sinkingFunds = sinkingList,
-                medicalBills = medicalList
+                medicalBills = medicalList,
+                customCategories = customCatList,
+                categoryRules = ruleList,
+                cashTallies = tallyList
             )
 
             if (bundle.totalItemCount == 0 && !root.has("transactions") && !root.has("udhaar_entries")) {
-                return@withContext Result.failure(IllegalArgumentException("Not a valid ExpensePro JSON backup file"))
+                return Result.failure(IllegalArgumentException("Not a valid ExpensePro backup file"))
             }
 
             Result.success(bundle)
@@ -689,7 +767,10 @@ object BackupRestoreManager {
                 remarks = o.optString("remarks", ""),
                 timestamp = o.optLong("timestamp", System.currentTimeMillis()),
                 tripId = tripId,
-                categorySplits = parsedSplits
+                categorySplits = parsedSplits,
+                subcategory = o.optString("subcategory", "").trim().takeIf { it.isNotBlank() },
+                isReconciled = o.optBoolean("isReconciled", false),
+                deletedAt = if (o.has("deletedAt") && !o.isNull("deletedAt")) o.optLong("deletedAt") else null
             )
             seen[id] = entity
         }
@@ -1320,6 +1401,88 @@ object BackupRestoreManager {
                 followUpDate = o.optString("followUpDate", ""),
                 reminderEnabled = o.optBoolean("reminderEnabled", false),
                 linkedTransactionId = o.optString("linkedTransactionId", ""),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseCustomCategories(arr: JSONArray?): List<CustomCategoryEntity> {
+        if (arr == null) return emptyList()
+        val seen = linkedMapOf<String, CustomCategoryEntity>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").trim().ifBlank { continue }
+            val name = o.optString("name").trim().ifBlank { continue }
+            val subsArr = o.optJSONArray("subcategories")
+            val subs = buildList {
+                if (subsArr != null) {
+                    for (j in 0 until subsArr.length()) {
+                        val s = subsArr.optString(j).trim()
+                        if (s.isNotBlank()) add(s)
+                    }
+                }
+            }
+            seen[id] = CustomCategoryEntity(
+                id = id,
+                name = name,
+                type = o.optString("type", "Expense").ifBlank { "Expense" },
+                emoji = o.optString("emoji", "🏷️").ifBlank { "🏷️" },
+                colorHex = o.optLong("colorHex", 0xFF2563EB),
+                orderIndex = o.optInt("orderIndex", o.optInt("sortOrder", i)),
+                subcategories = subs,
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseCategoryRules(arr: JSONArray?): List<CategoryRuleEntity> {
+        if (arr == null) return emptyList()
+        val seen = linkedMapOf<String, CategoryRuleEntity>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").trim().ifBlank { continue }
+            val keyword = o.optString("keyword").trim().ifBlank { continue }
+            val category = o.optString("category").trim().ifBlank { continue }
+            seen[id] = CategoryRuleEntity(
+                id = id,
+                keyword = keyword,
+                category = category,
+                subcategory = o.optString("subcategory", ""),
+                scope = o.optString("scope", ""),
+                account = o.optString("account", ""),
+                isActive = o.optBoolean("isActive", true),
+                timestamp = o.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+        return seen.values.toList()
+    }
+
+    private fun parseCashTallies(arr: JSONArray?): List<CashTallySnapshot> {
+        if (arr == null) return emptyList()
+        val seen = linkedMapOf<String, CashTallySnapshot>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optString("id").trim().ifBlank { continue }
+            val countsObj = o.optJSONObject("counts") ?: o.optJSONObject("denominations")
+            val counts = linkedMapOf<String, Int>()
+            if (countsObj != null) {
+                val keys = countsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    counts[k] = countsObj.optInt(k, 0)
+                }
+            }
+            seen[id] = CashTallySnapshot(
+                id = id,
+                date = o.optString("date", ""),
+                counts = counts,
+                looseCoins = o.optDouble("looseCoins", 0.0),
+                countedTotal = o.optDouble("countedTotal", o.optDouble("totalCounted", 0.0)),
+                appCashBalance = o.optDouble("appCashBalance", o.optDouble("appBalance", 0.0)),
+                difference = o.optDouble("difference", 0.0),
+                notes = o.optString("notes", o.optString("note", "")),
                 timestamp = o.optLong("timestamp", System.currentTimeMillis())
             )
         }

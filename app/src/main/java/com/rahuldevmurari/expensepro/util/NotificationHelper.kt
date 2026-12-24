@@ -33,7 +33,14 @@ data class NotificationSettings(
     val mileageAlerts: Boolean = true,
     val highExpenseLimit: Double = 5000.0,
     val lowCashLimit: Double = 500.0,
-    val lowBankLimit: Double = 2000.0
+    val lowBankLimit: Double = 2000.0,
+    val preferredHour: Int = 9,
+    val preferredMinute: Int = 0,
+    val quietHoursEnabled: Boolean = true,
+    val quietStartHour: Int = 22,
+    val quietStartMinute: Int = 0,
+    val quietEndHour: Int = 7,
+    val quietEndMinute: Int = 30
 )
 
 object NotificationHelper {
@@ -101,7 +108,14 @@ object NotificationHelper {
                 mileageAlerts = p.getBoolean("mileage_alerts", true),
                 highExpenseLimit = p.getFloat("high_expense_limit", 5000f).toDouble(),
                 lowCashLimit = p.getFloat("low_cash_limit", 500f).toDouble(),
-                lowBankLimit = p.getFloat("low_bank_limit", 2000f).toDouble()
+                lowBankLimit = p.getFloat("low_bank_limit", 2000f).toDouble(),
+                preferredHour = p.getInt("preferred_hour", 9).coerceIn(0, 23),
+                preferredMinute = p.getInt("preferred_minute", 0).coerceIn(0, 59),
+                quietHoursEnabled = p.getBoolean("quiet_hours_enabled", true),
+                quietStartHour = p.getInt("quiet_start_hour", 22).coerceIn(0, 23),
+                quietStartMinute = p.getInt("quiet_start_minute", 0).coerceIn(0, 59),
+                quietEndHour = p.getInt("quiet_end_hour", 7).coerceIn(0, 23),
+                quietEndMinute = p.getInt("quiet_end_minute", 30).coerceIn(0, 59)
             )
         } catch (t: Throwable) {
             StartupSafety.recordException("NotificationHelper", "Failed to load notification settings; using defaults", t)
@@ -128,6 +142,13 @@ object NotificationHelper {
                 .putFloat("high_expense_limit", settings.highExpenseLimit.coerceAtLeast(100.0).toFloat())
                 .putFloat("low_cash_limit", settings.lowCashLimit.coerceAtLeast(0.0).toFloat())
                 .putFloat("low_bank_limit", settings.lowBankLimit.coerceAtLeast(0.0).toFloat())
+                .putInt("preferred_hour", settings.preferredHour.coerceIn(0, 23))
+                .putInt("preferred_minute", settings.preferredMinute.coerceIn(0, 59))
+                .putBoolean("quiet_hours_enabled", settings.quietHoursEnabled)
+                .putInt("quiet_start_hour", settings.quietStartHour.coerceIn(0, 23))
+                .putInt("quiet_start_minute", settings.quietStartMinute.coerceIn(0, 59))
+                .putInt("quiet_end_hour", settings.quietEndHour.coerceIn(0, 23))
+                .putInt("quiet_end_minute", settings.quietEndMinute.coerceIn(0, 59))
                 .apply()
         } catch (t: Throwable) {
             StartupSafety.recordException("NotificationHelper", "Failed to save notification settings", t)
@@ -323,7 +344,8 @@ object NotificationHelper {
         extraInviteId: String? = null,
         extraInviteCode: String? = null,
         groupKey: String? = defaultGroupForChannel(channelId),
-        enableGrouping: Boolean = true
+        enableGrouping: Boolean = true,
+        actions: List<NotificationCompat.Action> = emptyList()
     ): Boolean {
         val appCtx = context.applicationContext ?: context
         val settings = loadSettings(appCtx)
@@ -365,6 +387,8 @@ object NotificationHelper {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+
+        actions.take(2).forEach { act -> builder.addAction(act) }
 
         val effectiveGroup = if (enableGrouping) groupKey else null
         if (!effectiveGroup.isNullOrBlank()) {
@@ -450,6 +474,65 @@ object NotificationHelper {
             title = nTitle,
             body = nBody,
             openScreen = "recurring"
+        )
+    }
+
+    fun notifyVariableRecurringPrompt(
+        context: Context,
+        recId: String,
+        title: String,
+        estimatedAmount: Double,
+        type: String,
+        account: String,
+        ym: String
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.recurringAlerts) return
+        val estText = if (estimatedAmount > 0.0) " (est. ${fmtInr(estimatedAmount)})" else ""
+        showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = stableNotificationId("rec_var_${recId}_$ym"),
+            title = "Confirm Amount: $title",
+            body = "Tap to enter exact $type amount for $ym$estText • $account",
+            openScreen = "recurring"
+        )
+    }
+
+    private fun buildActionPendingIntent(
+        context: Context,
+        action: String,
+        requestCode: Int,
+        notificationId: Int,
+        module: String,
+        sourceModule: String,
+        itemId: String,
+        title: String,
+        subText: String,
+        dueDate: String,
+        amount: Double,
+        openScreen: String,
+        isIncoming: Boolean
+    ): PendingIntent {
+        val appCtx = context.applicationContext ?: context
+        val intent = Intent(appCtx, NotificationActionReceiver::class.java).apply {
+            this.action = action
+            putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, notificationId)
+            putExtra(NotificationActionReceiver.EXTRA_MODULE, module)
+            putExtra(NotificationActionReceiver.EXTRA_SOURCE_MODULE, sourceModule)
+            putExtra(NotificationActionReceiver.EXTRA_ITEM_ID, itemId)
+            putExtra(NotificationActionReceiver.EXTRA_TITLE, title)
+            putExtra(NotificationActionReceiver.EXTRA_SUB_TEXT, subText)
+            putExtra(NotificationActionReceiver.EXTRA_DUE_DATE, dueDate)
+            putExtra(NotificationActionReceiver.EXTRA_AMOUNT, amount)
+            putExtra(NotificationActionReceiver.EXTRA_OPEN_SCREEN, openScreen)
+            putExtra(NotificationActionReceiver.EXTRA_IS_INCOMING, isIncoming)
+        }
+        return PendingIntent.getBroadcast(
+            appCtx,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
     }
 
@@ -562,6 +645,41 @@ object NotificationHelper {
             body = "Spent ${fmtInr(spent)} of ${fmtInr(limit)} monthly limit.",
             openScreen = "budgets"
         )
+    }
+
+    fun notifyBudgetThreshold(
+        context: Context,
+        category: String,
+        spent: Double,
+        limit: Double,
+        thresholdPct: Int,
+        yearMonth: String
+    ) {
+        val s = loadSettings(context)
+        if (!s.masterEnabled || !s.budgetAlerts) return
+        val normalizedCat = category.trim().lowercase(Locale.US)
+        val markerKey = "budget_thr_${normalizedCat}_${yearMonth}_$thresholdPct"
+        if (hasSentMarker(context, markerKey, "1")) return
+        val locCtx = localizedContext(context)
+        val pctActual = if (limit > 0.0) ((spent / limit) * 100).toInt() else thresholdPct
+        val title = if (thresholdPct >= 100) {
+            locCtx.getString(R.string.budget_alert_100_title, category)
+        } else {
+            locCtx.getString(R.string.budget_alert_80_title, category, pctActual)
+        }
+        val body = locCtx.getString(R.string.budget_alert_body, fmtInr(spent), fmtInr(limit), yearMonth)
+        val detId = stableNotificationId("${category}_${yearMonth}_$thresholdPct")
+        val shown = showNotification(
+            context = context,
+            channelId = CHANNEL_REMINDERS,
+            notificationId = detId,
+            title = title,
+            body = body,
+            openScreen = "budgets"
+        )
+        if (shown) {
+            markSent(context, markerKey, "1")
+        }
     }
 
     fun notifyHighExpense(
@@ -677,13 +795,54 @@ object NotificationHelper {
             val idKey = if (itemId.isNotBlank()) "up_${itemId}_$daysLeft" else "up_${title}_$daysLeft"
             stableNotificationId(idKey)
         }
+        val actions = if (itemId.isNotBlank()) {
+            val list = mutableListOf<NotificationCompat.Action>()
+            val snoozePi = buildActionPendingIntent(
+                context = context,
+                action = NotificationActionReceiver.ACTION_SNOOZE,
+                requestCode = ("ACT_SNZ_UP_${sourceModule}_${itemId}_$dueDate").hashCode(),
+                notificationId = notifId,
+                module = ReminderAlarmReceiver.MODULE_UPCOMING,
+                sourceModule = sourceModule,
+                itemId = itemId,
+                title = title,
+                subText = subInfo,
+                dueDate = dueDate,
+                amount = amount,
+                openScreen = openScreen,
+                isIncoming = isIncoming
+            )
+            list.add(NotificationCompat.Action(0, "Snooze", snoozePi))
+            if (!isIncoming && sourceModule == "custom") {
+                val paidPi = buildActionPendingIntent(
+                    context = context,
+                    action = NotificationActionReceiver.ACTION_MARK_PAID,
+                    requestCode = ("ACT_PAID_UP_${sourceModule}_${itemId}_$dueDate").hashCode(),
+                    notificationId = notifId,
+                    module = ReminderAlarmReceiver.MODULE_UPCOMING,
+                    sourceModule = sourceModule,
+                    itemId = itemId,
+                    title = title,
+                    subText = subInfo,
+                    dueDate = dueDate,
+                    amount = amount,
+                    openScreen = openScreen,
+                    isIncoming = false
+                )
+                list.add(NotificationCompat.Action(0, "Mark Paid", paidPi))
+            }
+            list
+        } else {
+            emptyList()
+        }
         showNotification(
             context = context,
             channelId = CHANNEL_REMINDERS,
             notificationId = notifId,
             title = nTitle,
             body = nBody,
-            openScreen = openScreen.ifBlank { "upcoming" }
+            openScreen = openScreen.ifBlank { "upcoming" },
+            actions = actions
         )
     }
 
@@ -775,13 +934,54 @@ object NotificationHelper {
         } else {
             stableNotificationId("loan_${loanId}_$daysLeft")
         }
+        val loanActions = listOf(
+            NotificationCompat.Action(
+                0,
+                "Snooze",
+                buildActionPendingIntent(
+                    context = context,
+                    action = NotificationActionReceiver.ACTION_SNOOZE,
+                    requestCode = ("ACT_SNZ_LOAN_${loanId}_$dueDate").hashCode(),
+                    notificationId = notifId,
+                    module = ReminderAlarmReceiver.MODULE_LOAN,
+                    sourceModule = "loan",
+                    itemId = loanId,
+                    title = loanName,
+                    subText = bankName,
+                    dueDate = dueDate,
+                    amount = emiAmount,
+                    openScreen = "loans",
+                    isIncoming = false
+                )
+            ),
+            NotificationCompat.Action(
+                0,
+                "Mark Paid",
+                buildActionPendingIntent(
+                    context = context,
+                    action = NotificationActionReceiver.ACTION_MARK_PAID,
+                    requestCode = ("ACT_PAID_LOAN_${loanId}_$dueDate").hashCode(),
+                    notificationId = notifId,
+                    module = ReminderAlarmReceiver.MODULE_LOAN,
+                    sourceModule = "loan",
+                    itemId = loanId,
+                    title = loanName,
+                    subText = bankName,
+                    dueDate = dueDate,
+                    amount = emiAmount,
+                    openScreen = "loans",
+                    isIncoming = false
+                )
+            )
+        )
         showNotification(
             context = context,
             channelId = CHANNEL_REMINDERS,
             notificationId = notifId,
             title = nTitle,
             body = nBody,
-            openScreen = "loans"
+            openScreen = "loans",
+            actions = loanActions
         )
     }
 

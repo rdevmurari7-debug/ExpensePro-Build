@@ -388,6 +388,7 @@ object MoneyAndDateUtils {
      * - Transfer (internal between own accounts) -> 0.0 net worth impact
      */
     fun signedImpact(tx: TransactionEntity): Double {
+        if (tx.isTransferEntry) return 0.0
         return when (tx.type) {
             "Income" -> tx.amount
             "Expense" -> -tx.amount

@@ -67,6 +67,11 @@
             android:exported="false" />
 
         <receiver
+            android:name=".util.NotificationActionReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.ExpenseWidgetProvider"
             android:exported="true"
             android:label="ExpensePro Quick Spend">

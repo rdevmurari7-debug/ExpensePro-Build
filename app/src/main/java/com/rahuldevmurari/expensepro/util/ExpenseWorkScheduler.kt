@@ -1266,6 +1266,54 @@ object ExpenseWorkScheduler {
         }
     }
 
+    /**
+     * Applies user's Preferred Reminder Time (default 09:00) and defers any non-urgent
+     * alarm falling inside Quiet Hours (default 22:00–07:30) to the end of Quiet Hours
+     * (or next morning at preferred time if later).
+     */
+    fun applyPreferredTimeAndQuietHours(
+        context: Context,
+        cal: Calendar,
+        respectPreferredTimeOnlyIfQuiet: Boolean = false
+    ): Calendar {
+        val settings = NotificationHelper.loadSettings(context)
+        val out = (cal.clone() as Calendar).apply {
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (!respectPreferredTimeOnlyIfQuiet) {
+                set(Calendar.HOUR_OF_DAY, settings.preferredHour.coerceIn(0, 23))
+                set(Calendar.MINUTE, settings.preferredMinute.coerceIn(0, 59))
+            }
+        }
+        if (settings.quietHoursEnabled) {
+            val curMin = out.get(Calendar.HOUR_OF_DAY) * 60 + out.get(Calendar.MINUTE)
+            val startMin = settings.quietStartHour * 60 + settings.quietStartMinute
+            val endMin = settings.quietEndHour * 60 + settings.quietEndMinute
+            val isQuiet = if (startMin <= endMin) {
+                curMin in startMin until endMin
+            } else {
+                // Overnight quiet window (e.g. 22:00 -> 07:30)
+                curMin >= startMin || curMin < endMin
+            }
+            if (isQuiet) {
+                if (startMin > endMin && curMin >= startMin) {
+                    out.add(Calendar.DAY_OF_YEAR, 1)
+                }
+                val targetHour = settings.preferredHour.coerceIn(0, 23)
+                val targetMin = settings.preferredMinute.coerceIn(0, 59)
+                val prefMinOfDay = targetHour * 60 + targetMin
+                if (prefMinOfDay >= endMin && prefMinOfDay < startMin) {
+                    out.set(Calendar.HOUR_OF_DAY, targetHour)
+                    out.set(Calendar.MINUTE, targetMin)
+                } else {
+                    out.set(Calendar.HOUR_OF_DAY, settings.quietEndHour.coerceIn(0, 23))
+                    out.set(Calendar.MINUTE, settings.quietEndMinute.coerceIn(0, 59))
+                }
+            }
+        }
+        return out
+    }
+
     private fun scheduleDateBeforeOffsets(
         appCtx: Context,
         module: String,
@@ -1281,13 +1329,10 @@ object ExpenseWorkScheduler {
         val nowMs = System.currentTimeMillis()
 
         offsetsDays.forEach { daysBefore ->
-            val triggerCal = (targetCal.clone() as Calendar).apply {
+            val rawCal = (targetCal.clone() as Calendar).apply {
                 add(Calendar.DAY_OF_YEAR, -daysBefore)
-                set(Calendar.HOUR_OF_DAY, 9)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
             }
+            val triggerCal = applyPreferredTimeAndQuietHours(appCtx, rawCal)
             if (triggerCal.timeInMillis > nowMs) {
                 scheduleExactAlarm(
                     context = appCtx,
@@ -1604,13 +1649,10 @@ object ExpenseWorkScheduler {
             val todayIso = MoneyAndDateUtils.todayIsoString()
 
             offsetsDays.distinct().forEach { daysBefore ->
-                val triggerCal = (targetCal.clone() as Calendar).apply {
+                val rawCal = (targetCal.clone() as Calendar).apply {
                     add(Calendar.DAY_OF_YEAR, -daysBefore)
-                    set(Calendar.HOUR_OF_DAY, 9)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
                 }
+                val triggerCal = applyPreferredTimeAndQuietHours(appCtx, rawCal)
                 val markerKey = "${ReminderAlarmReceiver.MODULE_UPCOMING}_${sourceModule}_${itemId}_${dueDateIso}_$daysBefore"
                 val triggerAtMs = if (daysBefore == 0 &&
                     dueDateIso == todayIso &&
@@ -1678,13 +1720,10 @@ object ExpenseWorkScheduler {
 
             val safeDay = entry.dayOfMonth.coerceIn(1, 28)
             val nowMs = System.currentTimeMillis()
-            val cal = Calendar.getInstance().apply {
+            val rawCal = Calendar.getInstance().apply {
                 set(Calendar.DAY_OF_MONTH, safeDay.coerceAtMost(getActualMaximum(Calendar.DAY_OF_MONTH)))
-                set(Calendar.HOUR_OF_DAY, 9)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
             }
+            val cal = applyPreferredTimeAndQuietHours(appCtx, rawCal)
             if (cal.timeInMillis <= nowMs) {
                 cal.add(Calendar.MONTH, 1)
                 cal.set(Calendar.DAY_OF_MONTH, safeDay.coerceAtMost(cal.getActualMaximum(Calendar.DAY_OF_MONTH)))
@@ -1737,13 +1776,10 @@ object ExpenseWorkScheduler {
             val baseCal = WarrantyVaultHelper.parseIsoToCalendar(entry.date) ?: return
             val nowMs = System.currentTimeMillis()
             UDHAAR_OVERDUE_OFFSETS_DAYS.forEach { afterDays ->
-                val triggerCal = (baseCal.clone() as Calendar).apply {
+                val rawCal = (baseCal.clone() as Calendar).apply {
                     add(Calendar.DAY_OF_YEAR, afterDays)
-                    set(Calendar.HOUR_OF_DAY, 9)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
                 }
+                val triggerCal = applyPreferredTimeAndQuietHours(appCtx, rawCal)
                 if (triggerCal.timeInMillis > nowMs) {
                     scheduleExactAlarm(
                         context = appCtx,
@@ -1799,13 +1835,10 @@ object ExpenseWorkScheduler {
             val todayIso = MoneyAndDateUtils.todayIsoString()
 
             LOAN_REMINDER_OFFSETS_DAYS.forEach { daysBefore ->
-                val triggerCal = (targetCal.clone() as Calendar).apply {
+                val rawCal = (targetCal.clone() as Calendar).apply {
                     add(Calendar.DAY_OF_YEAR, -daysBefore)
-                    set(Calendar.HOUR_OF_DAY, 9)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
                 }
+                val triggerCal = applyPreferredTimeAndQuietHours(appCtx, rawCal)
                 val markerKey = "${ReminderAlarmReceiver.MODULE_LOAN}_loan_${loan.id}_${targetIso}_$daysBefore"
                 val triggerAtMs = if (daysBefore == 0 &&
                     targetIso == todayIso &&

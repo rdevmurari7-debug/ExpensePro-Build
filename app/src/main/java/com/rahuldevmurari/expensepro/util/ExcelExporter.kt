@@ -100,7 +100,7 @@ object ExcelExporter {
                             MoneyAndDateUtils.formatPlainSmart(runningBalance),
                             tx.note,
                             tx.account,
-                            tx.scope,
+                            tx.canonicalScope,
                             tx.tags,
                             tx.location,
                             remarksOut
@@ -109,10 +109,13 @@ object ExcelExporter {
                     }
 
                     // Summary statistics at bottom
-                    val totalIncome = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { it.type == "Income" }.sumOf { it.amount })
-                    val totalExpense = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { it.type == "Expense" }.sumOf { it.amount })
+                    val totalIncome = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { !it.isTransferEntry && it.type == "Income" }.sumOf { it.amount })
+                    val totalExpense = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { !it.isTransferEntry && it.type == "Expense" }.sumOf { it.amount })
                     val netBalance = MoneyAndDateUtils.roundTo2(totalIncome - totalExpense)
                     val closingBalance = MoneyAndDateUtils.roundTo2(openingBalance + netBalance)
+                    val personalExp = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { !it.isTransferEntry && it.type == "Expense" && it.canonicalScope == "personal" }.sumOf { it.amount })
+                    val familyExp = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { !it.isTransferEntry && it.type == "Expense" && it.canonicalScope == "family" }.sumOf { it.amount })
+                    val businessExp = MoneyAndDateUtils.roundTo2(sortedTransactions.filter { !it.isTransferEntry && it.type == "Expense" && it.canonicalScope == "business" }.sumOf { it.amount })
 
                     writer.write("\r\n")
                     writer.write("--- SUMMARY ---\r\n")
@@ -122,6 +125,9 @@ object ExcelExporter {
                     writer.write("Total Debit (Expense),${MoneyAndDateUtils.formatPlainSmart(totalExpense)}\r\n")
                     writer.write("Net Savings,${MoneyAndDateUtils.formatPlainSmart(netBalance)}\r\n")
                     writer.write("Closing Balance,${MoneyAndDateUtils.formatPlainSmart(closingBalance)}\r\n")
+                    writer.write("Scope Expense - Personal,${MoneyAndDateUtils.formatPlainSmart(personalExp)}\r\n")
+                    writer.write("Scope Expense - Family,${MoneyAndDateUtils.formatPlainSmart(familyExp)}\r\n")
+                    writer.write("Scope Expense - Business,${MoneyAndDateUtils.formatPlainSmart(businessExp)}\r\n")
                 }
             }
             file

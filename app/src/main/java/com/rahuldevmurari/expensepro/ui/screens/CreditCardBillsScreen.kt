@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.CreditCardBill
+import com.rahuldevmurari.expensepro.data.model.RewardPointEntry
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
 import com.rahuldevmurari.expensepro.util.ExpiryBadgeStatus
@@ -89,11 +90,29 @@ private data class CardAdvisorEntry(
 fun CreditCardBillsScreen(viewModel: ExpenseViewModel) {
     val context = LocalContext.current
     val bills by viewModel.creditCardBills.collectAsState()
+    val allTransactions by viewModel.transactions.collectAsState()
 
     var showAddEditDialog by remember { mutableStateOf(false) }
     var editingBill by remember { mutableStateOf<CreditCardBill?>(null) }
     var payingBill by remember { mutableStateOf<CreditCardBill?>(null) }
+    var rewardPointsBill by remember { mutableStateOf<CreditCardBill?>(null) }
     var deletingBill by remember { mutableStateOf<CreditCardBill?>(null) }
+
+    val defaultYearStart = remember { "${Calendar.getInstance().get(Calendar.YEAR)}-01-01" }
+    val yearlyCardSpendById = remember(bills, allTransactions, defaultYearStart) {
+        bills.associate { bill ->
+            val startIso = bill.waiverYearStart.ifBlank { defaultYearStart }
+            val matched = allTransactions.filter { tx ->
+                tx.type.equals("Expense", ignoreCase = true) &&
+                    tx.date >= startIso &&
+                    tx.account.contains("Credit", ignoreCase = true) &&
+                    (tx.note.contains(bill.cardName, ignoreCase = true) ||
+                        (bill.last4Digits.isNotBlank() && tx.note.contains(bill.last4Digits)) ||
+                        bills.size == 1)
+            }.sumOf { it.amount }
+            bill.id to (matched + bill.manualYearSpendOffset).coerceAtLeast(0.0)
+        }
+    }
 
     val sortedBills = remember(bills) {
         bills.sortedBy { WarrantyVaultHelper.daysUntilExpiry(it.dueDate) }
@@ -506,7 +525,9 @@ fun CreditCardBillsScreen(viewModel: ExpenseViewModel) {
             items(sortedBills, key = { it.id }) { bill ->
                 CreditCardBillItemCard(
                     bill = bill,
+                    annualSpend = yearlyCardSpendById[bill.id] ?: bill.manualYearSpendOffset,
                     onMarkPaid = { payingBill = bill },
+                    onLogPoints = { rewardPointsBill = bill },
                     onEdit = {
                         editingBill = bill
                         showAddEditDialog = true
@@ -541,6 +562,18 @@ fun CreditCardBillsScreen(viewModel: ExpenseViewModel) {
         )
     }
 
+    rewardPointsBill?.let { target ->
+        LogRewardPointsDialog(
+            bill = target,
+            onDismiss = { rewardPointsBill = null },
+            onAdd = { entry ->
+                viewModel.addCreditCardRewardEntry(target, entry)
+                rewardPointsBill = null
+                Toast.makeText(context, context.getString(R.string.cc_points_toast_saved), Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
     deletingBill?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingBill = null },
@@ -570,7 +603,9 @@ fun CreditCardBillsScreen(viewModel: ExpenseViewModel) {
 @Composable
 private fun CreditCardBillItemCard(
     bill: CreditCardBill,
+    annualSpend: Double,
     onMarkPaid: () -> Unit,
+    onLogPoints: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -756,6 +791,7 @@ private fun CreditCardBillItemCard(
                     Text(
                         text = "${stringResource(R.string.cc_label_stmt_date)}: ${WarrantyVaultHelper.formatDisplayDate(bill.statementDate)}",
                         fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -766,6 +802,83 @@ private fun CreditCardBillItemCard(
                         color = Color(0xFF059669),
                         fontWeight = FontWeight.Medium
                     )
+                }
+            }
+
+            if (bill.remainingBalance > 0.0) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFF59E0B).copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(R.string.cc_partial_balance_badge, formatInr(bill.remainingBalance), formatInr(bill.partialPaidAmount)),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFB45309),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            if (bill.feeWaiverTarget > 0.0) {
+                val waiverPct = (annualSpend / bill.feeWaiverTarget).coerceIn(0.0, 1.0)
+                val remaining = (bill.feeWaiverTarget - annualSpend).coerceAtLeast(0.0)
+                val waived = remaining <= 0.0
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = if (waived) {
+                            stringResource(R.string.cc_fee_waived_msg, formatInr(bill.annualFeeAmount))
+                        } else {
+                            stringResource(R.string.cc_fee_waiver_progress, formatInr(remaining), formatInr(bill.annualFeeAmount))
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (waived) Color(0xFF059669) else Color(0xFF4F46E5)
+                    )
+                    LinearProgressIndicator(
+                        progress = { waiverPct.toFloat() },
+                        color = if (waived) Color(0xFF059669) else Color(0xFF4F46E5),
+                        trackColor = (if (waived) Color(0xFF059669) else Color(0xFF4F46E5)).copy(alpha = 0.15f),
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp))
+                    )
+                }
+            }
+
+            // Reward points strip
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.cc_points_balance, bill.rewardPointsBalance.roundToInt()),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (bill.rewardPointsExpiryDate.isNotBlank()) {
+                            Text(
+                                text = stringResource(R.string.cc_points_expiry_label, WarrantyVaultHelper.formatDisplayDate(bill.rewardPointsExpiryDate)),
+                                fontSize = 10.sp,
+                                color = Color(0xFFD97706)
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = onLogPoints,
+                        modifier = Modifier.testTag("cc_log_points_${bill.id}")
+                    ) {
+                        Icon(Icons.Default.Stars, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.cc_points_log_btn), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
@@ -827,6 +940,28 @@ private fun AddEditCreditCardDialog(
         )
     }
     var notes by remember { mutableStateOf(initialBill?.notes ?: "") }
+    var annualFeeText by remember {
+        mutableStateOf(
+            if ((initialBill?.annualFeeAmount ?: 0.0) > 0.0) MoneyAndDateUtils.formatEditableDecimal(initialBill!!.annualFeeAmount) else ""
+        )
+    }
+    var waiverTargetText by remember {
+        mutableStateOf(
+            if ((initialBill?.feeWaiverTarget ?: 0.0) > 0.0) MoneyAndDateUtils.formatEditableDecimal(initialBill!!.feeWaiverTarget) else ""
+        )
+    }
+    var waiverYearStart by remember { mutableStateOf(initialBill?.waiverYearStart ?: "") }
+    var manualOffsetText by remember {
+        mutableStateOf(
+            if ((initialBill?.manualYearSpendOffset ?: 0.0) > 0.0) MoneyAndDateUtils.formatEditableDecimal(initialBill!!.manualYearSpendOffset) else ""
+        )
+    }
+    var rewardBalanceText by remember {
+        mutableStateOf(
+            if ((initialBill?.rewardPointsBalance ?: 0.0) > 0.0) MoneyAndDateUtils.formatEditableDecimal(initialBill!!.rewardPointsBalance) else ""
+        )
+    }
+    var rewardExpiryDate by remember { mutableStateOf(initialBill?.rewardPointsExpiryDate ?: "") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -942,6 +1077,54 @@ private fun AddEditCreditCardDialog(
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Text(stringResource(R.string.cc_fee_waiver_section), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = annualFeeText,
+                        onValueChange = { annualFeeText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
+                        label = { Text(stringResource(R.string.cc_field_annual_fee)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = waiverTargetText,
+                        onValueChange = { waiverTargetText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
+                        label = { Text(stringResource(R.string.cc_field_waiver_target)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                IsoDatePickerRow(
+                    label = stringResource(R.string.cc_field_waiver_start),
+                    isoDate = waiverYearStart,
+                    onClick = { showIsoDatePicker(context, waiverYearStart.ifBlank { today }) { waiverYearStart = it } }
+                )
+                OutlinedTextField(
+                    value = manualOffsetText,
+                    onValueChange = { manualOffsetText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
+                    label = { Text(stringResource(R.string.cc_field_manual_offset)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Text(stringResource(R.string.cc_points_section), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = rewardBalanceText,
+                    onValueChange = { rewardBalanceText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
+                    label = { Text(stringResource(R.string.cc_field_points_balance)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                IsoDatePickerRow(
+                    label = stringResource(R.string.cc_field_points_expiry),
+                    isoDate = rewardExpiryDate,
+                    onClick = { showIsoDatePicker(context, rewardExpiryDate.ifBlank { today }) { rewardExpiryDate = it } }
+                )
             }
         },
         confirmButton = {
@@ -960,7 +1143,16 @@ private fun AddEditCreditCardDialog(
                         lastPaidDate = initialBill?.lastPaidDate ?: "",
                         timestamp = initialBill?.timestamp ?: System.currentTimeMillis(),
                         creditLimit = creditLimitText.toDoubleOrNull()?.takeIf { it > 0.0 },
-                        unbilledSpend = unbilledSpendText.toDoubleOrNull()?.takeIf { it >= 0.0 }
+                        unbilledSpend = unbilledSpendText.toDoubleOrNull()?.takeIf { it >= 0.0 },
+                        annualFeeAmount = annualFeeText.toDoubleOrNull() ?: 0.0,
+                        feeWaiverTarget = waiverTargetText.toDoubleOrNull() ?: 0.0,
+                        waiverYearStart = waiverYearStart.trim(),
+                        manualYearSpendOffset = manualOffsetText.toDoubleOrNull() ?: 0.0,
+                        rewardPointsBalance = rewardBalanceText.toDoubleOrNull() ?: 0.0,
+                        rewardPointsExpiryDate = rewardExpiryDate.trim(),
+                        rewardLog = initialBill?.rewardLog.orEmpty(),
+                        remainingBalance = initialBill?.remainingBalance ?: 0.0,
+                        partialPaidAmount = initialBill?.partialPaidAmount ?: 0.0
                     )
                     onSave(saved)
                 },
@@ -983,13 +1175,16 @@ private fun MarkCreditCardPaidDialog(
     onDismiss: () -> Unit,
     onConfirm: (paidAmount: Double, logInLedger: Boolean) -> Unit
 ) {
+    val effectiveTotalDue = if (bill.remainingBalance > 0.0) bill.remainingBalance else bill.billAmount
     var paidAmountText by remember {
         mutableStateOf(
-            if (bill.billAmount > 0.0) bill.billAmount.toBigDecimal().stripTrailingZeros().toPlainString()
+            if (effectiveTotalDue > 0.0) effectiveTotalDue.toBigDecimal().stripTrailingZeros().toPlainString()
             else ""
         )
     }
     var logInLedger by remember { mutableStateOf(true) }
+    val enteredAmt = paidAmountText.toDoubleOrNull() ?: 0.0
+    val showInterestWarning = enteredAmt > 0.0 && effectiveTotalDue > 0.0 && (enteredAmt + 0.5 < effectiveTotalDue)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1003,7 +1198,7 @@ private fun MarkCreditCardPaidDialog(
                 )
                 OutlinedTextField(
                     value = paidAmountText,
-                    onValueChange = { paidAmountText = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sanitizeDecimalInput(it) },
+                    onValueChange = { paidAmountText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
                     label = { Text(stringResource(R.string.cc_pay_amount_label)) },
                     keyboardOptions = KeyboardOptions(
                         capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.None,
@@ -1014,6 +1209,28 @@ private fun MarkCreditCardPaidDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (showInterestWarning) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFDC2626).copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, Color(0xFFDC2626).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFDC2626), modifier = Modifier.size(18.dp))
+                            Text(
+                                text = stringResource(R.string.cc_partial_interest_warning, formatInr((effectiveTotalDue - enteredAmt).coerceAtLeast(0.0))),
+                                fontSize = 11.sp,
+                                color = Color(0xFF991B1B),
+                                lineHeight = 15.sp
+                            )
+                        }
+                    }
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
@@ -1035,6 +1252,98 @@ private fun MarkCreditCardPaidDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5))
             ) {
                 Text(stringResource(R.string.cc_pay_confirm_btn))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.sf_action_cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun LogRewardPointsDialog(
+    bill: CreditCardBill,
+    onDismiss: () -> Unit,
+    onAdd: (RewardPointEntry) -> Unit
+) {
+    val context = LocalContext.current
+    var entryType by remember { mutableStateOf("EARNED") }
+    var pointsText by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var dateIso by remember { mutableStateOf(WarrantyVaultHelper.todayIsoDate()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.cc_points_dialog_title), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(bill.cardName, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = entryType == "EARNED",
+                        onClick = { entryType = "EARNED" },
+                        label = { Text(stringResource(R.string.cc_points_earned), fontSize = 12.sp) }
+                    )
+                    FilterChip(
+                        selected = entryType == "REDEEMED",
+                        onClick = { entryType = "REDEEMED" },
+                        label = { Text(stringResource(R.string.cc_points_redeemed), fontSize = 12.sp) }
+                    )
+                }
+                OutlinedTextField(
+                    value = pointsText,
+                    onValueChange = { pointsText = MoneyAndDateUtils.sanitizeDecimalInput(it) },
+                    label = { Text(stringResource(R.string.cc_points_value_label)) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text(stringResource(R.string.cc_points_note_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                IsoDatePickerRow(
+                    label = stringResource(R.string.cc_points_date_label),
+                    isoDate = dateIso,
+                    onClick = { showIsoDatePicker(context, dateIso) { dateIso = it } }
+                )
+                if (bill.rewardLog.isNotEmpty()) {
+                    HorizontalDivider()
+                    Text(stringResource(R.string.cc_points_recent_log), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    bill.rewardLog.take(5).forEach { log ->
+                        val sign = if (log.type == "REDEEMED") "-" else "+"
+                        Text(
+                            text = "$sign${log.points.roundToInt()} pts • ${log.date}${if (log.note.isNotBlank()) " — ${log.note}" else ""}",
+                            fontSize = 11.sp,
+                            color = if (log.type == "REDEEMED") Color(0xFFDC2626) else Color(0xFF059669)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val pts = pointsText.toDoubleOrNull() ?: 0.0
+            Button(
+                enabled = pts > 0.0,
+                onClick = {
+                    onAdd(
+                        RewardPointEntry(
+                            id = "rp_${System.currentTimeMillis()}",
+                            date = dateIso,
+                            type = entryType,
+                            points = pts,
+                            note = note.trim()
+                        )
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4F46E5))
+            ) {
+                Text(stringResource(R.string.sf_action_save))
             }
         },
         dismissButton = {

@@ -96,6 +96,11 @@ fun AddTransactionBottomSheet(
     availableTrips: List<TripWalletEntity> = emptyList(),
     onTripSelected: ((String?) -> Unit)? = null,
     onCategorySplitsChanged: ((List<CategorySplit>?) -> Unit)? = null,
+    onTripSplitChanged: ((paidBy: String, splitBetween: List<String>?, splitMode: String, exactShares: Map<String, Double>?) -> Unit)? = null,
+    customCategories: List<com.rahuldevmurari.expensepro.data.model.CustomCategoryEntity> = emptyList(),
+    categoryRules: List<com.rahuldevmurari.expensepro.data.model.CategoryRuleEntity> = emptyList(),
+    onSubcategoryChanged: ((String?) -> Unit)? = null,
+    onOpenCategoriesManager: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (
         id: String?,
@@ -193,16 +198,117 @@ fun AddTransactionBottomSheet(
             editingTx?.date ?: MoneyAndDateUtils.clampToTodayIso(prefilledDate ?: todayStr)
         )
     }
-    var selectedScope by remember(editingTx, prefilledScope) { mutableStateOf(editingTx?.scope ?: prefilledScope) }
+    var selectedScope by remember(editingTx, prefilledScope) {
+        mutableStateOf(
+            when {
+                (editingTx?.scope ?: prefilledScope).equals("business", ignoreCase = true) -> "business"
+                (editingTx?.scope ?: prefilledScope).equals("family", ignoreCase = true) ||
+                    (editingTx?.scope ?: prefilledScope).equals("shared", ignoreCase = true) -> "family"
+                else -> "personal"
+            }
+        )
+    }
+    var tripPaidBy by remember(editingTx) { mutableStateOf(editingTx?.paidByMember ?: "") }
+    var tripSplitMembers by remember(editingTx) { mutableStateOf(editingTx?.splitBetweenMembers ?: emptyList()) }
+    var tripSplitMode by remember(editingTx) { mutableStateOf(editingTx?.splitMode?.ifBlank { "EQUAL" } ?: "EQUAL") }
+    var tripExactShareTexts by remember(editingTx) {
+        mutableStateOf<Map<String, String>>(
+            editingTx?.exactMemberShares?.mapValues { (_, v) ->
+                if (v > 0.0) MoneyAndDateUtils.formatEditableDecimal(v) else ""
+            } ?: emptyMap()
+        )
+    }
+    LaunchedEffect(selectedTripId, availableTrips) {
+        val activeMembers = availableTrips.firstOrNull { it.id == selectedTripId }?.members.orEmpty()
+        if (activeMembers.isNotEmpty()) {
+            if (tripPaidBy.isBlank() || tripPaidBy !in activeMembers) {
+                tripPaidBy = activeMembers.first()
+            }
+            if (tripSplitMembers.isEmpty() || tripSplitMembers.none { it in activeMembers }) {
+                tripSplitMembers = activeMembers
+            } else {
+                tripSplitMembers = tripSplitMembers.filter { it in activeMembers }
+            }
+        }
+    }
+    LaunchedEffect(selectedTripId, tripPaidBy, tripSplitMembers, tripSplitMode, tripExactShareTexts, selectedType) {
+        val activeMembers = availableTrips.firstOrNull { it.id == selectedTripId }?.members.orEmpty()
+        if (selectedType == "Expense" && !selectedTripId.isNullOrBlank() && activeMembers.isNotEmpty()) {
+            val sharesMap = if (tripSplitMode == "EXACT") {
+                tripSplitMembers.mapNotNull { m ->
+                    val v = tripExactShareTexts[m]?.toDoubleOrNull() ?: 0.0
+                    if (v > 0.0) m to v else null
+                }.toMap().takeIf { it.isNotEmpty() }
+            } else null
+            onTripSplitChanged?.invoke(
+                tripPaidBy,
+                tripSplitMembers.takeIf { it.isNotEmpty() },
+                tripSplitMode,
+                sharesMap
+            )
+        } else {
+            onTripSplitChanged?.invoke("", null, "EQUAL", null)
+        }
+    }
 
-    val categories = when (selectedType) {
-        "Income" -> INCOME_CATEGORIES
-        "Transfer" -> TRANSFER_CATEGORIES
-        else -> EXPENSE_CATEGORIES
+    val matchingCustomCategories = remember(customCategories, selectedType) {
+        customCategories.filter {
+            (selectedType == "Income" && it.type.equals("Income", ignoreCase = true)) ||
+                (selectedType != "Income" && selectedType != "Transfer" && !it.type.equals("Income", ignoreCase = true))
+        }.sortedBy { it.orderIndex }
+    }
+    val categories = remember(selectedType, matchingCustomCategories) {
+        when (selectedType) {
+            "Income" -> (INCOME_CATEGORIES + matchingCustomCategories.map { "${it.emoji} ${it.name}".trim() }).distinct()
+            "Transfer" -> TRANSFER_CATEGORIES
+            else -> (EXPENSE_CATEGORIES + matchingCustomCategories.map { "${it.emoji} ${it.name}".trim() }).distinct()
+        }
     }
 
     var selectedCategory by remember(editingTx, selectedType) {
         mutableStateOf(editingTx?.category ?: categories.first())
+    }
+    var selectedSubcategory by remember(editingTx) {
+        mutableStateOf(editingTx?.subcategory)
+    }
+    var userManuallyPickedCategory by remember(editingTx) {
+        mutableStateOf(editingTx != null)
+    }
+    var matchedRuleBadge by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(selectedSubcategory) {
+        onSubcategoryChanged?.invoke(selectedSubcategory?.takeIf { it.isNotBlank() })
+    }
+
+    LaunchedEffect(noteText, categoryRules, selectedType, userManuallyPickedCategory) {
+        if (!userManuallyPickedCategory && editingTx == null && selectedType != "Transfer" && noteText.isNotBlank()) {
+            val match = com.rahuldevmurari.expensepro.util.CategoryRuleMatcher.findBestMatch(noteText, categoryRules)
+            if (match != null) {
+                val matchedCat = categories.firstOrNull {
+                    it.equals(match.category, ignoreCase = true) ||
+                        it.substringAfter(" ").trim().equals(match.category, ignoreCase = true)
+                } ?: match.category
+                selectedCategory = matchedCat
+                selectedSubcategory = match.subcategory?.takeIf { it.isNotBlank() }
+                matchedRuleBadge = match.keyword
+                if (match.scope.isNotBlank()) {
+                    selectedScope = match.scope
+                }
+                if (match.account.isNotBlank()) {
+                    selectedAccount = match.account
+                }
+            } else {
+                matchedRuleBadge = null
+            }
+        }
+    }
+
+    val availableSubcategories = remember(selectedCategory, matchingCustomCategories) {
+        matchingCustomCategories.firstOrNull {
+            "${it.emoji} ${it.name}".trim().equals(selectedCategory, ignoreCase = true) ||
+                it.name.equals(selectedCategory, ignoreCase = true) ||
+                it.name.equals(selectedCategory.substringAfter(" ").trim(), ignoreCase = true)
+        }?.subcategories.orEmpty()
     }
 
     var showTagsField by remember(editingTx) { mutableStateOf(!editingTx?.tags.isNullOrEmpty()) }
@@ -317,9 +423,21 @@ fun AddTransactionBottomSheet(
                         noteText = extracted.merchantOrNote
                         filledAny = true
                     }
-                    if (extracted.suggestedCategory.isNotBlank() && selectedType == "Expense" && EXPENSE_CATEGORIES.contains(extracted.suggestedCategory)) {
+                    if (extracted.suggestedCategory.isNotBlank() && selectedType == "Expense" && categories.contains(extracted.suggestedCategory)) {
                         selectedCategory = extracted.suggestedCategory
                         filledAny = true
+                    }
+                    if (extracted.merchantOrNote.isNotBlank() && selectedType != "Transfer") {
+                        val ruleMatch = com.rahuldevmurari.expensepro.util.CategoryRuleMatcher.findBestMatch(extracted.merchantOrNote, categoryRules)
+                        if (ruleMatch != null) {
+                            selectedCategory = categories.firstOrNull {
+                                it.equals(ruleMatch.category, ignoreCase = true) ||
+                                    it.substringAfter(" ").trim().equals(ruleMatch.category, ignoreCase = true)
+                            } ?: ruleMatch.category
+                            selectedSubcategory = ruleMatch.subcategory?.takeIf { it.isNotBlank() }
+                            matchedRuleBadge = ruleMatch.keyword
+                            filledAny = true
+                        }
                     }
                     val toastRes = when {
                         clampedFutureOcrDate -> R.string.ocr_future_date_clamped
@@ -898,7 +1016,7 @@ fun AddTransactionBottomSheet(
 
             // Category Selector — entire box clickable, opens clean 2-column grid dialog
             ClickableSelectorBox(
-                value = selectedCategory,
+                value = if (!selectedSubcategory.isNullOrBlank()) "$selectedCategory › $selectedSubcategory" else selectedCategory,
                 label = "Category",
                 labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 borderColor = MaterialTheme.colorScheme.outline,
@@ -906,6 +1024,63 @@ fun AddTransactionBottomSheet(
                 onClick = { isCategoryDropdownExpanded = true },
                 modifier = Modifier.fillMaxWidth()
             )
+
+            if (matchedRuleBadge != null || onOpenCategoriesManager != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (matchedRuleBadge != null) {
+                        Text(
+                            text = "Auto-matched: \"$matchedRuleBadge\"",
+                            color = MaterialTheme.colorScheme.primary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                    if (onOpenCategoriesManager != null && selectedType != "Transfer") {
+                        TextButton(
+                            onClick = onOpenCategoriesManager,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.testTag("tx_manage_categories_btn")
+                        ) {
+                            Text(
+                                text = "Manage",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (availableSubcategories.isNotEmpty() && selectedType != "Transfer") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    availableSubcategories.forEach { sub ->
+                        val sel = selectedSubcategory.equals(sub, ignoreCase = true)
+                        FilterChip(
+                            selected = sel,
+                            onClick = { selectedSubcategory = if (sel) null else sub },
+                            label = { Text(sub, fontSize = 11.sp, maxLines = 1) },
+                            modifier = Modifier.testTag("tx_subcategory_chip_${sub.lowercase()}")
+                        )
+                    }
+                }
+            }
 
             // Optional Fuel & Mileage inputs for Petrol / Fuel / CNG / Vehicle expenses
             if (isFuelCategory) {
@@ -1014,30 +1189,46 @@ fun AddTransactionBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Visibility (Personal vs Shared / Family)
+            // Visibility (3-Way Scope: Personal / Family / Business)
             val isFamilySelected = selectedScope.equals("family", ignoreCase = true) || selectedScope.equals("shared", ignoreCase = true)
+            val isBusinessSelected = selectedScope.equals("business", ignoreCase = true)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf("personal" to "🔒 Personal", "family" to "👨‍👩‍👧‍👦 Family Shared").forEach { (scVal, scLabel) ->
-                    val isSel = if (scVal == "family") isFamilySelected else !isFamilySelected
+                listOf(
+                    Triple("personal", stringResource(R.string.scope_personal_label), Color(0xFF2563EB)),
+                    Triple("family", stringResource(R.string.scope_family_label), Color(0xFF10B981)),
+                    Triple("business", stringResource(R.string.scope_business_label), Color(0xFFF59E0B))
+                ).forEach { (scVal, scLabel, accent) ->
+                    val isSel = when (scVal) {
+                        "family" -> isFamilySelected
+                        "business" -> isBusinessSelected
+                        else -> !isFamilySelected && !isBusinessSelected
+                    }
                     Surface(
-                        color = if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
+                        color = if (isSel) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) accent else MaterialTheme.colorScheme.outline),
                         modifier = Modifier
                             .weight(1f)
+                            .minimumInteractiveComponentSize()
                             .clickable { selectedScope = scVal }
+                            .testTag("tx_scope_$scVal")
                     ) {
-                        Text(
-                            text = scLabel,
-                            color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = scLabel,
+                                color = if (isSel) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -1237,6 +1428,130 @@ fun AddTransactionBottomSheet(
                             leadingIcon = { Icon(Icons.Default.Luggage, null, modifier = Modifier.size(15.dp)) },
                             modifier = Modifier.testTag("tx_trip_chip_${trip.id}")
                         )
+                    }
+                }
+
+                val selectedTripObj = activeTrips.firstOrNull { it.id == selectedTripId }
+                val tripMembers = selectedTripObj?.members.orEmpty()
+                if (selectedTripObj != null && tripMembers.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF0D9488).copy(alpha = 0.08f),
+                        border = BorderStroke(1.dp, Color(0xFF0D9488).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.trip_split_paid_by_label),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D9488)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                tripMembers.forEach { m ->
+                                    FilterChip(
+                                        selected = tripPaidBy == m,
+                                        onClick = { tripPaidBy = m },
+                                        label = { Text(m, fontSize = 11.sp, maxLines = 1) },
+                                        modifier = Modifier.testTag("tx_trip_paid_by_$m")
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.trip_split_between_label),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilterChip(
+                                        selected = tripSplitMode == "EQUAL",
+                                        onClick = { tripSplitMode = "EQUAL" },
+                                        label = { Text(stringResource(R.string.trip_split_equal), fontSize = 11.sp) },
+                                        modifier = Modifier.testTag("tx_trip_split_equal")
+                                    )
+                                    FilterChip(
+                                        selected = tripSplitMode == "EXACT",
+                                        onClick = { tripSplitMode = "EXACT" },
+                                        label = { Text(stringResource(R.string.trip_split_exact), fontSize = 11.sp) },
+                                        modifier = Modifier.testTag("tx_trip_split_exact")
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                tripMembers.forEach { m ->
+                                    val isIn = m in tripSplitMembers
+                                    FilterChip(
+                                        selected = isIn,
+                                        onClick = {
+                                            tripSplitMembers = if (isIn && tripSplitMembers.size > 1) {
+                                                tripSplitMembers - m
+                                            } else if (!isIn) {
+                                                tripSplitMembers + m
+                                            } else {
+                                                tripSplitMembers
+                                            }
+                                        },
+                                        label = { Text(m, fontSize = 11.sp, maxLines = 1) },
+                                        modifier = Modifier.testTag("tx_trip_split_member_$m")
+                                    )
+                                }
+                            }
+
+                            if (tripSplitMode == "EXACT") {
+                                tripSplitMembers.forEach { m ->
+                                    OutlinedTextField(
+                                        value = tripExactShareTexts[m].orEmpty(),
+                                        onValueChange = { raw ->
+                                            tripExactShareTexts = tripExactShareTexts + (m to MoneyAndDateUtils.sanitizeDecimalInput(raw))
+                                        },
+                                        label = { Text("$m (₹)", fontSize = 11.sp) },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("tx_trip_exact_$m")
+                                    )
+                                }
+                                val totalAmt = amountText.toDoubleOrNull() ?: 0.0
+                                val exactSum = tripSplitMembers.sumOf { tripExactShareTexts[it]?.toDoubleOrNull() ?: 0.0 }
+                                if (totalAmt > 0.0) {
+                                    val diff = totalAmt - exactSum
+                                    Text(
+                                        text = stringResource(
+                                            R.string.trip_split_exact_status,
+                                            formatInr(exactSum),
+                                            formatInr(diff)
+                                        ),
+                                        fontSize = 11.sp,
+                                        color = if (kotlin.math.abs(diff) <= 0.05) Color(0xFF10B981) else Color(0xFFEF4444),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1572,7 +1887,10 @@ fun AddTransactionBottomSheet(
             categories = categories,
             selectedCategory = selectedCategory,
             onSelect = { cat ->
+                userManuallyPickedCategory = true
+                matchedRuleBadge = null
                 selectedCategory = cat
+                selectedSubcategory = null
                 if (selectedType == "Transfer") {
                     when {
                         cat.contains("Cash Withdrawal", ignoreCase = true) -> {

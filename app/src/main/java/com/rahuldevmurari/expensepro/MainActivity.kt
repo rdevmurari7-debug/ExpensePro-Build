@@ -193,6 +193,12 @@ class MainActivity : FragmentActivity() {
             StartupSafety.recordException("MainActivity", "WorkManager scheduling failed on startup", t)
         }
 
+        try {
+            com.rahuldevmurari.expensepro.util.TrashPurgeWorker.scheduleDaily(appCtx)
+        } catch (t: Throwable) {
+            StartupSafety.recordException("MainActivity", "TrashPurgeWorker scheduling failed on startup", t)
+        }
+
         setContent {
             val context = LocalContext.current
             var currentUser by remember {
@@ -279,6 +285,46 @@ class MainActivity : FragmentActivity() {
                         factory = ExpenseViewModelFactory(appContext = context.applicationContext ?: context)
                     )
                     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
+                    val recentsPrivacyBlurEnabled by viewModel.recentsPrivacyBlurEnabled.collectAsState()
+
+                    LaunchedEffect(recentsPrivacyBlurEnabled) {
+                        try {
+                            if (recentsPrivacyBlurEnabled) {
+                                window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                            } else {
+                                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                            }
+                        } catch (t: Throwable) {
+                            StartupSafety.recordException("MainActivity", "FLAG_SECURE update failed", t)
+                        }
+                    }
+
+                    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+                    DisposableEffect(lifecycleOwner, viewModel) {
+                        var wentToBackground = false
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            when (event) {
+                                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                                    wentToBackground = true
+                                    viewModel.recordAppBackgroundedNow()
+                                }
+                                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                                    if (wentToBackground) {
+                                        wentToBackground = false
+                                        val bioOn = StartupSafety.runSafely("MainActivity", "bio check", false) {
+                                            BiometricAuthManager.isBiometricLockEnabled(context)
+                                        }
+                                        if (bioOn && viewModel.shouldRequireBiometricOnReturn()) {
+                                            isAppUnlocked = false
+                                        }
+                                    }
+                                }
+                                else -> Unit
+                            }
+                        }
+                        lifecycleOwner.lifecycle.addObserver(observer)
+                        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                    }
 
                     LaunchedEffect(signedInUser.uid) {
                         com.rahuldevmurari.expensepro.util.ExpenseProMessagingService.syncTokenForSignedInUser(context)
@@ -468,11 +514,29 @@ fun ExpenseProMainApp(
 
     val isMainTab = bottomNavItems.any { it.id == currentScreen }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+    val lastSoftDeleted by viewModel.lastSoftDeleted.collectAsState()
+    LaunchedEffect(lastSoftDeleted) {
+        if (lastSoftDeleted != null) {
+            val res = snackbarHostState.showSnackbar(
+                message = context.getString(R.string.trash_moved_snackbar),
+                actionLabel = context.getString(R.string.action_undo),
+                duration = SnackbarDuration.Long
+            )
+            if (res == SnackbarResult.ActionPerformed) {
+                viewModel.undoLastSoftDelete()
+            } else {
+                viewModel.clearLastSoftDeleted()
+            }
+        }
+    }
+
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             if (isMainTab) {
                 NavigationBar(
@@ -660,6 +724,43 @@ fun ExpenseProMainApp(
                     "byaj_ledger" -> ByajLedgerScreen(viewModel = viewModel)
                     "sinking_funds" -> SinkingFundScreen(viewModel = viewModel)
                     "medical_bills" -> MedicalBillsScreen(viewModel = viewModel)
+                    "trash" -> {
+                        val trashItems by viewModel.trashItems.collectAsState()
+                        TrashScreen(
+                            trashItems = trashItems,
+                            onBack = { viewModel.navigateTo("more") },
+                            onRestore = { viewModel.restoreFromTrash(it) },
+                            onDeletePermanently = { viewModel.deletePermanentlyFromTrash(it) },
+                            onEmptyTrash = { viewModel.emptyTrash() }
+                        )
+                    }
+                    "categories_manager" -> {
+                        val customCats by viewModel.customCategories.collectAsState()
+                        CategoriesManagerScreen(
+                            customCategories = customCats,
+                            allTransactions = allTransactions,
+                            onBack = { viewModel.navigateTo("more") },
+                            onSaveCategory = { viewModel.saveCustomCategory(it) },
+                            onDeleteCategory = { viewModel.deleteCustomCategory(it.id) },
+                            onMergeCategories = { src, target, delCustom ->
+                                viewModel.mergeCategories(src, target, delCustom)
+                            }
+                        )
+                    }
+                    "auto_category_rules" -> {
+                        val rules by viewModel.categoryRules.collectAsState()
+                        val customCats by viewModel.customCategories.collectAsState()
+                        val availCats = remember(customCats) {
+                            customCats.map { it.name }.distinct().sorted()
+                        }
+                        AutoCategoryRulesScreen(
+                            rules = rules,
+                            availableCategories = availCats,
+                            onBack = { viewModel.navigateTo("more") },
+                            onSaveRule = { viewModel.saveCategoryRule(it) },
+                            onDeleteRule = { viewModel.deleteCategoryRule(it.id) }
+                        )
+                    }
                     "more" -> MoreScreen(viewModel = viewModel)
                     else -> HomeScreen(viewModel = viewModel)
                 }
@@ -674,11 +775,28 @@ fun ExpenseProMainApp(
                 val prefilledType by viewModel.prefilledTypeForTx.collectAsState()
                 val prefilledTripId by viewModel.prefilledTripIdForTx.collectAsState()
                 val tripWallets by viewModel.tripWallets.collectAsState()
+                val customCategories by viewModel.customCategories.collectAsState()
+                val categoryRules by viewModel.categoryRules.collectAsState()
                 var selectedTripIdForSave by remember(editingTx?.id, prefilledTripId) {
                     mutableStateOf(editingTx?.tripId ?: prefilledTripId)
                 }
                 var selectedCategorySplitsForSave by remember(editingTx?.id) {
                     mutableStateOf(editingTx?.categorySplits)
+                }
+                var selectedSubcategoryForSave by remember(editingTx?.id) {
+                    mutableStateOf(editingTx?.subcategory)
+                }
+                var tripPaidByForSave by remember(editingTx?.id) {
+                    mutableStateOf(editingTx?.paidByMember ?: "")
+                }
+                var tripSplitBetweenForSave by remember(editingTx?.id) {
+                    mutableStateOf(editingTx?.splitBetweenMembers)
+                }
+                var tripSplitModeForSave by remember(editingTx?.id) {
+                    mutableStateOf(editingTx?.splitMode ?: "EQUAL")
+                }
+                var tripExactSharesForSave by remember(editingTx?.id) {
+                    mutableStateOf(editingTx?.exactMemberShares)
                 }
                 AddTransactionBottomSheet(
                     editingTx = editingTx,
@@ -691,6 +809,19 @@ fun ExpenseProMainApp(
                     availableTrips = tripWallets,
                     onTripSelected = { selectedTripIdForSave = it },
                     onCategorySplitsChanged = { selectedCategorySplitsForSave = it },
+                    onTripSplitChanged = { paidBy, splitBetween, splitMode, exactShares ->
+                        tripPaidByForSave = paidBy
+                        tripSplitBetweenForSave = splitBetween
+                        tripSplitModeForSave = splitMode
+                        tripExactSharesForSave = exactShares
+                    },
+                    customCategories = customCategories,
+                    categoryRules = categoryRules,
+                    onSubcategoryChanged = { selectedSubcategoryForSave = it },
+                    onOpenCategoriesManager = {
+                        viewModel.closeTransactionSheet()
+                        viewModel.navigateTo("categories_manager")
+                    },
                     onQuickJumpUdhaar = {
                         viewModel.closeTransactionSheet()
                         viewModel.navigateTo("udhaar")
@@ -731,7 +862,13 @@ fun ExpenseProMainApp(
                             receiptLocalFileName = receiptLocal,
                             receiptCloudUrl = receiptCloud,
                             tripId = selectedTripIdForSave,
-                            categorySplits = selectedCategorySplitsForSave
+                            categorySplits = selectedCategorySplitsForSave,
+                            isInternalTransfer = type.equals("Transfer", ignoreCase = true),
+                            paidByMember = tripPaidByForSave,
+                            splitBetweenMembers = tripSplitBetweenForSave,
+                            splitMode = tripSplitModeForSave,
+                            exactMemberShares = tripExactSharesForSave,
+                            subcategory = selectedSubcategoryForSave
                         )
                     }
                 )

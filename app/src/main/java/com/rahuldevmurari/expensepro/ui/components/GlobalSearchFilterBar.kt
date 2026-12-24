@@ -2,9 +2,9 @@ package com.rahuldevmurari.expensepro.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -41,7 +41,12 @@ fun matchesTransactionFilters(
     val matchesType = when (typeFilter) {
         "Debit" -> tx.type.equals("Expense", ignoreCase = true)
         "Credit" -> tx.type.equals("Income", ignoreCase = true)
-        "Transfer" -> tx.type.equals("Transfer", ignoreCase = true)
+        "Transfer" -> tx.isTransferEntry
+        "Personal" -> tx.canonicalScope == "personal"
+        "Family" -> tx.isFamilyScope
+        "Business" -> tx.canonicalScope == "business"
+        "Split" -> !tx.categorySplits.isNullOrEmpty()
+        "Trip" -> !tx.tripId.isNullOrBlank()
         else -> true
     }
     if (!matchesType) return false
@@ -195,21 +200,33 @@ fun TransactionSearchFilterBar(
             }
         }
 
-        // Fast Filter Chips Row: Type (Debit / Credit / Transfer) + Account (Bank / Cash / Card)
-        Row(
+        // Fast Filter Chips Row: Type, Account, Scope, Split, Trip (LazyRow with stable keys)
+        val typeChips = listOf(
+            "All" to stringResource(R.string.filter_all),
+            "Debit" to stringResource(R.string.filter_debit),
+            "Credit" to stringResource(R.string.filter_credit),
+            "Transfer" to stringResource(R.string.filter_transfer)
+        )
+        val accountChips = listOf(
+            "Bank" to stringResource(R.string.filter_bank),
+            "Cash" to stringResource(R.string.filter_cash),
+            "Credit Card" to stringResource(R.string.filter_card)
+        )
+        val scopeTagChips = listOf(
+            "Personal" to stringResource(R.string.filter_personal),
+            "Family" to stringResource(R.string.filter_family),
+            "Business" to stringResource(R.string.filter_business),
+            "Split" to stringResource(R.string.filter_split),
+            "Trip" to stringResource(R.string.filter_trip)
+        )
+        LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .testTag("finance_filter_chip_row"),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val typeChips = listOf(
-                "All" to stringResource(R.string.filter_all),
-                "Debit" to stringResource(R.string.filter_debit),
-                "Credit" to stringResource(R.string.filter_credit),
-                "Transfer" to stringResource(R.string.filter_transfer)
-            )
-            typeChips.forEach { (key, label) ->
+            items(typeChips, key = { "type_${it.first}" }) { (key, label) ->
                 val selected = typeFilter == key
                 val chipColor = when (key) {
                     "Debit" -> Color(0xFFEF4444)
@@ -221,58 +238,89 @@ fun TransactionSearchFilterBar(
                     label = label,
                     selected = selected,
                     accentColor = chipColor,
+                    testTag = "filter_chip_${key.lowercase(Locale.US)}",
                     onClick = { onTypeFilterChange(if (selected && key != "All") "All" else key) }
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(18.dp)
-                    .padding(horizontal = 2.dp)
-            )
+            item(key = "divider_account") {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(18.dp)
+                        .padding(horizontal = 2.dp)
+                )
+            }
 
-            val accountChips = listOf(
-                "Bank" to stringResource(R.string.filter_bank),
-                "Cash" to stringResource(R.string.filter_cash),
-                "Credit Card" to stringResource(R.string.filter_card)
-            )
-            accountChips.forEach { (key, label) ->
+            items(accountChips, key = { "acc_${it.first}" }) { (key, label) ->
                 val selected = accountFilter == key
                 FilterChipPill(
                     label = label,
                     selected = selected,
                     accentColor = Color(0xFF0EA5E9),
+                    testTag = "filter_chip_acc_${key.lowercase(Locale.US).replace(" ", "_")}",
                     onClick = { onAccountFilterChange(if (selected) "All" else key) }
                 )
             }
 
+            item(key = "divider_scope") {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(18.dp)
+                        .padding(horizontal = 2.dp)
+                )
+            }
+
+            items(scopeTagChips, key = { "scope_${it.first}" }) { (key, label) ->
+                val selected = typeFilter == key
+                val chipColor = when (key) {
+                    "Personal" -> Color(0xFF2563EB)
+                    "Family" -> Color(0xFF10B981)
+                    "Business" -> Color(0xFFF59E0B)
+                    "Split" -> Color(0xFF8B5CF6)
+                    else -> Color(0xFF0D9488)
+                }
+                FilterChipPill(
+                    label = label,
+                    selected = selected,
+                    accentColor = chipColor,
+                    testTag = "filter_chip_${key.lowercase(Locale.US)}",
+                    onClick = { onTypeFilterChange(if (selected) "All" else key) }
+                )
+            }
+
             if (hasActiveFilters) {
-                Surface(
-                    color = Color(0xFFEF4444).copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
-                    modifier = Modifier.clickable(onClick = onClearAllFilters)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                item(key = "clear_all") {
+                    Surface(
+                        color = Color(0xFFEF4444).copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(onClick = onClearAllFilters)
+                            .testTag("filter_clear_all_chip")
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = null,
-                            tint = Color(0xFFEF4444),
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.filter_clear_all),
-                            color = Color(0xFFEF4444),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = null,
+                                tint = Color(0xFFEF4444),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.filter_clear_all),
+                                color = Color(0xFFEF4444),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
             }
@@ -323,6 +371,7 @@ fun FilterChipPill(
     label: String,
     selected: Boolean,
     accentColor: Color,
+    testTag: String? = null,
     onClick: () -> Unit
 ) {
     Surface(
@@ -333,8 +382,10 @@ fun FilterChipPill(
             color = if (selected) accentColor else MaterialTheme.colorScheme.outline
         ),
         modifier = Modifier
-            .heightIn(min = 32.dp)
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 34.dp)
             .clickable(onClick = onClick)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

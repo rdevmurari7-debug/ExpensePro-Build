@@ -30,12 +30,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import com.rahuldevmurari.expensepro.BuildConfig
+import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.auth.AuthManager
 import com.rahuldevmurari.expensepro.ui.components.CHART_COLORS
 import com.rahuldevmurari.expensepro.ui.components.formatInr
@@ -53,7 +55,9 @@ fun BudgetsScreen(viewModel: ExpenseViewModel) {
     val filterCalendar by viewModel.filterCalendar.collectAsState()
 
     val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
+    val ymFormat = SimpleDateFormat("yyyy-MM", Locale.US)
     val monthText = monthFormat.format(filterCalendar.time)
+    val targetYm = ymFormat.format(filterCalendar.time)
 
     LazyColumn(
         modifier = Modifier
@@ -94,7 +98,8 @@ fun BudgetsScreen(viewModel: ExpenseViewModel) {
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
+                        .testTag("budget_create_btn")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, tint = Color(0xFFA855F7))
                     Spacer(modifier = Modifier.width(8.dp))
@@ -110,19 +115,30 @@ fun BudgetsScreen(viewModel: ExpenseViewModel) {
                 }
             }
         } else {
-            items(budgets) { b ->
+            items(budgets, key = { it.id }) { b ->
                 val spent = metrics.categoryTotals[b.category] ?: 0.0
-                val percent = if (b.limit > 0) (spent / b.limit) * 100 else 0.0
-                val progressFraction = if (b.limit > 0) (spent / b.limit).toFloat().coerceIn(0f, 1f) else 0f
-                val isOver = spent > b.limit
+                val rollover = remember(b.category, b.rolloverEnabled, targetYm, metrics.monthTransactions) {
+                    if (b.rolloverEnabled) viewModel.computeBudgetRollover(b.category, targetYm) else 0.0
+                }
+                val available = (b.limit + rollover).coerceAtLeast(0.0)
+                val percent = if (available > 0) (spent / available) * 100 else 0.0
+                val progressFraction = if (available > 0) (spent / available).toFloat().coerceIn(0f, 1f) else 0f
+                val isOver = spent >= available && available > 0.0
+                val isNear = !isOver && percent >= 80.0
+                val barColor = when {
+                    isOver -> Color(0xFFEF4444)
+                    isNear -> Color(0xFFF59E0B)
+                    else -> Color(0xFFA855F7)
+                }
 
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    border = BorderStroke(1.dp, if (isOver) Color(0xFFEF4444).copy(alpha = 0.5f) else if (isNear) Color(0xFFF59E0B).copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .testTag("budget_card_${b.id}")
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Row(
@@ -130,8 +146,23 @@ fun BudgetsScreen(viewModel: ExpenseViewModel) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(b.category, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            Text("${formatInr(spent)} / ${formatInr(b.limit)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            Text(b.category, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("${formatInr(spent)} / ${formatInr(available)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+
+                        if (b.rolloverEnabled && rollover > 0.0) {
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = stringResource(
+                                    R.string.budget_rollover_formula,
+                                    formatInr(b.limit),
+                                    formatInr(rollover),
+                                    formatInr(available)
+                                ),
+                                color = Color(0xFF0D9488),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(8.dp))
@@ -141,7 +172,7 @@ fun BudgetsScreen(viewModel: ExpenseViewModel) {
                                 .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(3.dp)),
-                            color = if (isOver) Color(0xFFEF4444) else Color(0xFFA855F7),
+                            color = barColor,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
 
@@ -151,15 +182,49 @@ fun BudgetsScreen(viewModel: ExpenseViewModel) {
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (isOver) "Limit Exceeded!" else "${Math.round(percent)}% used",
-                                color = if (isOver) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            IconButton(onClick = { viewModel.deleteBudget(b.id) }, modifier = Modifier.size(24.dp)) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(16.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        isOver -> stringResource(R.string.budget_badge_100)
+                                        isNear -> stringResource(R.string.budget_badge_80, Math.round(percent).toInt())
+                                        else -> "${Math.round(percent)}% used"
+                                    },
+                                    color = if (isOver) Color(0xFFEF4444) else if (isNear) Color(0xFFD97706) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
+                            IconButton(
+                                onClick = { viewModel.deleteBudget(b.id) },
+                                modifier = Modifier.testTag("budget_delete_${b.id}")
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFEF4444), modifier = Modifier.size(18.dp))
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.budget_rollover_toggle),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = b.rolloverEnabled,
+                                onCheckedChange = { viewModel.toggleBudgetRollover(b) },
+                                modifier = Modifier.testTag("budget_rollover_switch_${b.id}")
+                            )
                         }
                     }
                 }
@@ -173,7 +238,19 @@ fun BudgetsScreen(viewModel: ExpenseViewModel) {
 // --------------------------------------------------------------------------
 @Composable
 fun MerchantsScreen(viewModel: ExpenseViewModel) {
+    val context = LocalContext.current
     val metrics by viewModel.metrics.collectAsState()
+    val allTransactions by viewModel.transactions.collectAsState()
+    val filterCalendar by viewModel.filterCalendar.collectAsState()
+    var showMergeDialog by remember { mutableStateOf(false) }
+
+    val allMerchantNames = remember(allTransactions) {
+        allTransactions
+            .filter { !it.isTransferEntry && it.type.equals("Expense", ignoreCase = true) && it.note.isNotBlank() }
+            .map { it.note.trim() }
+            .distinct()
+            .sortedBy { it.lowercase(Locale.US) }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -189,23 +266,44 @@ fun MerchantsScreen(viewModel: ExpenseViewModel) {
         }
 
         item {
-            val filterCalendar by viewModel.filterCalendar.collectAsState()
             val monthFormat = SimpleDateFormat("MMMM yyyy", Locale.getDefault())
             val monthText = monthFormat.format(filterCalendar.time)
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { viewModel.changeMonth(-1) }) {
-                    Icon(Icons.Default.ChevronLeft, contentDescription = "Prev", tint = MaterialTheme.colorScheme.onSurface)
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { viewModel.changeMonth(-1) }) {
+                        Icon(Icons.Default.ChevronLeft, contentDescription = "Prev", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Text(monthText, color = Color(0xFF2563EB), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    IconButton(onClick = { viewModel.changeMonth(1) }) {
+                        Icon(Icons.Default.ChevronRight, contentDescription = "Next", tint = MaterialTheme.colorScheme.onSurface)
+                    }
                 }
-                Text(monthText, color = Color(0xFF2563EB), fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                IconButton(onClick = { viewModel.changeMonth(1) }) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "Next", tint = MaterialTheme.colorScheme.onSurface)
+
+                if (allMerchantNames.size >= 2) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = { showMergeDialog = true },
+                        border = BorderStroke(1.dp, Color(0xFFF97316)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("merchant_merge_open_btn")
+                    ) {
+                        Icon(Icons.Default.MergeType, contentDescription = null, tint = Color(0xFFF97316), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.merchant_merge_btn),
+                            color = Color(0xFFF97316),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
             }
         }
@@ -217,7 +315,7 @@ fun MerchantsScreen(viewModel: ExpenseViewModel) {
                 }
             }
         } else {
-            items(metrics.merchantTotals.entries.sortedByDescending { it.value }.toList()) { (merchant, amt) ->
+            items(metrics.merchantTotals.entries.sortedByDescending { it.value }.toList(), key = { it.key }) { (merchant, amt) ->
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(16.dp),
@@ -255,6 +353,113 @@ fun MerchantsScreen(viewModel: ExpenseViewModel) {
             }
         }
     }
+
+    if (showMergeDialog) {
+        MergeMerchantsDialog(
+            allMerchants = allMerchantNames,
+            onDismiss = { showMergeDialog = false },
+            onMerge = { variants, canonical ->
+                val count = viewModel.mergeMerchants(variants, canonical)
+                showMergeDialog = false
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.merchant_merge_done_toast, count, canonical),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+    }
+}
+
+@Composable
+private fun MergeMerchantsDialog(
+    allMerchants: List<String>,
+    onDismiss: () -> Unit,
+    onMerge: (variants: Set<String>, canonicalName: String) -> Unit
+) {
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var canonicalName by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.merchant_merge_title), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = stringResource(R.string.merchant_merge_hint),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = canonicalName,
+                    onValueChange = { canonicalName = it },
+                    label = { Text(stringResource(R.string.merchant_merge_canonical_label)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_merge_canonical_input")
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                ) {
+                    items(allMerchants, key = { it }) { name ->
+                        val isChecked = name in selected
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .clickable {
+                                    selected = if (isChecked) selected - name else selected + name
+                                    if (!isChecked && canonicalName.isBlank()) {
+                                        canonicalName = name
+                                    }
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = isChecked,
+                                onCheckedChange = { checked ->
+                                    selected = if (checked) selected + name else selected - name
+                                    if (checked && canonicalName.isBlank()) {
+                                        canonicalName = name
+                                    }
+                                }
+                            )
+                            Text(
+                                text = name,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onMerge(selected, canonicalName.trim()) },
+                enabled = selected.size >= 2 && canonicalName.trim().isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF97316)),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("merchant_merge_confirm_btn")
+            ) {
+                Text(stringResource(R.string.merchant_merge_confirm_btn), color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.sub_cancel_btn))
+            }
+        }
+    )
 }
 
 // --------------------------------------------------------------------------

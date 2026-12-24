@@ -41,9 +41,23 @@ object FeatureKeys {
     const val CREDIT_CARD_OPTIMIZER = "creditCardOptimizer"
     const val SINKING_FUND_PLANNER = "sinkingFundPlanner"
     const val MEDICAL_BILLS_CLAIMS = "medicalBillsClaims"
+    const val TRUE_NET_WORTH = "trueNetWorth"
+    const val BUSINESS_SCOPE = "businessScope"
+    const val LOAN_ADVANCED_TOOLS = "loanAdvancedTools"
+    const val FAMILY_SETTLEMENT = "familySettlement"
+    const val TRIP_GROUP_SPLIT = "tripGroupSplit"
+    const val INVESTMENT_ANALYTICS = "investmentAnalytics"
+    const val CREDIT_CARD_REWARDS = "creditCardRewards"
+    const val SOLAR_SLAB_OCR = "solarSlabOcr"
+    const val ENCRYPTED_USER_BACKUP = "encryptedUserBackup"
+    const val AUTO_CATEGORY_RULES = "autoCategoryRules"
+    const val CASH_NOTE_COUNTER = "cashNoteCounter"
+    const val BANK_RECONCILIATION = "bankReconciliation"
+    const val RECYCLE_BIN_TRASH = "recycleBinTrash"
+    const val CUSTOM_CATEGORIES = "customCategories"
 
     /**
-     * Newly introduced v4.2 / v4.3 keys default to enabled when absent from older
+     * Newly introduced v4.2 / v4.3 / v4.4 keys default to enabled when absent from older
      * Firestore `app_config/plans` documents so existing users are never locked out.
      */
     val DEFAULT_ENABLED_WHEN_MISSING = setOf(
@@ -63,7 +77,21 @@ object FeatureKeys {
         MULTI_CATEGORY_SPLIT,
         CREDIT_CARD_OPTIMIZER,
         SINKING_FUND_PLANNER,
-        MEDICAL_BILLS_CLAIMS
+        MEDICAL_BILLS_CLAIMS,
+        TRUE_NET_WORTH,
+        BUSINESS_SCOPE,
+        LOAN_ADVANCED_TOOLS,
+        FAMILY_SETTLEMENT,
+        TRIP_GROUP_SPLIT,
+        INVESTMENT_ANALYTICS,
+        CREDIT_CARD_REWARDS,
+        SOLAR_SLAB_OCR,
+        ENCRYPTED_USER_BACKUP,
+        AUTO_CATEGORY_RULES,
+        CASH_NOTE_COUNTER,
+        BANK_RECONCILIATION,
+        RECYCLE_BIN_TRASH,
+        CUSTOM_CATEGORIES
     )
 
     val ALL_ORDERED = listOf(
@@ -95,7 +123,21 @@ object FeatureKeys {
         MULTI_CATEGORY_SPLIT,
         CREDIT_CARD_OPTIMIZER,
         SINKING_FUND_PLANNER,
-        MEDICAL_BILLS_CLAIMS
+        MEDICAL_BILLS_CLAIMS,
+        TRUE_NET_WORTH,
+        BUSINESS_SCOPE,
+        LOAN_ADVANCED_TOOLS,
+        FAMILY_SETTLEMENT,
+        TRIP_GROUP_SPLIT,
+        INVESTMENT_ANALYTICS,
+        CREDIT_CARD_REWARDS,
+        SOLAR_SLAB_OCR,
+        ENCRYPTED_USER_BACKUP,
+        AUTO_CATEGORY_RULES,
+        CASH_NOTE_COUNTER,
+        BANK_RECONCILIATION,
+        RECYCLE_BIN_TRASH,
+        CUSTOM_CATEGORIES
     )
 
     fun displayLabel(key: String): String = when (key) {
@@ -128,6 +170,20 @@ object FeatureKeys {
         CREDIT_CARD_OPTIMIZER -> "Credit Card Utilization & Best Card Advisor"
         SINKING_FUND_PLANNER -> "Sinking Fund Planner"
         MEDICAL_BILLS_CLAIMS -> "Family Medical Bills & Health Claims"
+        TRUE_NET_WORTH -> "True Net Worth Overview"
+        BUSINESS_SCOPE -> "Business Scope Separation"
+        LOAN_ADVANCED_TOOLS -> "Loan Advanced Tools & History"
+        FAMILY_SETTLEMENT -> "Family Monthly Settlement"
+        TRIP_GROUP_SPLIT -> "Trip Group Split Settlement"
+        INVESTMENT_ANALYTICS -> "Investment Gain/Loss & Maturity"
+        CREDIT_CARD_REWARDS -> "Credit Card Fee Waiver & Rewards"
+        SOLAR_SLAB_OCR -> "Solar Carry-Forward, Slabs & Meter OCR"
+        ENCRYPTED_USER_BACKUP -> "Encrypted Local Backup (.epbak) & ZIP"
+        AUTO_CATEGORY_RULES -> "Auto-Category Keyword Rules"
+        CASH_NOTE_COUNTER -> "Cash Note Counter (Galla Tally)"
+        BANK_RECONCILIATION -> "Bank Statement Reconciliation Tick"
+        RECYCLE_BIN_TRASH -> "Recycle Bin / Trash (30-Day)"
+        CUSTOM_CATEGORIES -> "Custom Categories & Subcategories"
         else -> key
     }
 }
@@ -377,7 +433,11 @@ data class UserSubscriptionProfile(
     val featureOverrides: Map<String, Boolean> = emptyMap(),
     val lastPaymentDate: Long? = null,
     val lastPaymentAmount: Double = 0.0,
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    val appVersion: String = "",
+    val appVersionCode: Int = 0,
+    val lastActiveAt: Long = 0L,
+    val platform: String = "android"
 ) {
     // Backward-compatible alias
     val plan: String get() = planId

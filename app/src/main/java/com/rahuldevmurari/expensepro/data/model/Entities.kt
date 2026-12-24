@@ -22,17 +22,40 @@ data class TransactionEntity(
     val receiptLocalFileName: String = "",
     val receiptCloudUrl: String = "",
     val tripId: String? = null,
-    val categorySplits: List<CategorySplit>? = null
+    val categorySplits: List<CategorySplit>? = null,
+    val isInternalTransfer: Boolean = false,
+    val isFamilyShared: Boolean = scope.equals("family", ignoreCase = true) || scope.equals("shared", ignoreCase = true),
+    val paidByMember: String = "",
+    val splitBetweenMembers: List<String>? = null,
+    val splitMode: String = "EQUAL", // "EQUAL" or "EXACT"
+    val exactMemberShares: Map<String, Double>? = null,
+    val subcategory: String? = null,
+    val isReconciled: Boolean = false,
+    val deletedAt: Long? = null
 ) {
     val hasCategorySplits: Boolean
         get() = !categorySplits.isNullOrEmpty()
+
+    val isTransferEntry: Boolean
+        get() = type.equals("Transfer", ignoreCase = true) || isInternalTransfer
+
+    val canonicalScope: String
+        get() = when {
+            scope.equals("business", ignoreCase = true) -> "business"
+            scope.equals("family", ignoreCase = true) || scope.equals("shared", ignoreCase = true) || isFamilyShared -> "family"
+            else -> "personal"
+        }
+
+    val isFamilyScope: Boolean
+        get() = canonicalScope == "family"
 }
 
 data class BudgetEntity(
     val id: String,
     val category: String,
     val limit: Double,
-    val budgetMonth: String // "yyyy-MM"
+    val budgetMonth: String, // "yyyy-MM"
+    val rolloverEnabled: Boolean = false
 )
 
 data class SubscriptionEntity(
@@ -54,7 +77,29 @@ data class SubscriptionEntity(
     val notes: String = "",
     val customLogoLocalPath: String = "",
     val customLogoCloudUrl: String = "",
-    val lastPaidDate: String = ""
+    val lastPaidDate: String = "",
+    val deletedAt: Long? = null
+)
+
+data class LoanHistoryEntry(
+    val id: String = "",
+    val date: String = "", // "yyyy-MM-dd"
+    val type: String = "EMI", // "EMI" or "PREPAY"
+    val amount: Double = 0.0,
+    val principalPortion: Double = 0.0,
+    val interestPortion: Double = 0.0,
+    val mode: String = "", // "Reduce Tenure" or "Reduce EMI" (for PREPAY)
+    val note: String = "",
+    val account: String = "Bank",
+    val txId: String = ""
+)
+
+data class LoanRateChangeEntry(
+    val id: String = "",
+    val effectiveDate: String = "", // "yyyy-MM-dd"
+    val oldRate: Double = 0.0,
+    val newRate: Double = 0.0,
+    val note: String = ""
 )
 
 data class LoanEntity(
@@ -75,7 +120,14 @@ data class LoanEntity(
     val paymentAccount: String = "Bank",
     val reminderEnabled: Boolean = true,
     val autoAdvanceMonthly: Boolean = true,
-    val notes: String = ""
+    val notes: String = "",
+    val history: List<LoanHistoryEntry> = emptyList(),
+    val rateHistory: List<LoanRateChangeEntry> = emptyList(),
+    val manualClosed: Boolean = false,
+    val nocLocalFileName: String = "",
+    val nocMimeType: String = "",
+    val nocCloudUrl: String = "",
+    val deletedAt: Long? = null
 ) {
     val effectiveNextDueDate: String
         get() = nextDueDate.ifBlank { startDate }
@@ -84,7 +136,8 @@ data class LoanEntity(
     val remainingTenureMonths: Int
         get() = (tenureMonths - paidEmis).coerceAtLeast(0)
     val isClosed: Boolean
-        get() = (tenureMonths > 0 && paidEmis >= tenureMonths && effectiveRemainingPrincipal <= 1.0) ||
+        get() = manualClosed ||
+            (tenureMonths > 0 && paidEmis >= tenureMonths && effectiveRemainingPrincipal <= 1.0) ||
             (effectiveRemainingPrincipal <= 0.01 && paidEmis > 0)
 }
 
@@ -99,7 +152,8 @@ data class UpcomingEntity(
     val frequency: String = "One-Time", // "One-Time", "Monthly", "Yearly"
     val direction: String = "Payable", // "Payable" or "Incoming"
     val notes: String = "",
-    val reminderEnabled: Boolean = true
+    val reminderEnabled: Boolean = true,
+    val deletedAt: Long? = null
 )
 
 data class FamilyMember(
@@ -181,7 +235,14 @@ data class RecurringEntry(
     val account: String = "Bank",
     val dayOfMonth: Int = 1, // 1..28
     val lastPostedMonth: String = "", // "yyyy-MM"
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val isPaused: Boolean = false,
+    val skippedMonths: List<String> = emptyList(), // e.g. ["2026-12"]
+    val endDate: String = "", // optional "yyyy-MM-dd"
+    val maxOccurrences: Int = 0, // 0 = unlimited
+    val occurrencesPosted: Int = 0,
+    val isVariableAmount: Boolean = false,
+    val nextRunDate: String = "" // optional explicit "yyyy-MM-dd"
 )
 
 data class FuelLog(
@@ -195,7 +256,25 @@ data class FuelLog(
     val transactionId: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val fuelType: String = "Petrol", // "Petrol", "Diesel", "CNG"
-    val previousOdometerKm: Double = 0.0
+    val previousOdometerKm: Double = 0.0,
+    val isFullTank: Boolean = true,
+    val notes: String = ""
+)
+
+data class VehicleMaintenanceLog(
+    val id: String,
+    val vehicleName: String,
+    val date: String, // "yyyy-MM-dd"
+    val type: String = "Service", // "Service", "Repair", "Tyre", "Battery", "Wash/Accessories"
+    val cost: Double = 0.0,
+    val odometerKm: Double = 0.0,
+    val garage: String = "",
+    val notes: String = "",
+    val localFileName: String = "",
+    val mimeType: String = "image/jpeg",
+    val cloudUrl: String = "",
+    val linkedTxId: String = "",
+    val timestamp: Long = System.currentTimeMillis()
 )
 
 data class WarrantyItem(
@@ -211,7 +290,8 @@ data class WarrantyItem(
     val notes: String = "",
     val localImageFileName: String = "", // stored in context.filesDir/warranty_bills/<fileName>
     val timestamp: Long = System.currentTimeMillis(),
-    val cloudUrl: String = ""
+    val cloudUrl: String = "",
+    val deletedAt: Long? = null
 )
 
 data class InvestmentItem(
@@ -227,7 +307,28 @@ data class InvestmentItem(
     val policyOrFolioNo: String = "",
     val manualCurrentValue: Double? = null,
     val notes: String = "",
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val status: String = "Active", // "Active" or "Matured"
+    val totalInvested: Double = 0.0,
+    val maturityAutoCredit: Boolean = false,
+    val targetAccount: String = "Bank",
+    val maturedDate: String = "",
+    val maturityTxId: String = "",
+    val nomineeName: String = "",
+    val nomineeRelation: String = "",
+    val nomineePhone: String = "",
+    val localFileName: String = "",
+    val mimeType: String = "image/jpeg",
+    val cloudUrl: String = "",
+    val deletedAt: Long? = null
+)
+
+data class RewardPointEntry(
+    val id: String,
+    val date: String, // "yyyy-MM-dd"
+    val type: String = "EARNED", // "EARNED" or "REDEEMED"
+    val points: Double = 0.0,
+    val note: String = ""
 )
 
 data class CreditCardBill(
@@ -242,7 +343,17 @@ data class CreditCardBill(
     val lastPaidDate: String = "",
     val timestamp: Long = System.currentTimeMillis(),
     val creditLimit: Double? = null,
-    val unbilledSpend: Double? = null
+    val unbilledSpend: Double? = null,
+    val annualFeeAmount: Double = 0.0,
+    val feeWaiverTarget: Double = 0.0,
+    val waiverYearStart: String = "", // "yyyy-MM-dd"
+    val manualYearSpendOffset: Double = 0.0,
+    val rewardPointsBalance: Double = 0.0,
+    val rewardPointsExpiryDate: String = "", // "yyyy-MM-dd"
+    val rewardLog: List<RewardPointEntry> = emptyList(),
+    val remainingBalance: Double = 0.0,
+    val partialPaidAmount: Double = 0.0,
+    val deletedAt: Long? = null
 )
 
 data class VehicleDocument(
@@ -256,7 +367,8 @@ data class VehicleDocument(
     val timestamp: Long = System.currentTimeMillis(),
     val localFileName: String = "",
     val mimeType: String = "",
-    val cloudUrl: String = ""
+    val cloudUrl: String = "",
+    val deletedAt: Long? = null
 )
 
 data class BillSplitParticipant(
@@ -293,7 +405,10 @@ data class FamilyGroup(
     val ownerEmail: String = "",
     val memberUids: List<String> = emptyList(),
     val members: List<FamilyGroupMember> = emptyList(),
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val editDeletePolicy: String = "ALL_MEMBERS", // "CREATOR_ONLY" or "ALL_MEMBERS"
+    val lastSettledMonth: String = "",
+    val lastSettledNote: String = ""
 )
 
 data class FamilyInvite(
@@ -360,7 +475,9 @@ data class TripWalletEntity(
     val peopleCount: Int = 1,
     val notes: String = "",
     val status: String = "Active", // "Active" or "Completed"
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val members: List<String> = emptyList(),
+    val deletedAt: Long? = null
 )
 
 data class ShoppingListItem(
@@ -383,12 +500,18 @@ data class ShoppingListEntity(
     val finalBillAmount: Double = 0.0,
     val expenseTransactionId: String = "",
     val receiptLocalFileName: String = "",
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null
 ) {
     val estimatedTotal: Double get() = items.sumOf { it.lineTotal }
     val checkedTotal: Double get() = items.filter { it.isChecked }.sumOf { it.lineTotal }
     val checkedCount: Int get() = items.count { it.isChecked }
 }
+
+data class TariffSlab(
+    val uptoUnits: Double? = null, // null = unlimited / remaining units
+    val ratePerUnit: Double = 0.0
+)
 
 data class UtilityMeterReading(
     val id: String,
@@ -408,39 +531,76 @@ data class UtilityMeterReading(
     val solarExportReading: Double = 0.0,
     val solarTotalGeneration: Double = 0.0,
     val solarExportCreditRate: Double = 0.0,
+    val carryForwardCreditUnits: Double = 0.0,
+    val useSlabTariff: Boolean = false,
+    val tariffSlabs: List<TariffSlab> = emptyList(),
+    val dutyTaxPercent: Double = 0.0,
     val reminderEnabled: Boolean = false,
     val reminderDayOfMonth: Int = 1,
     val notes: String = "",
     val localImageFileName: String = "",
     val cloudUrl: String = "",
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null
 ) {
     val isSolar: Boolean get() = meterType.equals("Solar", ignoreCase = true)
     val solarImportUnits: Double get() = (solarImportReading - solarPrevImportReading).coerceAtLeast(0.0)
     val solarExportUnits: Double get() = (solarExportReading - solarPrevExportReading).coerceAtLeast(0.0)
     val solarNetUnits: Double get() = solarImportUnits - solarExportUnits
+    val solarNetBillableUnits: Double get() = if (isSolar) (solarNetUnits - carryForwardCreditUnits).coerceAtLeast(0.0) else unitsConsumed
+
     val estimatedBillAmount: Double
-        get() = if (isSolar) {
-            val net = solarNetUnits
-            if (net >= 0.0) {
-                (net * unitRate) + fixedCharge
+        get() {
+            val billableUnits = if (isSolar) solarNetBillableUnits else unitsConsumed
+            val energyCharge = if (useSlabTariff && tariffSlabs.isNotEmpty() && billableUnits > 0.0) {
+                computeSlabEnergyCharge(billableUnits, tariffSlabs, unitRate)
             } else {
-                fixedCharge
+                billableUnits * unitRate
             }
-        } else {
-            (unitsConsumed * unitRate) + fixedCharge
+            val subTotal = energyCharge + fixedCharge
+            val duty = if (dutyTaxPercent > 0.0) subTotal * (dutyTaxPercent / 100.0) else 0.0
+            return subTotal + duty
         }
+
     val solarCarryForwardCredit: Double
-        get() = if (isSolar && solarNetUnits < 0.0) {
+        get() = if (isSolar && (solarNetUnits - carryForwardCreditUnits) < 0.0) {
+            val creditUnits = -(solarNetUnits - carryForwardCreditUnits)
             val creditRate = if (solarExportCreditRate > 0.0) solarExportCreditRate else unitRate
-            (-solarNetUnits) * creditRate
+            creditUnits * creditRate
         } else 0.0
+
     val effectiveCostPerUnit: Double
         get() {
             val basis = if (actualBillAmount > 0.0) actualBillAmount else estimatedBillAmount
             val units = if (isSolar) solarImportUnits else unitsConsumed
             return if (units > 0.0) basis / units else 0.0
         }
+
+    companion object {
+        fun computeSlabEnergyCharge(units: Double, slabs: List<TariffSlab>, fallbackRate: Double): Double {
+            if (units <= 0.0) return 0.0
+            if (slabs.isEmpty()) return units * fallbackRate
+            val sortedFinite = slabs.filter { it.uptoUnits != null && it.uptoUnits > 0.0 }.sortedBy { it.uptoUnits }
+            val openEnded = slabs.firstOrNull { it.uptoUnits == null }
+            var prevBound = 0.0
+            var remaining = units
+            var total = 0.0
+            for (slab in sortedFinite) {
+                if (remaining <= 0.0) break
+                val bound = slab.uptoUnits ?: continue
+                val slabCapacity = (bound - prevBound).coerceAtLeast(0.0)
+                val usedInSlab = remaining.coerceAtMost(slabCapacity)
+                total += usedInSlab * slab.ratePerUnit.coerceAtLeast(0.0)
+                remaining -= usedInSlab
+                prevBound = bound
+            }
+            if (remaining > 0.0) {
+                val tailRate = (openEnded?.ratePerUnit ?: sortedFinite.lastOrNull()?.ratePerUnit ?: fallbackRate).coerceAtLeast(0.0)
+                total += remaining * tailRate
+            }
+            return total
+        }
+    }
 }
 data class RefundWatchlistItem(
     val id: String,
@@ -460,7 +620,8 @@ data class RefundWatchlistItem(
     val localImageFileName: String = "",
     val cloudUrl: String = "",
     val reminderEnabled: Boolean = true,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null
 )
 
 data class ByajPayment(
@@ -489,7 +650,8 @@ data class ByajEntry(
     val notes: String = "",
     val payments: List<ByajPayment> = emptyList(),
     val reminderEnabled: Boolean = false,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null
 )
 
 data class SinkingFundItem(
@@ -503,7 +665,8 @@ data class SinkingFundItem(
     val linkedGoalId: String = "",
     val notes: String = "",
     val sourceKey: String = "", // deduplication key for 1-tap import (e.g., "sub:<id>", "inv:<id>", "veh:<id>")
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null
 )
 
 data class MedicalBillItem(
@@ -529,6 +692,73 @@ data class MedicalBillItem(
     val followUpDate: String = "", // "yyyy-MM-dd"
     val reminderEnabled: Boolean = false,
     val linkedTransactionId: String = "",
+    val timestamp: Long = System.currentTimeMillis(),
+    val deletedAt: Long? = null
+)
+
+// ============================================================================
+// v4.4 PART C: CUSTOM CATEGORIES, AUTO-RULES, CASH TALLY & ADMIN PUSH TEST
+// ============================================================================
+
+data class CustomCategoryEntity(
+    val id: String,
+    val name: String,
+    val type: String = "Expense", // "Expense" or "Income"
+    val emoji: String = "🏷️",
+    val colorHex: Long = 0xFF2563EB,
+    val orderIndex: Int = 0,
+    val subcategories: List<String> = emptyList(),
     val timestamp: Long = System.currentTimeMillis()
 )
+
+data class CategoryRuleEntity(
+    val id: String,
+    val keyword: String,
+    val category: String,
+    val subcategory: String = "",
+    val scope: String = "", // "", "personal", "family", "business"
+    val account: String = "", // "", "Cash", "Bank", "Credit Card"
+    val isActive: Boolean = true,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class CashTallySnapshot(
+    val id: String,
+    val date: String, // "yyyy-MM-dd"
+    val counts: Map<String, Int> = emptyMap(), // "500" -> 4, "200" -> 3, etc.
+    val looseCoins: Double = 0.0,
+    val countedTotal: Double = 0.0,
+    val appCashBalance: Double = 0.0,
+    val difference: Double = 0.0, // countedTotal - appCashBalance
+    val notes: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
+data class TrashEntryItem(
+    val id: String,
+    val moduleKey: String,
+    val moduleLabel: String,
+    val title: String,
+    val subtitle: String,
+    val amount: Double? = null,
+    val deletedAt: Long,
+    val storageFileName: String = "",
+    val storageModule: String = ""
+) {
+    fun daysRemaining(nowMs: Long = System.currentTimeMillis()): Int {
+        val elapsedDays = ((nowMs - deletedAt).coerceAtLeast(0L) / (24L * 60L * 60L * 1000L)).toInt()
+        return (30 - elapsedDays).coerceAtLeast(0)
+    }
+}
+
+data class AdminPushTestRequest(
+    val id: String,
+    val targetUid: String,
+    val targetEmail: String = "",
+    val status: String = "PENDING", // "PENDING", "SENT", "FAILED", "NO_TOKEN"
+    val requestedBy: String = "",
+    val errorMessage: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
 

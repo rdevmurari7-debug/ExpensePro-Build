@@ -64,6 +64,7 @@ fun HomeScreen(
     val savingsGoals by viewModel.savingsGoals.collectAsState()
     val quickTemplates by viewModel.quickTemplates.collectAsState()
     val allTransactions by viewModel.transactions.collectAsState()
+    val netWorthMode by viewModel.netWorthMode.collectAsState()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -128,6 +129,10 @@ fun HomeScreen(
         item(key = "net_worth", contentType = "net_worth") {
             NetWorthCardDeferred(
                 netWorth = metrics.totalNetWorth,
+                trueNetWorth = metrics.trueNetWorth,
+                breakdown = metrics.trueNetWorthBreakdown,
+                netWorthMode = netWorthMode,
+                onModeChange = { viewModel.setNetWorthMode(it) },
                 balanceAccount = metrics.balanceAccount,
                 balanceCash = metrics.balanceCash,
                 isBalanceHiddenFlow = viewModel.isBalanceHidden,
@@ -230,12 +235,13 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val smartFolderVaultCount = 12
                     QuickHubTile(
                         title = stringResource(R.string.home_smart_folder),
-                        subtitle = stringResource(R.string.hub_smart_folder_sub),
+                        subtitle = stringResource(R.string.hub_smart_folder_sub, smartFolderVaultCount),
                         icon = Icons.Default.FolderSpecial,
                         accent = Color(0xFF0EA5E9),
-                        badgeCount = 5,
+                        badgeCount = smartFolderVaultCount,
                         onClick = { viewModel.navigateTo("smart_folder") },
                         modifier = Modifier
                             .weight(1f)

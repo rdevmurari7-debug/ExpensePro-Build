@@ -86,6 +86,10 @@ class FirestoreSyncManager(
     internal var byajLedgerListener: ListenerRegistration? = null
     internal var sinkingFundsListener: ListenerRegistration? = null
     internal var medicalBillsListener: ListenerRegistration? = null
+    internal var vehicleMaintenanceListener: ListenerRegistration? = null
+    internal var customCategoriesListener: ListenerRegistration? = null
+    internal var categoryRulesListener: ListenerRegistration? = null
+    internal var cashTalliesListener: ListenerRegistration? = null
     internal var billSplitsListener: ListenerRegistration? = null
     internal var subscriptionConfigListener: ListenerRegistration? = null
     internal var customPlansListener: ListenerRegistration? = null
@@ -172,6 +176,34 @@ class FirestoreSyncManager(
 
     internal val _medicalBills = MutableStateFlow<List<MedicalBillItem>>(emptyList())
     val medicalBills: StateFlow<List<MedicalBillItem>> = _medicalBills.asStateFlow()
+
+    internal val _vehicleMaintenanceLogs = MutableStateFlow<List<VehicleMaintenanceLog>>(emptyList())
+    val vehicleMaintenanceLogs: StateFlow<List<VehicleMaintenanceLog>> = _vehicleMaintenanceLogs.asStateFlow()
+
+    internal val _customCategories = MutableStateFlow<List<CustomCategoryEntity>>(emptyList())
+    val customCategories: StateFlow<List<CustomCategoryEntity>> = _customCategories.asStateFlow()
+
+    internal val _categoryRules = MutableStateFlow<List<CategoryRuleEntity>>(emptyList())
+    val categoryRules: StateFlow<List<CategoryRuleEntity>> = _categoryRules.asStateFlow()
+
+    internal val _cashTallies = MutableStateFlow<List<CashTallySnapshot>>(emptyList())
+    val cashTallies: StateFlow<List<CashTallySnapshot>> = _cashTallies.asStateFlow()
+
+    internal val _trashedTransactions = MutableStateFlow<List<TransactionEntity>>(emptyList())
+    val trashedTransactions: StateFlow<List<TransactionEntity>> = _trashedTransactions.asStateFlow()
+
+    private val trashByModule = ConcurrentHashMap<String, List<TrashEntryItem>>()
+    private val _trashItems = MutableStateFlow<List<TrashEntryItem>>(emptyList())
+    val trashItems: StateFlow<List<TrashEntryItem>> = _trashItems.asStateFlow()
+
+    internal fun updateTrashForModule(moduleKey: String, items: List<TrashEntryItem>) {
+        if (items.isEmpty()) {
+            trashByModule.remove(moduleKey)
+        } else {
+            trashByModule[moduleKey] = items
+        }
+        _trashItems.value = trashByModule.values.flatten().sortedByDescending { it.deletedAt }
+    }
 
     private val _lowBalanceThreshold = MutableStateFlow(5000.0)
     val lowBalanceThreshold: StateFlow<Double> = _lowBalanceThreshold.asStateFlow()
@@ -349,17 +381,36 @@ class FirestoreSyncManager(
     }
 
     internal fun mergeAndPublishTransactions() {
-        val sorted: List<TransactionEntity>
+        val activeSorted: List<TransactionEntity>
         synchronized(this) {
             val merged = LinkedHashMap<String, TransactionEntity>()
             personalTransactionsCache.forEach { merged[it.id] = it }
             if (activeFamilyListenerCode.isNotBlank()) {
                 familyTransactionsCache.forEach { merged[it.id] = it }
             }
-            sorted = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(merged.values.toList())
-            _transactions.value = sorted
+            val allList = merged.values.toList()
+            val (activeRaw, trashedRaw) = allList.partition { it.deletedAt == null }
+            activeSorted = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(activeRaw)
+            _transactions.value = activeSorted
+            _trashedTransactions.value = trashedRaw.sortedByDescending { it.deletedAt ?: 0L }
+            updateTrashForModule(
+                "tx",
+                trashedRaw.map { tx ->
+                    TrashEntryItem(
+                        id = tx.id,
+                        moduleKey = "tx",
+                        moduleLabel = "Transaction",
+                        title = tx.note.ifBlank { tx.category },
+                        subtitle = "${tx.type} • ${tx.category} • ${tx.account} • ${tx.date}",
+                        amount = tx.amount,
+                        deletedAt = tx.deletedAt ?: 0L,
+                        storageFileName = tx.receiptLocalFileName,
+                        storageModule = "receipts"
+                    )
+                }
+            )
         }
-        updateHomeWidgetFromTransactions(sorted)
+        updateHomeWidgetFromTransactions(activeSorted)
     }
 
     fun updateHomeWidgetFromTransactions(txList: List<TransactionEntity> = _transactions.value) {
@@ -517,10 +568,14 @@ class FirestoreSyncManager(
                             ?: doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.toDate()?.time
                             ?: System.currentTimeMillis()
                         val rawScope = doc.getString("scope") ?: "personal"
-                        val normalizedScope = if (
+                        val isFamFlag = doc.getBoolean("isFamilyShared") ?: false
+                        val normalizedScope = when {
+                            rawScope.equals("business", ignoreCase = true) -> "business"
                             rawScope.equals("family", ignoreCase = true) ||
-                            rawScope.equals("shared", ignoreCase = true)
-                        ) "family" else "personal"
+                                rawScope.equals("shared", ignoreCase = true) ||
+                                isFamFlag -> "family"
+                            else -> "personal"
+                        }
                         val remarksVal = doc.getString("remarks")?.takeIf { it.isNotBlank() }
                             ?: doc.getString("addedBy")?.takeIf { it.isNotBlank() }
                             ?: ""
@@ -533,6 +588,17 @@ class FirestoreSyncManager(
                             if (sc.isBlank() || sa <= 0.0) null
                             else CategorySplit(category = sc, amount = sa, note = (sm["note"] as? String).orEmpty())
                         }?.takeIf { it.isNotEmpty() }
+
+                        @Suppress("UNCHECKED_CAST")
+                        val splitMembers = (doc.get("splitBetweenMembers") as? List<*>)
+                            ?.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotBlank() } }
+                            ?.takeIf { it.isNotEmpty() }
+                        @Suppress("UNCHECKED_CAST")
+                        val rawExact = doc.get("exactMemberShares") as? Map<String, Any?>
+                        val exactShares = rawExact?.entries?.mapNotNull { (k, v) ->
+                            val d = (v as? Number)?.toDouble() ?: return@mapNotNull null
+                            if (k.isBlank() || d < 0.0) null else k to d
+                        }?.toMap()?.takeIf { it.isNotEmpty() }
 
                         TransactionEntity(
                             id = docId,
@@ -550,7 +616,16 @@ class FirestoreSyncManager(
                             receiptLocalFileName = doc.getString("receiptLocalFileName") ?: "",
                             receiptCloudUrl = doc.getString("receiptCloudUrl") ?: (doc.getString("cloudUrl") ?: ""),
                             tripId = doc.getString("tripId")?.takeIf { it.isNotBlank() },
-                            categorySplits = parsedSplits
+                            categorySplits = parsedSplits,
+                            isInternalTransfer = doc.getBoolean("isInternalTransfer") ?: false,
+                            isFamilyShared = normalizedScope == "family",
+                            paidByMember = doc.getString("paidByMember") ?: "",
+                            splitBetweenMembers = splitMembers,
+                            splitMode = doc.getString("splitMode") ?: "EQUAL",
+                            exactMemberShares = exactShares,
+                            subcategory = doc.getString("subcategory")?.takeIf { it.isNotBlank() },
+                            isReconciled = doc.getBoolean("isReconciled") ?: false,
+                            deletedAt = (doc.get("deletedAt") as? Number)?.toLong()
                         )
                     } catch (e: Exception) {
                         Log.e(TAG, "Error mapping transaction from Firestore", e)
@@ -580,7 +655,8 @@ class FirestoreSyncManager(
                             id = doc.getString("id") ?: doc.id,
                             category = doc.getString("category") ?: "",
                             limit = (doc.get("monthlyLimit") as? Number)?.toDouble() ?: 0.0,
-                            budgetMonth = doc.getString("month") ?: ""
+                            budgetMonth = doc.getString("month") ?: "",
+                            rolloverEnabled = doc.getBoolean("rolloverEnabled") ?: false
                         )
                     } catch (_: Exception) {
                         null
@@ -600,7 +676,7 @@ class FirestoreSyncManager(
             }
             if (snapshot != null) {
                 val labels = mapOf(1 to "Monthly", 3 to "3 Months", 6 to "6 Months", 9 to "9 Months", 12 to "1 Year")
-                _subscriptions.value = snapshot.documents.mapNotNull { doc ->
+                val allSubs = snapshot.documents.mapNotNull { doc ->
                     try {
                         val cyc = (doc.get("billingCycleMonths") as? Number)?.toInt() ?: 1
                         val customDays = (doc.get("customDays") as? Number)?.toInt() ?: 0
@@ -629,12 +705,22 @@ class FirestoreSyncManager(
                             notes = doc.getString("notes").orEmpty(),
                             customLogoLocalPath = doc.getString("customLogoLocalPath").orEmpty(),
                             customLogoCloudUrl = cloudLogo,
-                            lastPaidDate = doc.getString("lastPaidDate").orEmpty()
+                            lastPaidDate = doc.getString("lastPaidDate").orEmpty(),
+                            deletedAt = (doc.get("deletedAt") as? Number)?.toLong()
                         )
                     } catch (_: Exception) {
                         null
                     }
                 }
+                val (activeSubs, trashedSubs) = allSubs.partition { it.deletedAt == null }
+                _subscriptions.value = activeSubs
+                updateTrashForModule("sub", trashedSubs.map {
+                    TrashEntryItem(
+                        id = it.id, moduleKey = "sub", moduleLabel = "Subscription",
+                        title = it.name, subtitle = "${it.cycleLabel} • ${it.paymentAccount}",
+                        amount = it.amount, deletedAt = it.deletedAt ?: 0L
+                    )
+                })
                 val pending = countPendingWrites(snapshot)
                 updatePendingWrites("subscriptions", pending, snapshot.metadata.isFromCache)
             }
@@ -648,13 +734,40 @@ class FirestoreSyncManager(
                 return@addSnapshotListener
             }
             if (snapshot != null) {
-                _loans.value = snapshot.documents.mapNotNull { doc ->
+                val allLoans = snapshot.documents.mapNotNull { doc ->
                     try {
                         val totalAmt = (doc.get("totalAmount") as? Number)?.toDouble() ?: 0.0
                         val remPrincipal = (doc.get("remainingPrincipal") as? Number)?.toDouble() ?: totalAmt
                         val startStr = doc.getString("startDate") ?: ""
                         val nextDueStr = doc.getString("nextDueDate").orEmpty().ifBlank { startStr }
                         val dueDayFromDate = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.extractDayOfMonth(nextDueStr) ?: 1
+                        @Suppress("UNCHECKED_CAST")
+                        val rawHistory = doc.get("history") as? List<Map<String, Any?>> ?: emptyList()
+                        val parsedHistory = rawHistory.mapIndexed { idx, hm ->
+                            com.rahuldevmurari.expensepro.data.model.LoanHistoryEntry(
+                                id = (hm["id"] as? String)?.ifBlank { "lh_$idx" } ?: "lh_$idx",
+                                date = (hm["date"] as? String).orEmpty(),
+                                type = (hm["type"] as? String)?.ifBlank { "EMI" } ?: "EMI",
+                                amount = (hm["amount"] as? Number)?.toDouble() ?: 0.0,
+                                principalPortion = (hm["principalPortion"] as? Number)?.toDouble() ?: 0.0,
+                                interestPortion = (hm["interestPortion"] as? Number)?.toDouble() ?: 0.0,
+                                mode = (hm["mode"] as? String).orEmpty(),
+                                note = (hm["note"] as? String).orEmpty(),
+                                account = (hm["account"] as? String)?.ifBlank { "Bank" } ?: "Bank",
+                                txId = (hm["txId"] as? String).orEmpty()
+                            )
+                        }
+                        @Suppress("UNCHECKED_CAST")
+                        val rawRates = doc.get("rateHistory") as? List<Map<String, Any?>> ?: emptyList()
+                        val parsedRates = rawRates.mapIndexed { idx, rm ->
+                            com.rahuldevmurari.expensepro.data.model.LoanRateChangeEntry(
+                                id = (rm["id"] as? String)?.ifBlank { "lr_$idx" } ?: "lr_$idx",
+                                effectiveDate = (rm["effectiveDate"] as? String).orEmpty(),
+                                oldRate = (rm["oldRate"] as? Number)?.toDouble() ?: 0.0,
+                                newRate = (rm["newRate"] as? Number)?.toDouble() ?: 0.0,
+                                note = (rm["note"] as? String).orEmpty()
+                            )
+                        }
                         LoanEntity(
                             id = doc.getString("id") ?: doc.id,
                             name = doc.getString("name") ?: "",
@@ -673,12 +786,29 @@ class FirestoreSyncManager(
                             paymentAccount = doc.getString("paymentAccount").orEmpty().ifBlank { "Bank" },
                             reminderEnabled = doc.getBoolean("reminderEnabled") ?: true,
                             autoAdvanceMonthly = doc.getBoolean("autoAdvanceMonthly") ?: true,
-                            notes = doc.getString("notes").orEmpty()
+                            notes = doc.getString("notes").orEmpty(),
+                            history = parsedHistory,
+                            rateHistory = parsedRates,
+                            manualClosed = doc.getBoolean("manualClosed") ?: false,
+                            nocLocalFileName = doc.getString("nocLocalFileName").orEmpty(),
+                            nocMimeType = doc.getString("nocMimeType").orEmpty(),
+                            nocCloudUrl = doc.getString("nocCloudUrl") ?: doc.getString("cloudUrl").orEmpty(),
+                            deletedAt = (doc.get("deletedAt") as? Number)?.toLong()
                         )
                     } catch (_: Exception) {
                         null
                     }
                 }
+                val (activeLoans, trashedLoans) = allLoans.partition { it.deletedAt == null }
+                _loans.value = activeLoans
+                updateTrashForModule("loan", trashedLoans.map {
+                    TrashEntryItem(
+                        id = it.id, moduleKey = "loan", moduleLabel = "Loan",
+                        title = it.name, subtitle = "${it.type} • ${it.bankName.ifBlank { "Loan" }}",
+                        amount = it.remainingPrincipal, deletedAt = it.deletedAt ?: 0L,
+                        storageFileName = it.nocLocalFileName, storageModule = "loans"
+                    )
+                })
                 val pending = countPendingWrites(snapshot)
                 updatePendingWrites("loans", pending, snapshot.metadata.isFromCache)
             }
@@ -692,7 +822,7 @@ class FirestoreSyncManager(
                 return@addSnapshotListener
             }
             if (snapshot != null) {
-                _upcoming.value = snapshot.documents.mapNotNull { doc ->
+                val allUpcoming = snapshot.documents.mapNotNull { doc ->
                     try {
                         val rawStatus = doc.getString("status") ?: "Pending"
                         val rawDirection = doc.getString("direction").orEmpty().ifBlank {
@@ -709,12 +839,22 @@ class FirestoreSyncManager(
                             frequency = doc.getString("frequency").orEmpty().ifBlank { "One-Time" },
                             direction = rawDirection,
                             notes = doc.getString("notes").orEmpty(),
-                            reminderEnabled = doc.getBoolean("reminderEnabled") ?: true
+                            reminderEnabled = doc.getBoolean("reminderEnabled") ?: true,
+                            deletedAt = (doc.get("deletedAt") as? Number)?.toLong()
                         )
                     } catch (_: Exception) {
                         null
                     }
                 }
+                val (activeUp, trashedUp) = allUpcoming.partition { it.deletedAt == null }
+                _upcoming.value = activeUp
+                updateTrashForModule("upcoming", trashedUp.map {
+                    TrashEntryItem(
+                        id = it.id, moduleKey = "upcoming", moduleLabel = "Upcoming Bill",
+                        title = it.desc, subtitle = "${it.direction} • Due ${it.dueDate}",
+                        amount = it.amount, deletedAt = it.deletedAt ?: 0L
+                    )
+                })
                 val pending = countPendingWrites(snapshot)
                 updatePendingWrites("upcoming_payments", pending, snapshot.metadata.isFromCache)
             }
@@ -845,7 +985,14 @@ class FirestoreSyncManager(
                             account = doc.getString("account") ?: "Bank",
                             dayOfMonth = ((doc.get("dayOfMonth") as? Number)?.toInt() ?: 1).coerceIn(1, 28),
                             lastPostedMonth = doc.getString("lastPostedMonth") ?: "",
-                            isActive = doc.getBoolean("isActive") ?: true
+                            isActive = doc.getBoolean("isActive") ?: true,
+                            isPaused = doc.getBoolean("isPaused") ?: false,
+                            skippedMonths = (doc.get("skippedMonths") as? List<*>)?.mapNotNull { it as? String }.orEmpty(),
+                            endDate = doc.getString("endDate") ?: "",
+                            maxOccurrences = ((doc.get("maxOccurrences") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                            occurrencesPosted = ((doc.get("occurrencesPosted") as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                            isVariableAmount = doc.getBoolean("isVariableAmount") ?: false,
+                            nextRunDate = doc.getString("nextRunDate") ?: ""
                         )
                     } catch (_: Exception) {
                         null
@@ -879,7 +1026,9 @@ class FirestoreSyncManager(
                             transactionId = doc.getString("transactionId") ?: "",
                             timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis(),
                             fuelType = doc.getString("fuelType") ?: if ((doc.getString("unit") ?: "L").equals("kg", ignoreCase = true)) "CNG" else "Petrol",
-                            previousOdometerKm = (doc.get("previousOdometerKm") as? Number)?.toDouble() ?: 0.0
+                            previousOdometerKm = (doc.get("previousOdometerKm") as? Number)?.toDouble() ?: 0.0,
+                            isFullTank = doc.getBoolean("isFullTank") ?: true,
+                            notes = doc.getString("notes") ?: ""
                         )
                     } catch (_: Exception) {
                         null
@@ -898,7 +1047,7 @@ class FirestoreSyncManager(
                 return@addSnapshotListener
             }
             if (snapshot != null) {
-                _warrantyItems.value = snapshot.documents.mapNotNull { doc ->
+                val allWarranty = snapshot.documents.mapNotNull { doc ->
                     try {
                         WarrantyItem(
                             id = doc.getString("id") ?: doc.id,
@@ -913,12 +1062,23 @@ class FirestoreSyncManager(
                             notes = doc.getString("notes") ?: "",
                             localImageFileName = doc.getString("localImageFileName") ?: "",
                             timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis(),
-                            cloudUrl = doc.getString("cloudUrl") ?: ""
+                            cloudUrl = doc.getString("cloudUrl") ?: "",
+                            deletedAt = (doc.get("deletedAt") as? Number)?.toLong()
                         )
                     } catch (_: Exception) {
                         null
                     }
                 }.sortedBy { it.expiryDate }
+                val (activeW, trashedW) = allWarranty.partition { it.deletedAt == null }
+                _warrantyItems.value = activeW
+                updateTrashForModule("warranty", trashedW.map {
+                    TrashEntryItem(
+                        id = it.id, moduleKey = "warranty", moduleLabel = "Warranty",
+                        title = it.productName, subtitle = "${it.category} • Exp ${it.expiryDate}",
+                        amount = it.purchasePrice, deletedAt = it.deletedAt ?: 0L,
+                        storageFileName = it.localImageFileName, storageModule = "warranty"
+                    )
+                })
                 val pending = countPendingWrites(snapshot)
                 updatePendingWrites("warranty_vault", pending, snapshot.metadata.isFromCache)
             }
@@ -932,7 +1092,7 @@ class FirestoreSyncManager(
                 return@addSnapshotListener
             }
             if (snapshot != null) {
-                _investments.value = snapshot.documents.mapNotNull { doc ->
+                val allInv = snapshot.documents.mapNotNull { doc ->
                     try {
                         InvestmentItem(
                             id = doc.getString("id") ?: doc.id,
@@ -947,12 +1107,36 @@ class FirestoreSyncManager(
                             policyOrFolioNo = doc.getString("policyOrFolioNo") ?: "",
                             manualCurrentValue = (doc.get("manualCurrentValue") as? Number)?.toDouble(),
                             notes = doc.getString("notes") ?: "",
-                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis()
+                            timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis(),
+                            status = doc.getString("status") ?: "Active",
+                            totalInvested = (doc.get("totalInvested") as? Number)?.toDouble() ?: 0.0,
+                            maturityAutoCredit = doc.getBoolean("maturityAutoCredit") ?: false,
+                            targetAccount = doc.getString("targetAccount") ?: "Bank",
+                            maturedDate = doc.getString("maturedDate") ?: "",
+                            maturityTxId = doc.getString("maturityTxId") ?: "",
+                            nomineeName = doc.getString("nomineeName") ?: "",
+                            nomineeRelation = doc.getString("nomineeRelation") ?: "",
+                            nomineePhone = doc.getString("nomineePhone") ?: "",
+                            localFileName = doc.getString("localFileName") ?: "",
+                            mimeType = doc.getString("mimeType") ?: "image/jpeg",
+                            cloudUrl = doc.getString("cloudUrl") ?: "",
+                            deletedAt = (doc.get("deletedAt") as? Number)?.toLong()
                         )
                     } catch (_: Exception) {
                         null
                     }
                 }.sortedBy { it.nextDueDate.ifBlank { it.maturityDate } }
+                val (activeInv, trashedInv) = allInv.partition { it.deletedAt == null }
+                _investments.value = activeInv
+                updateTrashForModule("investment", trashedInv.map {
+                    TrashEntryItem(
+                        id = it.id, moduleKey = "investment", moduleLabel = "Investment",
+                        title = it.name, subtitle = "${it.type} • ${it.status}",
+                        amount = it.manualCurrentValue ?: it.totalInvested.takeIf { v -> v > 0 } ?: it.principalAmount,
+                        deletedAt = it.deletedAt ?: 0L,
+                        storageFileName = it.localFileName, storageModule = "investments"
+                    )
+                })
                 val pending = countPendingWrites(snapshot)
                 updatePendingWrites("investments", pending, snapshot.metadata.isFromCache)
             }
@@ -966,7 +1150,7 @@ class FirestoreSyncManager(
                 return@addSnapshotListener
             }
             if (snapshot != null) {
-                _creditCardBills.value = snapshot.documents.mapNotNull { doc ->
+                val allCc = snapshot.documents.mapNotNull { doc ->
                     try {
                         CreditCardBill(
                             id = doc.getString("id") ?: doc.id,
@@ -980,12 +1164,40 @@ class FirestoreSyncManager(
                             lastPaidDate = doc.getString("lastPaidDate") ?: "",
                             timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis(),
                             creditLimit = (doc.get("creditLimit") as? Number)?.toDouble(),
-                            unbilledSpend = (doc.get("unbilledSpend") as? Number)?.toDouble()
+                            unbilledSpend = (doc.get("unbilledSpend") as? Number)?.toDouble(),
+                            annualFeeAmount = (doc.get("annualFeeAmount") as? Number)?.toDouble() ?: 0.0,
+                            feeWaiverTarget = (doc.get("feeWaiverTarget") as? Number)?.toDouble() ?: 0.0,
+                            waiverYearStart = doc.getString("waiverYearStart") ?: "",
+                            manualYearSpendOffset = (doc.get("manualYearSpendOffset") as? Number)?.toDouble() ?: 0.0,
+                            rewardPointsBalance = (doc.get("rewardPointsBalance") as? Number)?.toDouble() ?: 0.0,
+                            rewardPointsExpiryDate = doc.getString("rewardPointsExpiryDate") ?: "",
+                            rewardLog = (doc.get("rewardLog") as? List<*>)?.mapNotNull { raw ->
+                                val m = raw as? Map<*, *> ?: return@mapNotNull null
+                                RewardPointEntry(
+                                    id = (m["id"] as? String).orEmpty(),
+                                    date = (m["date"] as? String).orEmpty(),
+                                    type = (m["type"] as? String) ?: "EARNED",
+                                    points = (m["points"] as? Number)?.toDouble() ?: 0.0,
+                                    note = (m["note"] as? String).orEmpty()
+                                )
+                            }.orEmpty(),
+                            remainingBalance = (doc.get("remainingBalance") as? Number)?.toDouble() ?: 0.0,
+                            partialPaidAmount = (doc.get("partialPaidAmount") as? Number)?.toDouble() ?: 0.0,
+                            deletedAt = (doc.get("deletedAt") as? Number)?.toLong()
                         )
                     } catch (_: Exception) {
                         null
                     }
                 }.sortedBy { it.dueDate }
+                val (activeCc, trashedCc) = allCc.partition { it.deletedAt == null }
+                _creditCardBills.value = activeCc
+                updateTrashForModule("credit_card", trashedCc.map {
+                    TrashEntryItem(
+                        id = it.id, moduleKey = "credit_card", moduleLabel = "Credit Card",
+                        title = it.cardName, subtitle = "Due ${it.dueDate}",
+                        amount = it.billAmount, deletedAt = it.deletedAt ?: 0L
+                    )
+                })
                 val pending = countPendingWrites(snapshot)
                 updatePendingWrites("credit_card_bills", pending, snapshot.metadata.isFromCache)
             }
@@ -999,7 +1211,7 @@ class FirestoreSyncManager(
                 return@addSnapshotListener
             }
             if (snapshot != null) {
-                _vehicleDocs.value = snapshot.documents.mapNotNull { doc ->
+                val allVDocs = snapshot.documents.mapNotNull { doc ->
                     try {
                         VehicleDocument(
                             id = doc.getString("id") ?: doc.id,
@@ -1012,12 +1224,23 @@ class FirestoreSyncManager(
                             timestamp = (doc.get("timestamp") as? Number)?.toLong() ?: System.currentTimeMillis(),
                             localFileName = doc.getString("localFileName") ?: "",
                             mimeType = doc.getString("mimeType") ?: "",
-                            cloudUrl = doc.getString("cloudUrl") ?: ""
+                            cloudUrl = doc.getString("cloudUrl") ?: "",
+                            deletedAt = (doc.get("deletedAt") as? Number)?.toLong()
                         )
                     } catch (_: Exception) {
                         null
                     }
                 }.sortedBy { it.expiryDate }
+                val (activeVd, trashedVd) = allVDocs.partition { it.deletedAt == null }
+                _vehicleDocs.value = activeVd
+                updateTrashForModule("vehicle_doc", trashedVd.map {
+                    TrashEntryItem(
+                        id = it.id, moduleKey = "vehicle_doc", moduleLabel = "Vehicle Doc",
+                        title = it.title, subtitle = "${it.docType} • Exp ${it.expiryDate}",
+                        amount = null, deletedAt = it.deletedAt ?: 0L,
+                        storageFileName = it.localFileName, storageModule = "vehicle_docs"
+                    )
+                })
                 val pending = countPendingWrites(snapshot)
                 updatePendingWrites("vehicle_docs", pending, snapshot.metadata.isFromCache)
             }
@@ -1027,10 +1250,20 @@ class FirestoreSyncManager(
         startEnterpriseAndFeatureListeners(uid)
         // 16. v4.3 Part 2 Listeners (Trip Wallets, Shopping Checklists, Utility & Solar Meters)
         startV43Listeners(uid)
+        // 17. v4.4 Part C Listeners (Custom Categories, Auto-Category Rules, Cash Tallies & App Health)
+        startPartCListeners(uid)
         } catch (t: Throwable) {
             StartupSafety.recordException(TAG, "Failed while attaching Firestore snapshot listeners", t)
             _isCloudConnected.value = false
         }
+    }
+
+    private fun computeNextRunDate(dayOfMonth: Int, fromCal: Calendar = Calendar.getInstance()): String {
+        val nextCal = (fromCal.clone() as Calendar).apply {
+            add(Calendar.MONTH, 1)
+            set(Calendar.DAY_OF_MONTH, dayOfMonth.coerceIn(1, 28))
+        }
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(nextCal.time)
     }
 
     private fun checkAndAutoPostDueRecurring(entries: List<RecurringEntry>) {
@@ -1040,17 +1273,33 @@ class FirestoreSyncManager(
         val todayDay = cal.get(Calendar.DAY_OF_MONTH)
         val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
 
-        val dueEntries = entries.filter {
-            it.isActive && it.amount > 0.0 && it.dayOfMonth <= todayDay && it.lastPostedMonth != currentYm
+        val dueEntries = entries.filter { entry ->
+            val pastEndDate = entry.endDate.isNotBlank() && todayStr > entry.endDate
+            val reachedMax = entry.maxOccurrences > 0 && entry.occurrencesPosted >= entry.maxOccurrences
+            val skippedThisMonth = currentYm in entry.skippedMonths
+            entry.isActive && !entry.isPaused && !pastEndDate && !reachedMax && !skippedThisMonth &&
+                entry.amount > 0.0 && entry.dayOfMonth <= todayDay && entry.lastPostedMonth != currentYm
         }
         if (dueEntries.isEmpty()) return
 
         syncScope.launch {
             for (entry in dueEntries) {
-                val guardKey = "${uid}_${entry.id}_$currentYm"
+                val guardKey = "${uid}_${entry.id}_${currentYm}_${if (entry.isVariableAmount) "var" else "fix"}"
                 synchronized(autoPostedRecurringKeys) {
                     if (autoPostedRecurringKeys.contains(guardKey)) return@launch
                     autoPostedRecurringKeys.add(guardKey)
+                }
+                if (entry.isVariableAmount) {
+                    NotificationHelper.notifyVariableRecurringPrompt(
+                        appContext,
+                        recId = entry.id,
+                        title = entry.title,
+                        estimatedAmount = entry.amount,
+                        type = entry.type,
+                        account = entry.account,
+                        ym = currentYm
+                    )
+                    continue
                 }
                 val tx = TransactionEntity(
                     id = "rec_${entry.id}_$currentYm",
@@ -1067,7 +1316,16 @@ class FirestoreSyncManager(
                     timestamp = System.currentTimeMillis()
                 )
                 uploadTransaction(tx)
-                uploadRecurringEntry(entry.copy(lastPostedMonth = currentYm))
+                val nextPosted = entry.occurrencesPosted + 1
+                val shouldDeactivate = entry.maxOccurrences > 0 && nextPosted >= entry.maxOccurrences
+                uploadRecurringEntry(
+                    entry.copy(
+                        lastPostedMonth = currentYm,
+                        occurrencesPosted = nextPosted,
+                        isActive = if (shouldDeactivate) false else entry.isActive,
+                        nextRunDate = computeNextRunDate(entry.dayOfMonth, cal)
+                    )
+                )
                 NotificationHelper.notifyRecurringPosted(appContext, entry.title, entry.amount, entry.type, recId = entry.id, ym = currentYm)
             }
         }
@@ -1077,8 +1335,13 @@ class FirestoreSyncManager(
         val cal = Calendar.getInstance()
         val currentYm = String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
         val todayDay = cal.get(Calendar.DAY_OF_MONTH)
-        val due = _recurringEntries.value.filter {
-            it.isActive && it.amount > 0.0 && it.dayOfMonth <= todayDay && it.lastPostedMonth != currentYm
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+        val due = _recurringEntries.value.filter { entry ->
+            val pastEndDate = entry.endDate.isNotBlank() && todayStr > entry.endDate
+            val reachedMax = entry.maxOccurrences > 0 && entry.occurrencesPosted >= entry.maxOccurrences
+            val skippedThisMonth = currentYm in entry.skippedMonths
+            entry.isActive && !entry.isPaused && !pastEndDate && !reachedMax && !skippedThisMonth &&
+                entry.amount > 0.0 && entry.dayOfMonth <= todayDay && entry.lastPostedMonth != currentYm
         }
         if (due.isNotEmpty()) {
             checkAndAutoPostDueRecurring(due)
@@ -1150,6 +1413,7 @@ class FirestoreSyncManager(
         vehicleDocsListener?.remove()
         vehicleDocsListener = null
         stopV43Listeners()
+        stopPartCListeners()
         stopEnterpriseAndFeatureListeners()
     }
 
@@ -1185,6 +1449,13 @@ class FirestoreSyncManager(
         _byajEntries.value = emptyList()
         _sinkingFunds.value = emptyList()
         _medicalBills.value = emptyList()
+        _vehicleMaintenanceLogs.value = emptyList()
+        _customCategories.value = emptyList()
+        _categoryRules.value = emptyList()
+        _cashTallies.value = emptyList()
+        _trashedTransactions.value = emptyList()
+        trashByModule.clear()
+        _trashItems.value = emptyList()
         _currentUserProfile.value = UserSubscriptionProfile()
         _allUsersForAdmin.value = emptyList()
         _pendingFamilyInvites.value = emptyList()

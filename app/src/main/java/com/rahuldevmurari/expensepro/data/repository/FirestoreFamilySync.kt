@@ -66,7 +66,10 @@ internal fun parseFamilyGroupDoc(doc: DocumentSnapshot): FamilyGroup? {
             ownerEmail = ownerEmail,
             memberUids = memberUids,
             members = members,
-            createdAt = createdAt
+            createdAt = createdAt,
+            editDeletePolicy = doc.getString("editDeletePolicy")?.takeIf { it == "CREATOR_ONLY" || it == "ALL_MEMBERS" } ?: "ALL_MEMBERS",
+            lastSettledMonth = doc.getString("lastSettledMonth").orEmpty(),
+            lastSettledNote = doc.getString("lastSettledNote").orEmpty()
         )
     } catch (t: Throwable) {
         Log.w("FirestoreFamilySync", "Error parsing FamilyGroup: ${t.message}")
@@ -543,6 +546,9 @@ fun FirestoreSyncManager.acceptFamilyInviteAtomic(
                 "ownerEmail" to (groupSnap.getString("ownerEmail") ?: invite.fromEmail),
                 "memberUids" to existingUids,
                 "members" to existingMembers,
+                "editDeletePolicy" to (groupSnap.getString("editDeletePolicy") ?: "ALL_MEMBERS"),
+                "lastSettledMonth" to (groupSnap.getString("lastSettledMonth").orEmpty()),
+                "lastSettledNote" to (groupSnap.getString("lastSettledNote").orEmpty()),
                 "createdAt" to ((groupSnap.get("createdAt") as? Number)?.toLong() ?: invite.createdAt),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -674,6 +680,9 @@ fun FirestoreSyncManager.leaveCurrentFamilyGroup(onResult: (Boolean, String) -> 
                         "ownerEmail" to (snap.getString("ownerEmail").orEmpty()),
                         "memberUids" to uids,
                         "members" to members,
+                        "editDeletePolicy" to (snap.getString("editDeletePolicy") ?: "ALL_MEMBERS"),
+                        "lastSettledMonth" to (snap.getString("lastSettledMonth").orEmpty()),
+                        "lastSettledNote" to (snap.getString("lastSettledNote").orEmpty()),
                         "createdAt" to ((snap.get("createdAt") as? Number)?.toLong() ?: System.currentTimeMillis()),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -690,6 +699,9 @@ fun FirestoreSyncManager.leaveCurrentFamilyGroup(onResult: (Boolean, String) -> 
                         "ownerEmail" to (snap.getString("ownerEmail").orEmpty()),
                         "memberUids" to uids,
                         "members" to members,
+                        "editDeletePolicy" to (snap.getString("editDeletePolicy") ?: "ALL_MEMBERS"),
+                        "lastSettledMonth" to (snap.getString("lastSettledMonth").orEmpty()),
+                        "lastSettledNote" to (snap.getString("lastSettledNote").orEmpty()),
                         "createdAt" to ((snap.get("createdAt") as? Number)?.toLong() ?: System.currentTimeMillis()),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -756,6 +768,9 @@ fun FirestoreSyncManager.removeMemberFromFamilyGroupByUid(
         "ownerEmail" to group.ownerEmail,
         "memberUids" to updatedUids,
         "members" to updatedMembers,
+        "editDeletePolicy" to group.editDeletePolicy,
+        "lastSettledMonth" to group.lastSettledMonth,
+        "lastSettledNote" to group.lastSettledNote,
         "createdAt" to group.createdAt,
         "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -790,6 +805,9 @@ fun FirestoreSyncManager.renameFamilyGroupInCloud(
         "members" to group.members.map { m ->
             mapOf("uid" to m.uid, "name" to m.name, "email" to m.email, "role" to m.role, "joinedAt" to m.joinedAt)
         },
+        "editDeletePolicy" to group.editDeletePolicy,
+        "lastSettledMonth" to group.lastSettledMonth,
+        "lastSettledNote" to group.lastSettledNote,
         "createdAt" to group.createdAt,
         "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -801,6 +819,82 @@ fun FirestoreSyncManager.renameFamilyGroupInCloud(
         .addOnFailureListener { e ->
             handleFirestoreError(e, OperationType.WRITE, groupRef.path)
             onResult(false, e.message ?: "Rename failed")
+        }
+}
+
+fun FirestoreSyncManager.updateFamilyGroupPolicyInCloud(
+    policy: String,
+    onResult: (Boolean, String) -> Unit = { _, _ -> }
+) {
+    val firestore = db ?: return
+    val currentUser = auth?.currentUser ?: return
+    val group = _activeFamilyGroup.value ?: return
+    if (group.ownerUid != currentUser.uid) {
+        onResult(false, "Only group owner can change permission policy")
+        return
+    }
+    val safePolicy = if (policy == "CREATOR_ONLY") "CREATOR_ONLY" else "ALL_MEMBERS"
+    val groupRef = firestore.collection("family_groups").document(group.groupId)
+    val payload = hashMapOf<String, Any>(
+        "groupId" to group.groupId,
+        "name" to group.name,
+        "ownerUid" to group.ownerUid,
+        "ownerName" to group.ownerName,
+        "ownerEmail" to group.ownerEmail,
+        "memberUids" to group.memberUids,
+        "members" to group.members.map { m ->
+            mapOf("uid" to m.uid, "name" to m.name, "email" to m.email, "role" to m.role, "joinedAt" to m.joinedAt)
+        },
+        "editDeletePolicy" to safePolicy,
+        "lastSettledMonth" to group.lastSettledMonth,
+        "lastSettledNote" to group.lastSettledNote,
+        "createdAt" to group.createdAt,
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+    groupRef.set(payload)
+        .addOnSuccessListener {
+            markCloudSyncedNow()
+            onResult(true, "Permission policy updated")
+        }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.WRITE, groupRef.path)
+            onResult(false, e.message ?: "Update failed")
+        }
+}
+
+fun FirestoreSyncManager.recordFamilyMonthSettlementInCloud(
+    yearMonth: String,
+    note: String,
+    onResult: (Boolean, String) -> Unit = { _, _ -> }
+) {
+    val firestore = db ?: return
+    if (auth?.currentUser == null) return
+    val group = _activeFamilyGroup.value ?: return
+    val groupRef = firestore.collection("family_groups").document(group.groupId)
+    val payload = hashMapOf<String, Any>(
+        "groupId" to group.groupId,
+        "name" to group.name,
+        "ownerUid" to group.ownerUid,
+        "ownerName" to group.ownerName,
+        "ownerEmail" to group.ownerEmail,
+        "memberUids" to group.memberUids,
+        "members" to group.members.map { m ->
+            mapOf("uid" to m.uid, "name" to m.name, "email" to m.email, "role" to m.role, "joinedAt" to m.joinedAt)
+        },
+        "editDeletePolicy" to group.editDeletePolicy,
+        "lastSettledMonth" to yearMonth.take(20),
+        "lastSettledNote" to note.take(280),
+        "createdAt" to group.createdAt,
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+    groupRef.set(payload)
+        .addOnSuccessListener {
+            markCloudSyncedNow()
+            onResult(true, "Month settled")
+        }
+        .addOnFailureListener { e ->
+            handleFirestoreError(e, OperationType.WRITE, groupRef.path)
+            onResult(false, e.message ?: "Settlement failed")
         }
 }
 

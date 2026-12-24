@@ -14,15 +14,23 @@ import com.rahuldevmurari.expensepro.data.model.AppSubscriptionConfig
 import com.rahuldevmurari.expensepro.data.model.BillSplitEntity
 import com.rahuldevmurari.expensepro.data.model.BudgetEntity
 import com.rahuldevmurari.expensepro.data.model.ByajEntry
+import com.rahuldevmurari.expensepro.data.model.AdminPushTestRequest
+import com.rahuldevmurari.expensepro.data.model.CashTallySnapshot
 import com.rahuldevmurari.expensepro.data.model.CategoryComparisonDiff
+import com.rahuldevmurari.expensepro.data.model.CategoryRuleEntity
 import com.rahuldevmurari.expensepro.data.model.CategorySplit
 import com.rahuldevmurari.expensepro.data.model.CreditCardBill
+import com.rahuldevmurari.expensepro.data.model.CustomCategoryEntity
 import com.rahuldevmurari.expensepro.data.model.FamilyGroup
+import com.rahuldevmurari.expensepro.data.model.TrashEntryItem
 import com.rahuldevmurari.expensepro.data.model.FamilyInvite
 import com.rahuldevmurari.expensepro.data.model.FeatureKeys
 import com.rahuldevmurari.expensepro.data.model.FuelLog
 import com.rahuldevmurari.expensepro.data.model.InvestmentItem
+import com.rahuldevmurari.expensepro.data.model.LoanCatalog
 import com.rahuldevmurari.expensepro.data.model.LoanEntity
+import com.rahuldevmurari.expensepro.data.model.LoanHistoryEntry
+import com.rahuldevmurari.expensepro.data.model.LoanRateChangeEntry
 import com.rahuldevmurari.expensepro.data.model.MedicalBillItem
 import com.rahuldevmurari.expensepro.data.model.MonthComparisonPoint
 import com.rahuldevmurari.expensepro.data.model.PaymentRecord
@@ -30,6 +38,7 @@ import com.rahuldevmurari.expensepro.data.model.PaymentRequest
 import com.rahuldevmurari.expensepro.data.model.QuickTemplate
 import com.rahuldevmurari.expensepro.data.model.RecurringEntry
 import com.rahuldevmurari.expensepro.data.model.RefundWatchlistItem
+import com.rahuldevmurari.expensepro.data.model.RewardPointEntry
 import com.rahuldevmurari.expensepro.data.model.SavingsGoal
 import com.rahuldevmurari.expensepro.data.model.ShoppingListEntity
 import com.rahuldevmurari.expensepro.data.model.SinkingFundItem
@@ -40,6 +49,7 @@ import com.rahuldevmurari.expensepro.data.model.UdhaarEntry
 import com.rahuldevmurari.expensepro.data.model.UdhaarPaymentRecord
 import com.rahuldevmurari.expensepro.data.model.UpcomingEntity
 import com.rahuldevmurari.expensepro.data.model.UserSubscriptionProfile
+import com.rahuldevmurari.expensepro.data.model.VehicleMaintenanceLog
 import com.rahuldevmurari.expensepro.data.model.UtilityMeterReading
 import com.rahuldevmurari.expensepro.data.model.VehicleDocument
 import com.rahuldevmurari.expensepro.data.model.WarrantyItem
@@ -76,8 +86,25 @@ import androidx.compose.runtime.Immutable
 import com.rahuldevmurari.expensepro.util.FormatUtils
 
 @Immutable
+data class TrueNetWorthBreakdown(
+    val liquidAccountsAndCash: Double = 0.0,
+    val investmentsValue: Double = 0.0,
+    val gullakSaved: Double = 0.0,
+    val receivableUdhaarByaj: Double = 0.0,
+    val pendingRefunds: Double = 0.0,
+    val totalAssets: Double = 0.0,
+    val loansRemainingPrincipal: Double = 0.0,
+    val creditCardDues: Double = 0.0,
+    val payableUdhaarByaj: Double = 0.0,
+    val totalLiabilities: Double = 0.0,
+    val trueNetWorth: Double = 0.0
+)
+
+@Immutable
 data class MonthlyMetrics(
     val totalNetWorth: Double = 0.0,
+    val trueNetWorth: Double = 0.0,
+    val trueNetWorthBreakdown: TrueNetWorthBreakdown = TrueNetWorthBreakdown(),
     val balanceAccount: Double = 0.0,
     val balanceCash: Double = 0.0,
     val balanceCreditCard: Double = 0.0,
@@ -102,7 +129,8 @@ data class MonthlyMetrics(
     val prevYearExpense: Double = 0.0,
     val prevMonthCategoryTotals: Map<String, Double> = emptyMap(),
     val categoryComparisons: List<CategoryComparisonDiff> = emptyList(),
-    val recentFiveTransactions: List<TransactionEntity> = emptyList()
+    val recentFiveTransactions: List<TransactionEntity> = emptyList(),
+    val scopeExpenseTotals: Map<String, Double> = emptyMap()
 )
 
 class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() {
@@ -199,6 +227,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     private val _isBalanceHidden = MutableStateFlow(true)
     val isBalanceHidden: StateFlow<Boolean> = _isBalanceHidden.asStateFlow()
 
+    private val _netWorthMode = MutableStateFlow("LIQUID") // "LIQUID" or "TRUE"
+    val netWorthMode: StateFlow<String> = _netWorthMode.asStateFlow()
+
     private val _filterCalendar = MutableStateFlow(Calendar.getInstance())
     val filterCalendar: StateFlow<Calendar> = _filterCalendar.asStateFlow()
 
@@ -257,7 +288,22 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     val byajEntries: StateFlow<List<ByajEntry>> = repository.byajEntries
     val sinkingFunds: StateFlow<List<SinkingFundItem>> = repository.sinkingFunds
     val medicalBills: StateFlow<List<MedicalBillItem>> = repository.medicalBills
+    val vehicleMaintenanceLogs: StateFlow<List<VehicleMaintenanceLog>> = repository.vehicleMaintenanceLogs
+    val customCategories: StateFlow<List<CustomCategoryEntity>> = repository.customCategories
+    val categoryRules: StateFlow<List<CategoryRuleEntity>> = repository.categoryRules
+    val cashTallies: StateFlow<List<CashTallySnapshot>> = repository.cashTallies
+    val trashItems: StateFlow<List<TrashEntryItem>> = repository.trashItems
     val lowBalanceThreshold: StateFlow<Double> = repository.lowBalanceThreshold
+
+    private val _recentsPrivacyBlurEnabled = MutableStateFlow(repository.isRecentsPrivacyBlurEnabled())
+    val recentsPrivacyBlurEnabled: StateFlow<Boolean> = _recentsPrivacyBlurEnabled.asStateFlow()
+
+    private val _biometricLockTimeoutMs = MutableStateFlow(repository.getBiometricLockTimeoutMs())
+    val biometricLockTimeoutMs: StateFlow<Long> = _biometricLockTimeoutMs.asStateFlow()
+
+    // One-shot undo banner trigger when any primary item is moved to Trash
+    private val _lastSoftDeleted = MutableStateFlow<Pair<String, String>?>(null) // moduleKey to id
+    val lastSoftDeleted: StateFlow<Pair<String, String>?> = _lastSoftDeleted.asStateFlow()
 
     private val _isGlobalSearchOpen = MutableStateFlow(false)
     val isGlobalSearchOpen: StateFlow<Boolean> = _isGlobalSearchOpen.asStateFlow()
@@ -297,13 +343,61 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     private val _selectedDayForTx = MutableStateFlow<Int?>(null)
     val selectedDayForTx: StateFlow<Int?> = _selectedDayForTx.asStateFlow()
 
-    // Computed Monthly Metrics + Comparison + Safe-to-Spend
+    private val netWorthAssetFlow = combine(
+        investments,
+        savingsGoals,
+        udhaarList,
+        byajEntries,
+        refundWatchlist
+    ) { invList, goalsList, udList, bjList, rfList ->
+        val todayIso = MoneyAndDateUtils.todayIsoString()
+        val invValue = invList.sumOf { item ->
+            runCatching { SmartFoldersHelper.calculateInvestmentProjection(item).currentValue }.getOrDefault(item.manualCurrentValue ?: item.principalAmount)
+        }
+        val gullakTotal = goalsList.sumOf { it.savedAmount.coerceAtLeast(0.0) }
+        val udhaarRecv = udList.filter { !it.isSettled && it.type.equals("GAVE", ignoreCase = true) }
+            .sumOf { (if (it.remainingAmount > 0.0 || it.paidAmount > 0.0) it.remainingAmount else it.amount).coerceAtLeast(0.0) }
+        val udhaarPay = udList.filter { !it.isSettled && !it.type.equals("GAVE", ignoreCase = true) }
+            .sumOf { (if (it.remainingAmount > 0.0 || it.paidAmount > 0.0) it.remainingAmount else it.amount).coerceAtLeast(0.0) }
+        var byajRecv = 0.0
+        var byajPay = 0.0
+        bjList.forEach { entry ->
+            val dueToday = runCatching {
+                com.rahuldevmurari.expensepro.util.ByajCalculator.calculate(entry, todayIso).totalDueToday
+            }.getOrDefault(entry.principalAmount).coerceAtLeast(0.0)
+            if (entry.direction.equals("GIVEN", ignoreCase = true)) byajRecv += dueToday else byajPay += dueToday
+        }
+        val pendingRef = rfList.filter { it.status.equals("Pending", ignoreCase = true) }
+            .sumOf { (it.amount - it.receivedAmount).coerceAtLeast(0.0) }
+        doubleArrayOf(invValue, gullakTotal, udhaarRecv + byajRecv, pendingRef, udhaarPay + byajPay)
+    }.flowOn(Dispatchers.Default)
+
+    private val netWorthLiabilityFlow = combine(
+        netWorthAssetFlow,
+        loans,
+        creditCardBills
+    ) { assetArr, loanList, ccList ->
+        val loansRem = loanList.filter { !it.isClosed }.sumOf { it.effectiveRemainingPrincipal }
+        val ccDues = ccList.sumOf { it.billAmount.coerceAtLeast(0.0) + (it.unbilledSpend ?: 0.0).coerceAtLeast(0.0) }
+        doubleArrayOf(
+            assetArr[0], // investmentsValue
+            assetArr[1], // gullakSaved
+            assetArr[2], // receivableUdhaarByaj
+            assetArr[3], // pendingRefunds
+            loansRem,    // loansRemainingPrincipal
+            ccDues,      // creditCardDues
+            assetArr[4]  // payableUdhaarByaj
+        )
+    }.flowOn(Dispatchers.Default)
+
+    // Computed Monthly Metrics + Comparison + Safe-to-Spend + True Net Worth (off main thread)
     val metrics: StateFlow<MonthlyMetrics> = combine(
         transactions,
         filterCalendar,
         budgets,
-        monthlySpendLimit
-    ) { txList, cal, budgetList, customSpendLimit ->
+        monthlySpendLimit,
+        netWorthLiabilityFlow
+    ) { txList, cal, budgetList, customSpendLimit, nwArr ->
         val targetMonth = cal.get(Calendar.MONTH) // 0-indexed
         val targetYear = cal.get(Calendar.YEAR)
 
@@ -335,6 +429,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         val catMap = mutableMapOf<String, Double>()
         val prevCatMap = mutableMapOf<String, Double>()
         val merchantMap = mutableMapOf<String, Double>()
+        val scopeMap = mutableMapOf("personal" to 0.0, "family" to 0.0, "business" to 0.0)
 
         val sixMonthsList = mutableListOf<Pair<String, String>>()
         for (i in 5 downTo 0) {
@@ -351,22 +446,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
         txList.forEach { tx ->
             val amt = tx.amount
-            when (tx.type) {
-                "Income" -> {
-                    when (tx.account) {
-                        "Cash" -> totalCash += amt
-                        "Credit Card" -> totalCC += amt
-                        else -> totalBank += amt
-                    }
-                }
-                "Expense" -> {
-                    when (tx.account) {
-                        "Cash" -> totalCash -= amt
-                        "Credit Card" -> totalCC -= amt
-                        else -> totalBank -= amt
-                    }
-                }
-                "Transfer" -> {
+            val isTransfer = tx.isTransferEntry
+            when {
+                isTransfer -> {
                     val parts = tx.account.split("->", "→").map { it.trim() }
                     val fromAcc = parts.getOrNull(0)?.ifBlank { "Bank" } ?: "Bank"
                     val toAcc = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: run {
@@ -389,24 +471,36 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
                         else -> totalBank += amt
                     }
                 }
+                tx.type == "Income" -> {
+                    when (tx.account) {
+                        "Cash" -> totalCash += amt
+                        "Credit Card" -> totalCC += amt
+                        else -> totalBank += amt
+                    }
+                }
+                tx.type == "Expense" -> {
+                    when (tx.account) {
+                        "Cash" -> totalCash -= amt
+                        "Credit Card" -> totalCC -= amt
+                        else -> totalBank -= amt
+                    }
+                }
             }
 
             val parsedDate = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.parseDateParts(tx.date)
             val txYear = parsedDate?.year
             val txMonth1 = parsedDate?.month
 
-            if (tx.type == "Expense" && (parsedDate?.toIsoString() == todayStr || tx.date == todayStr)) {
+            if (!isTransfer && tx.type == "Expense" && (parsedDate?.toIsoString() == todayStr || tx.date == todayStr)) {
                 todayOut += amt
             }
 
-            if (txYear != null && txMonth1 != null) {
+            if (!isTransfer && txYear != null && txMonth1 != null) {
                 val ymKey = String.format(Locale.US, "%04d-%02d", txYear, txMonth1)
                 if (tx.type == "Income") {
                     monthIncomeMap[ymKey] = (monthIncomeMap[ymKey] ?: 0.0) + amt
                 } else if (tx.type == "Expense") {
                     monthExpenseMap[ymKey] = (monthExpenseMap[ymKey] ?: 0.0) + amt
-                }
-                if (tx.type == "Expense") {
                     if (txYear == targetYear) curYearOut += amt
                     if (txYear == targetYear - 1) prevYearOut += amt
                 }
@@ -420,7 +514,7 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
                 tx.date, prevYear, prevMonth + 1, 0L
             )
 
-            if (matchesPrevMonth) {
+            if (matchesPrevMonth && !isTransfer) {
                 if (tx.type == "Income") prevMonthIn += amt
                 else if (tx.type == "Expense") {
                     prevMonthOut += amt
@@ -439,22 +533,26 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
             if (matchesMonth) {
                 monthTxs.add(tx)
-                if (tx.type == "Income") {
-                    if (tx.account == "Cash") mInCash += amt else mInAcc += amt
-                } else if (tx.type == "Expense") {
-                    if (tx.account == "Cash") mOutCash += amt else mOutAcc += amt
-                    val splits = tx.categorySplits
-                    if (!splits.isNullOrEmpty()) {
-                        splits.forEach { sp ->
-                            if (sp.amount > 0.0) {
-                                catMap[sp.category] = (catMap[sp.category] ?: 0.0) + sp.amount
+                if (!isTransfer) {
+                    if (tx.type == "Income") {
+                        if (tx.account == "Cash") mInCash += amt else mInAcc += amt
+                    } else if (tx.type == "Expense") {
+                        if (tx.account == "Cash") mOutCash += amt else mOutAcc += amt
+                        val sc = tx.canonicalScope
+                        scopeMap[sc] = (scopeMap[sc] ?: 0.0) + amt
+                        val splits = tx.categorySplits
+                        if (!splits.isNullOrEmpty()) {
+                            splits.forEach { sp ->
+                                if (sp.amount > 0.0) {
+                                    catMap[sp.category] = (catMap[sp.category] ?: 0.0) + sp.amount
+                                }
                             }
+                        } else {
+                            catMap[tx.category] = (catMap[tx.category] ?: 0.0) + amt
                         }
-                    } else {
-                        catMap[tx.category] = (catMap[tx.category] ?: 0.0) + amt
-                    }
-                    if (tx.note.isNotBlank()) {
-                        merchantMap[tx.note] = (merchantMap[tx.note] ?: 0.0) + amt
+                        if (tx.note.isNotBlank()) {
+                            merchantMap[tx.note] = (merchantMap[tx.note] ?: 0.0) + amt
+                        }
                     }
                 }
             }
@@ -472,6 +570,30 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         val totalMonthExpense = mOutAcc + mOutCash
         val netSaved = (mInAcc + mInCash) - totalMonthExpense
         val netWorth = totalBank + totalCash + totalCC
+
+        val invVal = nwArr[0]
+        val gullakVal = nwArr[1]
+        val recvVal = nwArr[2]
+        val refVal = nwArr[3]
+        val loansRem = nwArr[4]
+        val ccDues = nwArr[5]
+        val payVal = nwArr[6]
+        val totalAssets = MoneyAndDateUtils.roundTo2(netWorth + invVal + gullakVal + recvVal + refVal)
+        val totalLiabilities = MoneyAndDateUtils.roundTo2(loansRem + ccDues + payVal)
+        val trueNw = MoneyAndDateUtils.roundTo2(totalAssets - totalLiabilities)
+        val nwBreakdown = TrueNetWorthBreakdown(
+            liquidAccountsAndCash = MoneyAndDateUtils.roundTo2(netWorth),
+            investmentsValue = MoneyAndDateUtils.roundTo2(invVal),
+            gullakSaved = MoneyAndDateUtils.roundTo2(gullakVal),
+            receivableUdhaarByaj = MoneyAndDateUtils.roundTo2(recvVal),
+            pendingRefunds = MoneyAndDateUtils.roundTo2(refVal),
+            totalAssets = totalAssets,
+            loansRemainingPrincipal = MoneyAndDateUtils.roundTo2(loansRem),
+            creditCardDues = MoneyAndDateUtils.roundTo2(ccDues),
+            payableUdhaarByaj = MoneyAndDateUtils.roundTo2(payVal),
+            totalLiabilities = totalLiabilities,
+            trueNetWorth = trueNw
+        )
 
         val targetYm = String.format(Locale.US, "%04d-%02d", targetYear, targetMonth + 1)
         val sumOfMonthBudgets = budgetList.filter { it.budgetMonth == targetYm }.sumOf { it.limit }
@@ -514,6 +636,8 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         val sortedMonthTxs = com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(monthTxs)
         MonthlyMetrics(
             totalNetWorth = netWorth,
+            trueNetWorth = trueNw,
+            trueNetWorthBreakdown = nwBreakdown,
             balanceAccount = totalBank + totalCC,
             balanceCash = totalCash,
             balanceCreditCard = totalCC,
@@ -538,7 +662,8 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             prevYearExpense = prevYearOut,
             prevMonthCategoryTotals = prevCatMap,
             categoryComparisons = catComparisons,
-            recentFiveTransactions = sortedMonthTxs.take(5)
+            recentFiveTransactions = sortedMonthTxs.take(5),
+            scopeExpenseTotals = scopeMap
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, MonthlyMetrics())
@@ -606,10 +731,10 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     }
 
     fun toggleTransactionScope(tx: TransactionEntity) {
-        val isCurrentlyShared = tx.scope.equals("shared", ignoreCase = true) || tx.scope.equals("family", ignoreCase = true)
+        val isCurrentlyShared = tx.isFamilyScope
         val nextScope = if (isCurrentlyShared) "personal" else "family"
         val updatedRemarks = if (!isCurrentlyShared && tx.remarks.isBlank()) userName.value else tx.remarks
-        repository.updateTransaction(tx.copy(scope = nextScope, remarks = updatedRemarks))
+        repository.updateTransaction(tx.copy(scope = nextScope, isFamilyShared = nextScope == "family", remarks = updatedRemarks))
     }
 
     fun toggleTheme() {
@@ -624,6 +749,10 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
     fun hideBalance() {
         _isBalanceHidden.value = true
+    }
+
+    fun setNetWorthMode(mode: String) {
+        _netWorthMode.value = if (mode.equals("TRUE", ignoreCase = true)) "TRUE" else "LIQUID"
     }
 
     fun changeMonth(offset: Int) {
@@ -703,8 +832,12 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
     ) {
         _editingTransaction.value = tx
         _prefilledDateForTx.value = prefilledDate
-        val normalizedScope = if (prefilledScope.equals("shared", ignoreCase = true)) "family" else prefilledScope
-        _prefilledScopeForTx.value = tx?.scope ?: normalizedScope
+        val normalizedScope = when {
+            prefilledScope.equals("business", ignoreCase = true) -> "business"
+            prefilledScope.equals("shared", ignoreCase = true) || prefilledScope.equals("family", ignoreCase = true) -> "family"
+            else -> "personal"
+        }
+        _prefilledScopeForTx.value = tx?.canonicalScope ?: normalizedScope
         _prefilledAmountForTx.value = if (tx == null) prefilledAmount else null
         _prefilledNoteForTx.value = if (tx == null) prefilledNote else null
         _prefilledTypeForTx.value = if (tx == null) prefilledType else null
@@ -925,7 +1058,13 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         receiptLocalFileName: String = "",
         receiptCloudUrl: String = "",
         tripId: String? = null,
-        categorySplits: List<CategorySplit>? = null
+        categorySplits: List<CategorySplit>? = null,
+        isInternalTransfer: Boolean = false,
+        paidByMember: String = "",
+        splitBetweenMembers: List<String>? = null,
+        splitMode: String = "EQUAL",
+        exactMemberShares: Map<String, Double>? = null,
+        subcategory: String? = null
     ) {
         if (MoneyAndDateUtils.isFutureIsoDate(date)) {
             val ctx = repository.appContext
@@ -944,12 +1083,17 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         val finalId = id ?: ("tx_" + nowMs)
         val existingTx = _editingTransaction.value?.takeIf { it.id == id }
         val preservedTimestamp = existingTx?.timestamp ?: nowMs
-        val isFamilyScope = scope.equals("family", ignoreCase = true) || scope.equals("shared", ignoreCase = true)
-        val normalizedScope = if (isFamilyScope) "family" else "personal"
+        val normalizedScope = when {
+            scope.equals("business", ignoreCase = true) -> "business"
+            scope.equals("family", ignoreCase = true) || scope.equals("shared", ignoreCase = true) -> "family"
+            else -> "personal"
+        }
+        val isFamilyScope = normalizedScope == "family"
         val finalRemarks = if (isFamilyScope && remarks.isBlank()) userName.value else remarks
         val finalReceiptLocal = receiptLocalFileName.ifBlank { existingTx?.receiptLocalFileName.orEmpty() }
         val finalReceiptCloud = receiptCloudUrl.ifBlank { existingTx?.receiptCloudUrl.orEmpty() }
         val cleanSplits = categorySplits?.filter { it.category.isNotBlank() && it.amount > 0.0 }?.takeIf { it.size >= 2 }
+        val effectiveIsTransfer = isInternalTransfer || type.equals("Transfer", ignoreCase = true)
         val tx = TransactionEntity(
             id = finalId,
             amount = amount,
@@ -966,7 +1110,15 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             receiptLocalFileName = finalReceiptLocal,
             receiptCloudUrl = finalReceiptCloud,
             tripId = tripId?.takeIf { it.isNotBlank() },
-            categorySplits = if (type == "Expense") cleanSplits else null
+            categorySplits = if (type == "Expense" && !effectiveIsTransfer) cleanSplits else null,
+            isInternalTransfer = effectiveIsTransfer,
+            isFamilyShared = isFamilyScope,
+            paidByMember = paidByMember.trim(),
+            splitBetweenMembers = splitBetweenMembers?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() },
+            splitMode = if (splitMode.equals("EXACT", ignoreCase = true)) "EXACT" else "EQUAL",
+            exactMemberShares = exactMemberShares?.filter { it.key.isNotBlank() && it.value > 0.0 }?.takeIf { it.isNotEmpty() },
+            subcategory = subcategory?.trim()?.takeIf { it.isNotBlank() },
+            isReconciled = existingTx?.isReconciled ?: false
         )
         repository.insertTransaction(tx)
         if (finalReceiptLocal.isNotBlank()) {
@@ -1042,27 +1194,42 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
     private fun triggerInstantExpenseAlerts(tx: TransactionEntity) {
         val ctx = repository.appContext ?: return
-        if (tx.type != "Expense") return
+        if (tx.isTransferEntry || tx.type != "Expense") return
 
         // 1. High Expense Alert
         NotificationHelper.notifyHighExpense(ctx, tx.amount, tx.category, tx.note, txId = tx.id)
 
-        // 2. Budget 80% / 100% Instant Alert
+        // 2. Budget 80% / 100% Monthly Threshold Alert (deduplicated once per category per month)
         val txYm = tx.date.take(7)
-        val matchingBudget = budgets.value.firstOrNull {
-            it.category.equals(tx.category, ignoreCase = true) && it.budgetMonth == txYm
+        val categoriesToCheck = if (!tx.categorySplits.isNullOrEmpty()) {
+            tx.categorySplits.map { it.category }.distinct()
+        } else {
+            listOf(tx.category)
         }
-        if (matchingBudget != null && matchingBudget.limit > 0.0) {
-            val prevSpent = transactions.value
-                .filter { it.id != tx.id && it.type == "Expense" && it.category.equals(tx.category, ignoreCase = true) && it.date.startsWith(txYm) }
-                .sumOf { it.amount }
-            val newSpent = prevSpent + tx.amount
-            val prevPct = ((prevSpent / matchingBudget.limit) * 100).toInt()
-            val newPct = ((newSpent / matchingBudget.limit) * 100).toInt()
-            if (newPct >= 100 && prevPct < 100) {
-                NotificationHelper.notifyBudgetAlert(ctx, tx.category, newSpent, matchingBudget.limit, newPct)
-            } else if (newPct >= 80 && prevPct < 80) {
-                NotificationHelper.notifyBudgetAlert(ctx, tx.category, newSpent, matchingBudget.limit, newPct)
+        categoriesToCheck.forEach { cat ->
+            val matchingBudget = budgets.value.firstOrNull {
+                it.category.equals(cat, ignoreCase = true) && it.budgetMonth == txYm
+            }
+            if (matchingBudget != null && matchingBudget.limit > 0.0) {
+                val rollover = if (matchingBudget.rolloverEnabled) computeBudgetRollover(cat, txYm) else 0.0
+                val availableLimit = matchingBudget.limit + rollover
+                val prevSpent = transactions.value
+                    .filter { it.id != tx.id && !it.isTransferEntry && it.type == "Expense" && it.date.startsWith(txYm) }
+                    .sumOf { item ->
+                        if (!item.categorySplits.isNullOrEmpty()) {
+                            item.categorySplits.filter { it.category.equals(cat, ignoreCase = true) }.sumOf { it.amount }
+                        } else if (item.category.equals(cat, ignoreCase = true)) item.amount else 0.0
+                    }
+                val thisTxCatAmt = if (!tx.categorySplits.isNullOrEmpty()) {
+                    tx.categorySplits.filter { it.category.equals(cat, ignoreCase = true) }.sumOf { it.amount }
+                } else tx.amount
+                val newSpent = prevSpent + thisTxCatAmt
+                val newPct = if (availableLimit > 0.0) ((newSpent / availableLimit) * 100).toInt() else 0
+                if (newPct >= 100) {
+                    NotificationHelper.notifyBudgetThreshold(ctx, cat, newSpent, availableLimit, 100, txYm)
+                } else if (newPct >= 80) {
+                    NotificationHelper.notifyBudgetThreshold(ctx, cat, newSpent, availableLimit, 80, txYm)
+                }
             }
         }
 
@@ -1079,20 +1246,85 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
 
     fun deleteTransaction(id: String) {
         repository.deleteTransaction(id)
+        _lastSoftDeleted.value = "tx" to id
         repository.refreshHomeWidget()
     }
 
-    fun saveBudget(category: String, limit: Double) {
+    fun clearLastSoftDeleted() {
+        _lastSoftDeleted.value = null
+    }
+
+    fun undoLastSoftDelete() {
+        val pair = _lastSoftDeleted.value ?: return
+        repository.restoreFromTrash(pair.first, pair.second)
+        _lastSoftDeleted.value = null
+        repository.refreshHomeWidget()
+    }
+
+    fun toggleTransactionReconciled(id: String, reconciled: Boolean) {
+        repository.toggleTransactionReconciled(id, reconciled)
+    }
+
+    fun saveBudget(category: String, limit: Double, rolloverEnabled: Boolean = false) {
         val monthFormat = SimpleDateFormat("yyyy-MM", Locale.getDefault())
         val month = monthFormat.format(_filterCalendar.value.time)
         val budget = BudgetEntity(
             id = "bg_" + System.currentTimeMillis(),
             category = category,
             limit = limit,
-            budgetMonth = month
+            budgetMonth = month,
+            rolloverEnabled = rolloverEnabled
         )
         repository.insertBudget(budget)
         _isBudgetDialogOpen.value = false
+    }
+
+    fun toggleBudgetRollover(budget: BudgetEntity) {
+        repository.insertBudget(budget.copy(rolloverEnabled = !budget.rolloverEnabled))
+    }
+
+    /**
+     * Computes unused budget carried over from the immediately preceding month for a category.
+     */
+    fun computeBudgetRollover(category: String, targetYm: String): Double {
+        val parts = targetYm.split("-")
+        val y = parts.getOrNull(0)?.toIntOrNull() ?: return 0.0
+        val m = parts.getOrNull(1)?.toIntOrNull() ?: return 0.0
+        val prevCal = Calendar.getInstance().apply {
+            set(Calendar.YEAR, y)
+            set(Calendar.MONTH, m - 1)
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, -1)
+        }
+        val prevYm = String.format(Locale.US, "%04d-%02d", prevCal.get(Calendar.YEAR), prevCal.get(Calendar.MONTH) + 1)
+        val prevBudget = budgets.value.firstOrNull {
+            it.category.equals(category, ignoreCase = true) && it.budgetMonth == prevYm
+        } ?: return 0.0
+        val prevSpent = transactions.value
+            .filter { !it.isTransferEntry && it.type == "Expense" && it.date.startsWith(prevYm) }
+            .sumOf { item ->
+                if (!item.categorySplits.isNullOrEmpty()) {
+                    item.categorySplits.filter { it.category.equals(category, ignoreCase = true) }.sumOf { it.amount }
+                } else if (item.category.equals(category, ignoreCase = true)) item.amount else 0.0
+            }
+        return MoneyAndDateUtils.roundTo2((prevBudget.limit - prevSpent).coerceAtLeast(0.0))
+    }
+
+    fun mergeMerchants(variants: Set<String>, canonicalName: String): Int {
+        val cleanCanonical = canonicalName.trim()
+        if (cleanCanonical.isBlank() || variants.size < 2) return 0
+        val lowerVariants = variants.map { it.trim().lowercase(Locale.US) }.toSet()
+        var updatedCount = 0
+        transactions.value.forEach { tx ->
+            if (tx.note.trim().lowercase(Locale.US) in lowerVariants && tx.note.trim() != cleanCanonical) {
+                repository.updateTransaction(tx.copy(note = cleanCanonical))
+                updatedCount++
+            }
+        }
+        if (updatedCount > 0) {
+            notifyIfSavedOffline("Merged $updatedCount entries into $cleanCanonical")
+        }
+        return updatedCount
     }
 
     fun deleteBudget(id: String) {
@@ -1312,8 +1544,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         } else {
             "Flat principal reduction: ₹${MoneyAndDateUtils.formatEditableDecimal(principalPart)}"
         }
+        val txId = "tx_emi_${System.currentTimeMillis()}"
         val tx = TransactionEntity(
-            id = "tx_emi_${System.currentTimeMillis()}",
+            id = txId,
             amount = MoneyAndDateUtils.roundTo2(paidAmount),
             type = "Expense",
             category = "🏦 Loan / EMI",
@@ -1328,14 +1561,26 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         val nextRemaining = MoneyAndDateUtils.roundTo2((loan.effectiveRemainingPrincipal - principalPart).coerceAtLeast(0.0))
         val nextPaidCount = loan.paidEmis + 1
         val nextDue = if (loan.autoAdvanceMonthly) {
-            com.rahuldevmurari.expensepro.data.model.LoanCatalog.advanceLoanDateByOneMonth(oldDue, loan.emiDueDay)
+            LoanCatalog.advanceLoanDateByOneMonth(oldDue, loan.emiDueDay)
         } else {
             oldDue
         }
+        val historyEntry = LoanHistoryEntry(
+            id = "lh_${System.currentTimeMillis()}",
+            date = safeDate,
+            type = "EMI",
+            amount = MoneyAndDateUtils.roundTo2(paidAmount),
+            principalPortion = principalPart,
+            interestPortion = interestPart,
+            note = "EMI #$nextPaidCount",
+            account = paymentAccount.ifBlank { "Bank" },
+            txId = txId
+        )
         val updatedLoan = loan.copy(
             paidEmis = nextPaidCount,
             remainingPrincipal = nextRemaining,
-            nextDueDate = nextDue
+            nextDueDate = nextDue,
+            history = loan.history + historyEntry
         )
         repository.insertLoan(updatedLoan)
         repository.appContext?.let { ctx ->
@@ -1345,6 +1590,119 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             }
         }
         notifyIfSavedOffline("EMI Payment")
+    }
+
+    fun logLoanPartPrepayment(
+        loan: LoanEntity,
+        amount: Double,
+        dateIso: String,
+        account: String,
+        mode: String,
+        note: String
+    ) {
+        if (amount <= 0.0) return
+        val safeDate = MoneyAndDateUtils.clampToTodayIso(dateIso)
+        val oldDue = loan.effectiveNextDueDate
+        val (newPrincipal, newEmi, newTenure) = LoanCatalog.recalculateAfterPrepayment(loan, amount, mode)
+        val appliedPrincipal = MoneyAndDateUtils.roundTo2((loan.effectiveRemainingPrincipal - newPrincipal).coerceAtLeast(0.0))
+        val txId = "tx_prepay_${System.currentTimeMillis()}"
+        val tx = TransactionEntity(
+            id = txId,
+            amount = MoneyAndDateUtils.roundTo2(amount),
+            type = "Expense",
+            category = "🏦 Loan / EMI",
+            note = "${loan.name} Part-Prepayment",
+            account = account.ifBlank { "Bank" },
+            date = safeDate,
+            remarks = "$mode${if (note.isNotBlank()) " • $note" else ""}",
+            timestamp = System.currentTimeMillis()
+        )
+        repository.insertTransaction(tx)
+        val entry = LoanHistoryEntry(
+            id = "lh_pp_${System.currentTimeMillis()}",
+            date = safeDate,
+            type = "PREPAY",
+            amount = MoneyAndDateUtils.roundTo2(amount),
+            principalPortion = appliedPrincipal,
+            interestPortion = 0.0,
+            mode = mode,
+            note = note.trim().ifBlank { "Part-prepayment ($mode)" },
+            account = account.ifBlank { "Bank" },
+            txId = txId
+        )
+        val updatedLoan = loan.copy(
+            remainingPrincipal = newPrincipal,
+            emi = newEmi,
+            tenureMonths = newTenure,
+            history = loan.history + entry,
+            manualClosed = if (newPrincipal <= 0.01) true else loan.manualClosed
+        )
+        repository.insertLoan(updatedLoan)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelLoanEmiReminders(ctx, loan.id, oldDue)
+            if (updatedLoan.reminderEnabled && !updatedLoan.isClosed) {
+                ExpenseWorkScheduler.scheduleLoanEmiReminders(ctx, updatedLoan, oldDue)
+            }
+        }
+        notifyIfSavedOffline("Loan part-prepayment")
+    }
+
+    fun updateLoanInterestRate(
+        loan: LoanEntity,
+        newRatePercent: Double,
+        effectiveDateIso: String,
+        note: String
+    ) {
+        val cleanRate = newRatePercent.coerceIn(0.0, 60.0)
+        val safeDate = effectiveDateIso.ifBlank { MoneyAndDateUtils.todayIsoString() }
+        val entry = LoanRateChangeEntry(
+            id = "lr_${System.currentTimeMillis()}",
+            effectiveDate = safeDate,
+            oldRate = loan.interestRatePercent,
+            newRate = cleanRate,
+            note = note.trim()
+        )
+        val updated = loan.copy(
+            interestRatePercent = cleanRate,
+            rateHistory = loan.rateHistory + entry
+        )
+        repository.insertLoan(updated)
+        notifyIfSavedOffline("Loan interest rate")
+    }
+
+    fun markLoanClosedWithNoc(
+        loan: LoanEntity,
+        closed: Boolean,
+        nocLocalFileName: String = loan.nocLocalFileName,
+        nocMimeType: String = loan.nocMimeType
+    ) {
+        val updated = loan.copy(
+            manualClosed = closed,
+            remainingPrincipal = if (closed && loan.effectiveRemainingPrincipal <= 0.01) 0.0 else loan.remainingPrincipal,
+            nocLocalFileName = nocLocalFileName,
+            nocMimeType = nocMimeType
+        )
+        repository.insertLoan(updated)
+        repository.appContext?.let { ctx ->
+            if (updated.isClosed) {
+                ExpenseWorkScheduler.cancelLoanEmiReminders(ctx, updated.id, updated.effectiveNextDueDate)
+            } else if (updated.reminderEnabled) {
+                ExpenseWorkScheduler.scheduleLoanEmiReminders(ctx, updated, "")
+            }
+            if (nocLocalFileName.isNotBlank()) {
+                val file = ImageCompressorUtil.getAttachmentFile(ctx, OfflineMediaSyncWorker.MODULE_LOANS, nocLocalFileName)
+                if (file != null && file.exists()) {
+                    OfflineMediaSyncWorker.enqueueMediaUpload(
+                        ctx,
+                        OfflineMediaSyncWorker.MODULE_LOANS,
+                        updated.id,
+                        file,
+                        nocMimeType.ifBlank { "image/jpeg" }
+                    )
+                }
+            }
+        }
+        notifyIfSavedOffline(if (closed) "Loan closed" else "Loan reopened")
     }
 
     fun deleteLoan(id: String) {
@@ -1743,23 +2101,42 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         dayOfMonth: Int,
         existingId: String? = null,
         isActive: Boolean = true,
-        lastPostedMonth: String = ""
+        lastPostedMonth: String = "",
+        isPaused: Boolean = false,
+        skippedMonths: List<String> = emptyList(),
+        endDate: String = "",
+        maxOccurrences: Int = 0,
+        occurrencesPosted: Int = 0,
+        isVariableAmount: Boolean = false,
+        nextRunDate: String = ""
     ) {
-        if (title.isBlank() || amount <= 0.0) return
+        if (title.isBlank() || (amount <= 0.0 && !isVariableAmount)) return
+        val existing = existingId?.let { id -> recurringEntries.value.firstOrNull { it.id == id } }
         val entry = RecurringEntry(
             id = existingId ?: "rec_${System.currentTimeMillis()}",
             title = title.trim(),
-            amount = amount,
+            amount = amount.coerceAtLeast(0.0),
             type = if (type == "Income") "Income" else "Expense",
             category = category.ifBlank { "🏡 Rent & Maint." },
             account = account.ifBlank { "Bank" },
             dayOfMonth = dayOfMonth.coerceIn(1, 28),
-            lastPostedMonth = lastPostedMonth,
-            isActive = isActive
+            lastPostedMonth = lastPostedMonth.ifBlank { existing?.lastPostedMonth.orEmpty() },
+            isActive = isActive,
+            isPaused = isPaused,
+            skippedMonths = skippedMonths.ifEmpty { existing?.skippedMonths.orEmpty() },
+            endDate = endDate.trim(),
+            maxOccurrences = maxOccurrences.coerceAtLeast(0),
+            occurrencesPosted = if (existingId != null && occurrencesPosted == 0) existing?.occurrencesPosted ?: 0 else occurrencesPosted.coerceAtLeast(0),
+            isVariableAmount = isVariableAmount,
+            nextRunDate = nextRunDate.trim()
         )
         repository.saveRecurringEntry(entry)
         repository.appContext?.let { ctx ->
-            ExpenseWorkScheduler.scheduleRecurringReminder(ctx, entry)
+            if (entry.isActive && !entry.isPaused) {
+                ExpenseWorkScheduler.scheduleRecurringReminder(ctx, entry)
+            } else {
+                ExpenseWorkScheduler.cancelRecurringReminder(ctx, entry.id, entry.dayOfMonth)
+            }
         }
         notifyIfSavedOffline("Recurring entry")
     }
@@ -1768,12 +2145,79 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         val updated = entry.copy(isActive = !entry.isActive)
         repository.saveRecurringEntry(updated)
         repository.appContext?.let { ctx ->
-            if (updated.isActive) {
+            if (updated.isActive && !updated.isPaused) {
                 ExpenseWorkScheduler.scheduleRecurringReminder(ctx, updated)
             } else {
                 ExpenseWorkScheduler.cancelRecurringReminder(ctx, updated.id, updated.dayOfMonth)
             }
         }
+    }
+
+    fun toggleRecurringPause(entry: RecurringEntry) {
+        val updated = entry.copy(isPaused = !entry.isPaused)
+        repository.saveRecurringEntry(updated)
+        repository.appContext?.let { ctx ->
+            if (updated.isActive && !updated.isPaused) {
+                ExpenseWorkScheduler.scheduleRecurringReminder(ctx, updated)
+            } else {
+                ExpenseWorkScheduler.cancelRecurringReminder(ctx, updated.id, updated.dayOfMonth)
+            }
+        }
+    }
+
+    fun skipRecurringThisMonth(entry: RecurringEntry) {
+        val cal = Calendar.getInstance()
+        val currentYm = String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+        val nextCal = (cal.clone() as Calendar).apply {
+            add(Calendar.MONTH, 1)
+            set(Calendar.DAY_OF_MONTH, entry.dayOfMonth.coerceIn(1, 28))
+        }
+        val nextRunIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(nextCal.time)
+        val updated = entry.copy(
+            skippedMonths = (entry.skippedMonths + currentYm).distinct(),
+            nextRunDate = nextRunIso
+        )
+        repository.saveRecurringEntry(updated)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelRecurringReminder(ctx, updated.id, updated.dayOfMonth)
+            ExpenseWorkScheduler.scheduleRecurringReminder(ctx, updated)
+        }
+        notifyIfSavedOffline("Skipped $currentYm")
+    }
+
+    fun confirmVariableRecurring(entry: RecurringEntry, actualAmount: Double, account: String = entry.account) {
+        if (actualAmount <= 0.0) return
+        val cal = Calendar.getInstance()
+        val currentYm = String.format(Locale.US, "%04d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1)
+        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+        val tx = TransactionEntity(
+            id = "rec_${entry.id}_$currentYm",
+            amount = actualAmount,
+            type = entry.type,
+            category = entry.category,
+            note = "${entry.title} (Recurring)",
+            account = account.ifBlank { entry.account },
+            date = todayStr,
+            scope = "personal",
+            tags = "auto-recurring",
+            remarks = "Confirmed variable recurring entry",
+            timestamp = System.currentTimeMillis()
+        )
+        repository.insertTransaction(tx)
+        val nextPosted = entry.occurrencesPosted + 1
+        val shouldDeactivate = entry.maxOccurrences > 0 && nextPosted >= entry.maxOccurrences
+        val nextCal = (cal.clone() as Calendar).apply {
+            add(Calendar.MONTH, 1)
+            set(Calendar.DAY_OF_MONTH, entry.dayOfMonth.coerceIn(1, 28))
+        }
+        val updated = entry.copy(
+            lastPostedMonth = currentYm,
+            occurrencesPosted = nextPosted,
+            isActive = if (shouldDeactivate) false else entry.isActive,
+            nextRunDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(nextCal.time)
+        )
+        repository.saveRecurringEntry(updated)
+        notifyIfSavedOffline("Recurring logged")
     }
 
     fun deleteRecurringEntry(id: String) {
@@ -1799,7 +2243,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         suppressOfflineToast: Boolean = false,
         existingId: String? = null,
         fuelType: String = "Petrol",
-        previousOdometerKm: Double = 0.0
+        previousOdometerKm: Double = 0.0,
+        isFullTank: Boolean = true,
+        notes: String = ""
     ) {
         if (vehicleName.isBlank() || odometerKm <= 0.0 || fuelQuantity <= 0.0) return
         val normalizedVehicle = vehicleName.trim()
@@ -1831,7 +2277,9 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             transactionId = transactionId,
             timestamp = preservedTs,
             fuelType = normalizedFuelType,
-            previousOdometerKm = inferredPrevOdo
+            previousOdometerKm = inferredPrevOdo,
+            isFullTank = isFullTank,
+            notes = notes.trim()
         )
         repository.saveFuelLog(log)
         if (!suppressOfflineToast) {
@@ -1996,6 +2444,69 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         }
     }
 
+    fun saveVehicleMaintenanceLog(
+        log: VehicleMaintenanceLog,
+        logAsExpense: Boolean = false,
+        paymentAccount: String = "Bank"
+    ) {
+        if (log.vehicleName.isBlank() || log.cost < 0.0) return
+        var linkedTxId = log.linkedTxId
+        if (logAsExpense && log.cost > 0.0 && linkedTxId.isBlank()) {
+            linkedTxId = "tx_vmaint_${System.currentTimeMillis()}"
+            val tx = TransactionEntity(
+                id = linkedTxId,
+                amount = log.cost,
+                type = "Expense",
+                category = "🛠️ Vehicle Care",
+                note = "${log.vehicleName.trim()} — ${log.type}${if (log.garage.isNotBlank()) " (${log.garage.trim()})" else ""}",
+                account = paymentAccount.ifBlank { "Bank" },
+                date = log.date.ifBlank { WarrantyVaultHelper.todayIsoDate() },
+                timestamp = System.currentTimeMillis()
+            )
+            repository.insertTransaction(tx)
+        }
+        val normalized = log.copy(
+            vehicleName = log.vehicleName.trim(),
+            type = log.type.ifBlank { "Service" },
+            garage = log.garage.trim(),
+            notes = log.notes.trim(),
+            linkedTxId = linkedTxId
+        )
+        repository.saveVehicleMaintenanceLog(normalized)
+        repository.appContext?.let { ctx ->
+            if (normalized.localFileName.isNotBlank() && normalized.cloudUrl.isBlank()) {
+                val localFile = ImageCompressorUtil.getAttachmentFile(
+                    ctx,
+                    OfflineMediaSyncWorker.MODULE_VEHICLE_MAINTENANCE,
+                    normalized.localFileName
+                )
+                if (localFile != null && localFile.exists()) {
+                    OfflineMediaSyncWorker.enqueueMediaUpload(
+                        ctx,
+                        OfflineMediaSyncWorker.MODULE_VEHICLE_MAINTENANCE,
+                        normalized.id,
+                        localFile,
+                        normalized.mimeType.ifBlank { "image/jpeg" }
+                    )
+                }
+            }
+        }
+        notifyIfSavedOffline("Maintenance log")
+    }
+
+    fun deleteVehicleMaintenanceLog(log: VehicleMaintenanceLog) {
+        repository.deleteVehicleMaintenanceLog(log.id)
+        repository.appContext?.let { ctx ->
+            if (log.localFileName.isNotBlank()) {
+                ImageCompressorUtil.deleteAttachmentFile(
+                    ctx,
+                    OfflineMediaSyncWorker.MODULE_VEHICLE_MAINTENANCE,
+                    log.localFileName
+                )
+            }
+        }
+    }
+
     // Investments (SIP / FD / RD / LIC / PPF) CRUD + 15/7/3/1/0d WorkManager Reminders
     fun saveInvestment(item: InvestmentItem) {
         if (item.name.isBlank() || item.principalAmount <= 0.0 || item.maturityDate.isBlank()) return
@@ -2010,13 +2521,68 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             expectedReturnPercent = item.expectedReturnPercent.coerceIn(0.0, 100.0),
             policyOrFolioNo = item.policyOrFolioNo.trim(),
             manualCurrentValue = item.manualCurrentValue?.takeIf { it > 0.0 },
+            status = if (item.status == "Matured") "Matured" else "Active",
+            totalInvested = item.totalInvested.coerceAtLeast(0.0),
+            targetAccount = item.targetAccount.ifBlank { "Bank" },
+            nomineeName = item.nomineeName.trim(),
+            nomineeRelation = item.nomineeRelation.trim(),
+            nomineePhone = item.nomineePhone.trim(),
             notes = item.notes.trim()
         )
         repository.saveInvestment(normalized)
         repository.appContext?.let { ctx ->
             ExpenseWorkScheduler.scheduleInvestmentReminders(ctx, normalized)
+            if (normalized.localFileName.isNotBlank() && normalized.cloudUrl.isBlank()) {
+                val file = ImageCompressorUtil.getAttachmentFile(
+                    ctx,
+                    OfflineMediaSyncWorker.MODULE_INVESTMENTS,
+                    normalized.localFileName
+                )
+                if (file != null && file.exists()) {
+                    OfflineMediaSyncWorker.enqueueMediaUpload(
+                        ctx,
+                        OfflineMediaSyncWorker.MODULE_INVESTMENTS,
+                        normalized.id,
+                        file,
+                        normalized.mimeType.ifBlank { "image/jpeg" }
+                    )
+                }
+            }
         }
         notifyIfSavedOffline("Investment")
+    }
+
+    fun creditInvestmentMaturity(
+        item: InvestmentItem,
+        maturityAmount: Double,
+        dateIso: String = WarrantyVaultHelper.todayIsoDate(),
+        targetAccount: String = item.targetAccount.ifBlank { "Bank" }
+    ) {
+        if (item.status == "Matured" || maturityAmount <= 0.0) return
+        val txId = "tx_mat_${item.id}_${System.currentTimeMillis()}"
+        val tx = TransactionEntity(
+            id = txId,
+            amount = maturityAmount,
+            type = "Income",
+            category = "📈 Investment / SIP",
+            note = "${item.name} Maturity Credit (${item.type})",
+            account = targetAccount.ifBlank { "Bank" },
+            date = dateIso.ifBlank { WarrantyVaultHelper.todayIsoDate() },
+            timestamp = System.currentTimeMillis()
+        )
+        repository.insertTransaction(tx)
+        val updated = item.copy(
+            status = "Matured",
+            maturedDate = dateIso.ifBlank { WarrantyVaultHelper.todayIsoDate() },
+            maturityTxId = txId,
+            manualCurrentValue = maturityAmount,
+            targetAccount = targetAccount.ifBlank { "Bank" }
+        )
+        repository.saveInvestment(updated)
+        repository.appContext?.let { ctx ->
+            ExpenseWorkScheduler.cancelInvestmentReminders(ctx, updated.id)
+        }
+        notifyIfSavedOffline("Maturity credited")
     }
 
     fun updateInvestmentCurrentValue(item: InvestmentItem, manualValue: Double?) {
@@ -2090,36 +2656,60 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         logInLedger: Boolean
     ) {
         val today = WarrantyVaultHelper.todayIsoDate()
-        val nextDue = SmartFoldersHelper.advanceDateToFutureByMonths(bill.dueDate, 1)
-        val nextStmt = if (bill.statementDate.isNotBlank()) {
-            SmartFoldersHelper.advanceDateToFutureByMonths(bill.statementDate, 1)
-        } else ""
-        val updated = bill.copy(
-            dueDate = nextDue,
-            statementDate = nextStmt,
-            billAmount = 0.0,
-            minimumDue = 0.0,
-            lastPaidDate = today
-        )
+        val effectiveTotal = if (bill.remainingBalance > 0.0) bill.remainingBalance else bill.billAmount
+        val isPartial = paidAmount > 0.0 && effectiveTotal > 0.0 && paidAmount + 0.5 < effectiveTotal
+        val updated = if (isPartial) {
+            val newRemaining = (effectiveTotal - paidAmount).coerceAtLeast(0.0)
+            bill.copy(
+                remainingBalance = newRemaining,
+                partialPaidAmount = bill.partialPaidAmount + paidAmount,
+                lastPaidDate = today
+            )
+        } else {
+            val nextDue = SmartFoldersHelper.advanceDateToFutureByMonths(bill.dueDate, 1)
+            val nextStmt = if (bill.statementDate.isNotBlank()) {
+                SmartFoldersHelper.advanceDateToFutureByMonths(bill.statementDate, 1)
+            } else ""
+            bill.copy(
+                dueDate = nextDue,
+                statementDate = nextStmt,
+                billAmount = 0.0,
+                minimumDue = 0.0,
+                remainingBalance = 0.0,
+                partialPaidAmount = 0.0,
+                lastPaidDate = today
+            )
+        }
         repository.saveCreditCardBill(updated)
         repository.appContext?.let { ctx ->
             ExpenseWorkScheduler.scheduleCreditCardReminders(ctx, updated)
         }
         if (logInLedger && paidAmount > 0.0) {
             val suffix = if (bill.last4Digits.isNotBlank()) " (••${bill.last4Digits})" else ""
+            val partialTag = if (isPartial) " (Partial)" else ""
             val tx = TransactionEntity(
                 id = "tx_cc_${System.currentTimeMillis()}",
                 amount = paidAmount,
                 type = "Expense",
                 category = "💳 Credit Card Bill",
-                note = "${bill.cardName}$suffix Bill Paid",
+                note = "${bill.cardName}$suffix Bill Paid$partialTag",
                 account = "Bank",
                 date = today,
                 timestamp = System.currentTimeMillis()
             )
             repository.insertTransaction(tx)
         }
-        notifyIfSavedOffline("Credit card payment")
+        notifyIfSavedOffline(if (isPartial) "Partial payment logged" else "Credit card payment")
+    }
+
+    fun addCreditCardRewardEntry(bill: CreditCardBill, entry: RewardPointEntry) {
+        val delta = if (entry.type == "REDEEMED") -entry.points else entry.points
+        val updated = bill.copy(
+            rewardPointsBalance = (bill.rewardPointsBalance + delta).coerceAtLeast(0.0),
+            rewardLog = (listOf(entry) + bill.rewardLog).take(200)
+        )
+        repository.saveCreditCardBill(updated)
+        notifyIfSavedOffline("Reward points updated")
     }
 
     fun deleteCreditCardBill(id: String) {
@@ -2355,6 +2945,31 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
         repository.renameFamilyGroup(newName, onResult)
     }
 
+    fun updateFamilyEditDeletePolicy(policy: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        repository.updateFamilyGroupPolicy(policy, onResult)
+    }
+
+    fun settleFamilyMonth(yearMonth: String, note: String, onResult: (Boolean, String) -> Unit = { _, _ -> }) {
+        repository.recordFamilyMonthSettlement(yearMonth, note, onResult)
+    }
+
+    fun pushTripSettlementToUdhaar(fromName: String, toName: String, amount: Double, tripTitle: String) {
+        if (amount <= 0.0 || fromName.isBlank() || toName.isBlank()) return
+        val myName = userName.value.trim()
+        val isReceiving = toName.equals(myName, ignoreCase = true) || toName.equals("Me", ignoreCase = true)
+        val otherPerson = if (isReceiving) fromName else toName
+        val udhaarType = if (isReceiving) "GAVE" else "GOT"
+        val note = "Trip Settlement ($tripTitle): $fromName → $toName"
+        addUdhaarEntry(
+            personName = otherPerson,
+            phone = "",
+            amount = MoneyAndDateUtils.roundTo2(amount),
+            type = udhaarType,
+            note = note,
+            date = MoneyAndDateUtils.todayIsoString()
+        )
+    }
+
     // User Upgrade Payment Submission & Admin Desk Controls (Dynamic Plans + Payment Ledger)
     fun submitUserPaymentRecord(
         planId: String,
@@ -2509,8 +3124,120 @@ class ExpenseViewModel(private val repository: ExpenseRepository) : ViewModel() 
             refundWatchlist = refundWatchlist.value,
             byajEntries = byajEntries.value,
             sinkingFunds = sinkingFunds.value,
-            medicalBills = medicalBills.value
+            medicalBills = medicalBills.value,
+            customCategories = customCategories.value,
+            categoryRules = categoryRules.value,
+            cashTallies = cashTallies.value
         )
+    }
+
+    // --- v4.4 Part C Helpers (Trash, Custom Categories, Auto-Rules, Cash Tally, Privacy, Admin Health) ---
+    fun restoreFromTrash(item: TrashEntryItem) {
+        repository.restoreFromTrash(item.moduleKey, item.id)
+        repository.refreshHomeWidget()
+    }
+
+    fun deletePermanentlyFromTrash(item: TrashEntryItem) {
+        repository.deletePermanentlyFromTrash(item)
+    }
+
+    fun emptyTrash() {
+        trashItems.value.toList().forEach { repository.deletePermanentlyFromTrash(it) }
+    }
+
+    fun saveCustomCategory(cat: CustomCategoryEntity) {
+        repository.saveCustomCategory(cat)
+    }
+
+    fun deleteCustomCategory(id: String) {
+        repository.deleteCustomCategory(id)
+    }
+
+    fun mergeCategories(
+        sourceFullLabel: String,
+        targetFullLabel: String,
+        deleteSourceCustom: CustomCategoryEntity?
+    ) {
+        val src = sourceFullLabel.trim()
+        val dst = targetFullLabel.trim()
+        if (src.isBlank() || dst.isBlank() || src.equals(dst, ignoreCase = true)) return
+        transactions.value.forEach { tx ->
+            var changed = false
+            val newCategory = if (tx.category.equals(src, ignoreCase = true)) {
+                changed = true
+                dst
+            } else tx.category
+            val newSplits = tx.categorySplits?.map { sp ->
+                if (sp.category.equals(src, ignoreCase = true)) {
+                    changed = true
+                    sp.copy(category = dst)
+                } else sp
+            }
+            if (changed) {
+                repository.updateTransaction(tx.copy(category = newCategory, categorySplits = newSplits))
+            }
+        }
+        deleteSourceCustom?.let { repository.deleteCustomCategory(it.id) }
+    }
+
+    fun saveCategoryRule(rule: CategoryRuleEntity) {
+        repository.saveCategoryRule(rule)
+    }
+
+    fun deleteCategoryRule(id: String) {
+        repository.deleteCategoryRule(id)
+    }
+
+    fun saveCashTally(snapshot: CashTallySnapshot) {
+        repository.saveCashTally(snapshot)
+    }
+
+    fun logCashAdjustment(difference: Double, note: String) {
+        val absAmt = kotlin.math.abs(difference)
+        if (absAmt < 0.01) return
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())
+        val tx = TransactionEntity(
+            id = "cash_adj_${System.currentTimeMillis()}",
+            amount = absAmt,
+            type = if (difference > 0) "Income" else "Expense",
+            category = "📌 Misc / Other",
+            note = note.ifBlank { "Cash Tally Adjustment" },
+            account = "Cash",
+            date = today,
+            scope = "personal",
+            tags = "cash-tally",
+            timestamp = System.currentTimeMillis()
+        )
+        repository.insertTransaction(tx)
+        repository.refreshHomeWidget()
+    }
+
+    fun setRecentsPrivacyBlur(enabled: Boolean) {
+        _recentsPrivacyBlurEnabled.value = enabled
+        repository.setRecentsPrivacyBlurEnabled(enabled)
+    }
+
+    fun setBiometricLockTimeout(timeoutMs: Long) {
+        _biometricLockTimeoutMs.value = timeoutMs
+        repository.setBiometricLockTimeoutMs(timeoutMs)
+    }
+
+    fun recordAppBackgroundedNow() {
+        repository.setLastBackgroundedAtMs(System.currentTimeMillis())
+    }
+
+    fun shouldRequireBiometricOnReturn(): Boolean {
+        val lastBg = repository.getLastBackgroundedAtMs()
+        if (lastBg <= 0L) return true
+        val elapsed = (System.currentTimeMillis() - lastBg).coerceAtLeast(0L)
+        return elapsed >= _biometricLockTimeoutMs.value
+    }
+
+    fun sendAdminTestPush(
+        user: UserSubscriptionProfile,
+        onResult: (AdminPushTestRequest?, String?) -> Unit
+    ) {
+        repository.sendAdminTestPush(user.uid, user.email, onResult)
     }
 
     // --- v4.3 Part 2 CRUD Helpers ---

@@ -1041,7 +1041,7 @@
     <string name="hub_udhaar_split_sub">%1$d pending</string>
     <string name="hub_udhaar_split_clear">All settled</string>
     <string name="hub_gullak_sub">%1$d active goals</string>
-    <string name="hub_smart_folder_sub">5 vaults ready</string>
+    <string name="hub_smart_folder_sub">%1$d vaults ready</string>
     <string name="hub_family_sub">%1$d members</string>
     <string name="hub_quick_section_label">QUICK HUB</string>
 
@@ -1698,5 +1698,212 @@
     <string name="upc_auto_advance_note">Repeats automatically — next due date will shift to %1$s</string>
     <string name="upc_delete_title">Delete Upcoming Payment?</string>
     <string name="upc_delete_msg">Remove \"%1$s\" and cancel its scheduled reminders?</string>
+    <!-- v4.4 Part A: Complete & Polish -->
+    <string name="sf_section_bills_money">Bills &amp; Money</string>
+    <string name="sf_section_assets_vaults">Assets &amp; Vaults</string>
+    <string name="sf_section_daily_family">Daily &amp; Family</string>
+
+    <string name="nw_true_label">True Net Worth</string>
+    <string name="nw_mode_liquid">Liquid</string>
+    <string name="nw_mode_true">True Net Worth</string>
+    <string name="nw_breakdown_title">True Net Worth Breakdown</string>
+    <string name="nw_assets_header">Assets</string>
+    <string name="nw_liabilities_header">Liabilities</string>
+    <string name="nw_liquid_row">Bank + Cash Balance</string>
+    <string name="nw_investments_row">Investments &amp; Holdings</string>
+    <string name="nw_gullak_row">Savings Gullaks</string>
+    <string name="nw_receivables_row">Udhaar / Byaj Receivable</string>
+    <string name="nw_refunds_row">Pending Refunds</string>
+    <string name="nw_loans_row">Remaining Loans</string>
+    <string name="nw_cc_dues_row">Credit Card Dues</string>
+    <string name="nw_payables_row">Udhaar / Byaj Payable</string>
+
+    <string name="budget_alert_80_title">Budget 80%% Used: %1$s</string>
+    <string name="budget_alert_100_title">Budget Exceeded: %1$s</string>
+    <string name="budget_alert_body">Spent %1$s of %2$s available this month.</string>
+    <string name="budget_rollover_formula">Base %1$s + Rollover %2$s = %3$s available</string>
+    <string name="budget_rollover_toggle">Rollover unused budget</string>
+    <string name="budget_badge_80">%1$d%% used • Alert</string>
+    <string name="budget_badge_100">Limit exceeded!</string>
+
+    <string name="filter_personal">Personal</string>
+    <string name="filter_family">Family</string>
+    <string name="filter_business">Business</string>
+    <string name="filter_split">Split</string>
+    <string name="filter_trip">Trip</string>
+    <string name="scope_personal_label">Personal</string>
+    <string name="scope_family_label">Family</string>
+    <string name="scope_business_label">Business</string>
+    <string name="finance_scope_breakdown_title">Expense Scope Breakdown</string>
+
+    <string name="merchant_merge_btn">Merge Duplicate Merchants</string>
+    <string name="merchant_merge_title">Merge Duplicate Merchants</string>
+    <string name="merchant_merge_hint">Select 2 or more variants and pick the canonical name to unify historical entries.</string>
+    <string name="merchant_merge_canonical_label">Final Merchant Name</string>
+    <string name="merchant_merge_confirm_btn">Merge</string>
+    <string name="merchant_merge_done_toast">Merged %1$d entries into %2$s</string>
+
+    <string name="loan_chip_part_prepay">Part-Prepay</string>
+    <string name="loan_chip_schedule">Schedule</string>
+    <string name="loan_chip_rates">Rate History</string>
+    <string name="loan_chip_close_noc">Close / NOC</string>
+    <string name="loan_chip_noc_saved">NOC Vault</string>
+    <string name="loan_part_prepay_title">Log Part-Prepayment</string>
+    <string name="loan_part_prepay_amount_label">Prepayment Amount (₹)</string>
+    <string name="loan_part_prepay_note_label">Notes (optional)</string>
+    <string name="loan_part_prepay_save_btn">Save Prepayment</string>
+    <string name="loan_part_prepay_saved_toast">Part-prepayment logged</string>
+    <string name="loan_mode_reduce_tenure">Reduce Tenure</string>
+    <string name="loan_mode_reduce_emi">Reduce EMI</string>
+    <string name="loan_pp_preview_balance">New Principal: %1$s</string>
+    <string name="loan_pp_preview_emi_tenure">New EMI: %1$s • Tenure: %2$d months</string>
+    <string name="loan_schedule_title">Amortization Schedule</string>
+    <string name="loan_schedule_empty">Add EMI and interest details to view schedule.</string>
+    <string name="loan_rate_history_title">Interest Rate History</string>
+    <string name="loan_rate_history_empty">No rate revisions logged yet.</string>
+    <string name="loan_new_rate_label">New Annual Rate (%)</string>
+    <string name="loan_rate_effective_date_label">Effective Date</string>
+    <string name="loan_rate_note_label">Reason / Note (optional)</string>
+    <string name="loan_rate_save_btn">Update Rate</string>
+    <string name="loan_rate_saved_toast">Interest rate updated</string>
+    <string name="loan_noc_title">Loan Closure &amp; NOC Vault</string>
+    <string name="loan_mark_closed_toggle">Mark Loan Closed (cancels alarms)</string>
+    <string name="loan_noc_hint">Attach closure letter or NOC (Image or PDF, max 950 KB).</string>
+    <string name="loan_noc_pick_image">Pick Image</string>
+    <string name="loan_noc_pick_pdf">Pick PDF</string>
+    <string name="loan_noc_open_btn">Open</string>
+    <string name="loan_noc_save_btn">Save</string>
+    <string name="loan_noc_too_large_toast">File exceeds 950 KB limit.</string>
+    <string name="loan_noc_attach_failed_toast">Could not save attachment.</string>
+    <string name="loan_closed_toast">Loan marked closed</string>
+    <string name="loan_reopened_toast">Loan reopened</string>
+
+    <string name="family_policy_title">Edit / Delete Permission</string>
+    <string name="family_policy_creator_only">Creator Only (Owner can override)</string>
+    <string name="family_policy_all_members">All Members can edit or delete</string>
+    <string name="family_policy_updated_toast">Permission policy updated</string>
+    <string name="family_settlement_title">%1$s Settlement</string>
+    <string name="family_settled_badge">Settled</string>
+    <string name="family_settlement_all_even">Everyone is even for this month.</string>
+    <string name="family_settle_month_btn">Settle Month</string>
+    <string name="family_settled_toast">Marked %1$s settled</string>
+    <string name="family_creator_locked_badge">Creator only</string>
+
+    <string name="trip_participants_label">Participant name (optional)</string>
+    <string name="trip_split_paid_by_label">Paid By</string>
+    <string name="trip_split_between_label">Split Between</string>
+    <string name="trip_split_equal">Equal</string>
+    <string name="trip_split_exact">Exact ₹</string>
+    <string name="trip_split_exact_status">Assigned: %1$s • Diff: %2$s</string>
+    <string name="trip_group_summary_title">Member Split Summary</string>
+    <string name="trip_member_paid_share">Paid %1$s • Share %2$s</string>
+    <string name="trip_settlement_plan_title">Minimum-Transfer Settlement Plan</string>
+    <string name="trip_settlement_settled">All members are settled up!</string>
+    <string name="trip_settlement_line">%1$s pays %2$s</string>
+    <string name="trip_push_udhaar_btn">Push Udhaar</string>
+    <string name="trip_pushed_udhaar_toast">Added %1$s → %2$s to Udhaar</string>
+    <string name="trip_share_settlement_btn">Share Settlement on WhatsApp</string>
+
+    <!-- v4.4 Part B: Investments -->
+    <string name="inv_toast_maturity_credited">Maturity credited to account!</string>
+    <string name="inv_badge_matured">Matured</string>
+    <string name="inv_nominee_chip">Nominee</string>
+    <string name="inv_cert_attached">Certificate</string>
+    <string name="inv_auto_credit_badge">Auto-Credit</string>
+    <string name="inv_btn_credit_maturity">Credit Maturity</string>
+    <string name="inv_cert_too_large">File exceeds 950 KB limit. Choose a smaller image or PDF.</string>
+    <string name="inv_cert_failed">Could not attach certificate file.</string>
+    <string name="inv_auto_credit_toggle">Auto-Credit on Maturity</string>
+    <string name="inv_auto_credit_hint">Remind to credit maturity amount to selected account</string>
+    <string name="inv_nominee_header">Nominee Details (Optional)</string>
+    <string name="inv_nominee_privacy_note">Non-sensitive only — do not enter Aadhaar, PAN or bank numbers.</string>
+    <string name="inv_nominee_name">Nominee Name</string>
+    <string name="inv_nominee_relation">Relationship</string>
+    <string name="inv_nominee_phone">Nominee Phone</string>
+    <string name="inv_cert_section">Policy / FD Certificate (≤ 950 KB)</string>
+    <string name="inv_cert_photo">Photo</string>
+    <string name="inv_cert_pdf">PDF</string>
+    <string name="inv_maturity_dialog_title">Credit Maturity Amount</string>
+    <string name="inv_maturity_dialog_desc">Record a Credit transaction for %1$s and mark it as Matured.</string>
+    <string name="inv_maturity_amount_label">Maturity Amount (₹)</string>
+    <string name="inv_maturity_date_label">Credit Date</string>
+
+    <!-- v4.4 Part B: Credit Card Bills -->
+    <string name="cc_points_toast_saved">Reward points updated!</string>
+    <string name="cc_partial_balance_badge">Remaining: %1$s (Paid %2$s)</string>
+    <string name="cc_fee_waived_msg">Annual fee waived (%1$s saved!)</string>
+    <string name="cc_fee_waiver_progress">Spend %1$s more to waive %2$s fee</string>
+    <string name="cc_points_balance">%1$d pts</string>
+    <string name="cc_points_expiry_label">Exp: %1$s</string>
+    <string name="cc_points_log_btn">+ Log Points</string>
+    <string name="cc_fee_waiver_section">Annual Fee Waiver Tracker</string>
+    <string name="cc_field_annual_fee">Annual Fee (₹)</string>
+    <string name="cc_field_waiver_target">Waiver Target (₹)</string>
+    <string name="cc_field_waiver_start">Year Start (yyyy-MM-dd)</string>
+    <string name="cc_field_manual_offset">Prior Spend Offset (₹)</string>
+    <string name="cc_points_section">Reward Points Tracker</string>
+    <string name="cc_field_points_balance">Points Balance</string>
+    <string name="cc_field_points_expiry">Expiry Date (optional)</string>
+    <string name="cc_partial_interest_warning">Paying less than full bill! %1$s balance may attract high card interest (36–42%% p.a.).</string>
+    <string name="cc_points_dialog_title">Log Reward Points</string>
+    <string name="cc_points_earned">Earned</string>
+    <string name="cc_points_redeemed">Redeemed</string>
+    <string name="cc_points_value_label">Points</string>
+    <string name="cc_points_note_label">Note (optional)</string>
+    <string name="cc_points_date_label">Date</string>
+    <string name="cc_points_recent_log">Recent Activity</string>
+
+    <!-- v4.4 Part B: Utility & Solar Meter -->
+    <string name="meter_solar_carry_badge">Carry Fwd: %1$s kWh</string>
+    <string name="meter_slab_active_badge">Slab Tariff</string>
+    <string name="meter_solar_carry_input">Carry-Forward Credit (kWh)</string>
+    <string name="meter_slab_toggle">Use Slab-Based Tariff</string>
+    <string name="meter_slab1_upto">Slab 1 up to (units)</string>
+    <string name="meter_slab_rate">Rate ₹/unit</string>
+    <string name="meter_slab2_upto">Slab 2 up to (units)</string>
+    <string name="meter_slab3_rate">Slab 3+ Rate (₹/unit)</string>
+    <string name="meter_duty_pct">Duty / Tax (%)</string>
+    <string name="meter_scan_btn">Scan Meter</string>
+    <string name="meter_ocr_pick_hint">Tap detected meter reading:</string>
+
+    <!-- v4.4 Part C: Trash, Categories, Auto-Rules, Cash Counter, Reconciliation, Privacy & Backup -->
+    <string name="admin_tab_health">Health</string>
+    <string name="cash_counter_title">Cash Counter / Galla Tally</string>
+    <string name="cash_counter_btn_label">Cash Counter / Galla Tally</string>
+    <string name="cash_counter_adjustment_logged">Cash adjustment entry logged</string>
+    <string name="cash_counter_saved_toast">Cash tally snapshot saved</string>
+    <string name="bank_reconcile_title">Bank Reconciliation</string>
+    <string name="bank_reconcile_empty">No bank transactions match this filter.</string>
+    <string name="settings_custom_categories_title">Custom Categories &amp; Subcategories</string>
+    <string name="settings_custom_categories_sub">Add, reorder, nest &amp; merge categories</string>
+    <string name="settings_auto_rules_title">Auto-Category Rules</string>
+    <string name="settings_auto_rules_sub">Auto-tag notes, OCR &amp; statement imports</string>
+    <string name="settings_trash_title">Recycle Bin (Trash)</string>
+    <string name="settings_trash_sub">Deleted records kept safely for 30 days</string>
+    <string name="trash_moved_snackbar">Moved to Trash (30 days)</string>
+    <string name="gs_check_trash_cta">Check Recycle Bin (Trash)</string>
+    <string name="settings_biometric_timeout_title">Biometric Lock Timeout</string>
+    <string name="settings_biometric_timeout_sub">Re-lock app after returning from background</string>
+    <string name="timeout_immediate">Now</string>
+    <string name="timeout_1m">1 Min</string>
+    <string name="timeout_5m">5 Min</string>
+    <string name="timeout_15m">15 Min</string>
+    <string name="settings_privacy_blur_title">Recents Privacy Blur</string>
+    <string name="settings_privacy_blur_sub">Hide balances in app switcher &amp; screenshots</string>
+    <string name="settings_encrypted_backup_title">Encrypted Backup &amp; ZIP Export</string>
+    <string name="settings_encrypted_backup_sub">AES-256 .epbak backup &amp; full CSV archive</string>
+    <string name="action_export_epbak">Export .epbak</string>
+    <string name="action_restore_epbak">Restore .epbak</string>
+    <string name="action_export_zip_csv">Export Full Data (.ZIP CSVs)</string>
+    <string name="epbak_set_password_title">Set Backup Password</string>
+    <string name="epbak_set_password_sub">Protect your backup with AES-256 encryption. Remember this password — it cannot be recovered.</string>
+    <string name="epbak_enter_password_title">Unlock Encrypted Backup</string>
+    <string name="epbak_enter_password_sub">Enter the password used when this .epbak file was created.</string>
+    <string name="epbak_password_label">Password</string>
+    <string name="epbak_confirm_password_label">Confirm Password</string>
+    <string name="action_save_file">Save File</string>
+    <string name="action_decrypt_preview">Decrypt &amp; Preview</string>
+    <string name="epbak_export_success">Encrypted backup saved (%1$d records)</string>
+    <string name="zip_csv_export_success">Exported ZIP archive (%1$d CSV files)</string>
 </resources>
 

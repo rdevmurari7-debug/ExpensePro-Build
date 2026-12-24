@@ -41,11 +41,19 @@ import com.rahuldevmurari.expensepro.data.model.AdminConfig
 import com.rahuldevmurari.expensepro.security.BiometricAuthManager
 import com.rahuldevmurari.expensepro.security.BiometricStatus
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import android.net.Uri
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.rahuldevmurari.expensepro.util.AppLanguageManager
 import com.rahuldevmurari.expensepro.util.BackupDataBundle
 import com.rahuldevmurari.expensepro.util.BackupRestoreManager
+import com.rahuldevmurari.expensepro.util.EncryptedBackupManager
 import com.rahuldevmurari.expensepro.util.StartupSafety
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private const val ADMIN_BACKUP_EMAIL = "rdevmurari7@gmail.com"
 
@@ -66,6 +74,9 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
     val updateStatusMessage by viewModel.updateCheckStatusMessage.collectAsState()
     val currentUserProfile by viewModel.currentUserProfile.collectAsState()
     val allPaymentsForAdmin by viewModel.allPaymentRequestsForAdmin.collectAsState()
+    val trashItems by viewModel.trashItems.collectAsState()
+    val recentsPrivacyBlurEnabled by viewModel.recentsPrivacyBlurEnabled.collectAsState()
+    val biometricLockTimeoutMs by viewModel.biometricLockTimeoutMs.collectAsState()
     val isCurrentUserAdmin = viewModel.isCurrentUserAdmin()
 
     val user = AuthManager.currentUser
@@ -101,6 +112,81 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
     var isRestoringBackup by remember { mutableStateOf(false) }
     var lastBackupSavedPath by remember { mutableStateOf<String?>(null) }
     var pendingRestoreBundle by remember { mutableStateOf<BackupDataBundle?>(null) }
+
+    // Encrypted .epbak backup & Full Data ZIP CSV states (available to ALL users)
+    var showEncryptExportDialog by remember { mutableStateOf(false) }
+    var exportPassphrase by remember { mutableStateOf("") }
+    var exportPassphraseConfirm by remember { mutableStateOf("") }
+    var pendingEncryptPassphrase by remember { mutableStateOf("") }
+    var showDecryptImportDialog by remember { mutableStateOf(false) }
+    var pendingDecryptUri by remember { mutableStateOf<Uri?>(null) }
+    var importPassphrase by remember { mutableStateOf("") }
+    var isWorkingEncrypted by remember { mutableStateOf(false) }
+    var isExportingZip by remember { mutableStateOf(false) }
+
+    val encryptedCreateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val pass = pendingEncryptPassphrase
+        pendingEncryptPassphrase = ""
+        if (uri != null && pass.length >= EncryptedBackupManager.MIN_PASSPHRASE_LENGTH) {
+            scope.launch {
+                isWorkingEncrypted = true
+                val bundle = viewModel.buildBackupBundle()
+                val res = EncryptedBackupManager.writeEncryptedBackupToUri(context, uri, bundle, pass)
+                isWorkingEncrypted = false
+                res.onSuccess { count ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.epbak_export_success, count),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        "Encrypted backup failed: ${err.message ?: "Error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
+
+    val encryptedOpenLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingDecryptUri = uri
+            importPassphrase = ""
+            showDecryptImportDialog = true
+        }
+    }
+
+    val zipCsvCreateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isExportingZip = true
+                val bundle = viewModel.buildBackupBundle()
+                val res = EncryptedBackupManager.exportFullDataZipCsvToUri(context, uri, bundle)
+                isExportingZip = false
+                res.onSuccess { fileCount ->
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.zip_csv_export_success, fileCount),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        "ZIP export failed: ${err.message ?: "Error"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+        }
+    }
 
     val restoreFileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -390,6 +476,41 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                         onClick = { viewModel.openBankStatementSheet(true) },
                         modifier = Modifier.testTag("settings_import_statement_row")
                     )
+
+                    SettingsRowDivider()
+
+                    SettingsCompactRow(
+                        icon = Icons.Default.Category,
+                        accent = Color(0xFFEC4899),
+                        title = stringResource(R.string.settings_custom_categories_title),
+                        subtitle = stringResource(R.string.settings_custom_categories_sub),
+                        onClick = { viewModel.navigateTo("categories_manager") },
+                        modifier = Modifier.testTag("settings_categories_manager_row")
+                    )
+
+                    SettingsRowDivider()
+
+                    SettingsCompactRow(
+                        icon = Icons.Default.AutoFixHigh,
+                        accent = Color(0xFF8B5CF6),
+                        title = stringResource(R.string.settings_auto_rules_title),
+                        subtitle = stringResource(R.string.settings_auto_rules_sub),
+                        onClick = { viewModel.navigateTo("auto_category_rules") },
+                        modifier = Modifier.testTag("settings_auto_rules_row")
+                    )
+
+                    SettingsRowDivider()
+
+                    SettingsCompactRow(
+                        icon = Icons.Default.RestoreFromTrash,
+                        accent = Color(0xFFEF4444),
+                        title = stringResource(R.string.settings_trash_title),
+                        subtitle = stringResource(R.string.settings_trash_sub),
+                        badgeText = if (trashItems.isNotEmpty()) "${trashItems.size}" else null,
+                        badgeColor = Color(0xFFEF4444),
+                        onClick = { viewModel.navigateTo("trash") },
+                        modifier = Modifier.testTag("settings_trash_row")
+                    )
                 }
 
                 // ================================================================
@@ -572,6 +693,85 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                             )
                         }
                     }
+
+                    if (isBiometricEnabled) {
+                        SettingsRowDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                SettingsIconBadge(icon = Icons.Default.Timer, accent = Color(0xFF6366F1))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_biometric_timeout_title),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_biometric_timeout_sub),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    0L to stringResource(R.string.timeout_immediate),
+                                    60_000L to stringResource(R.string.timeout_1m),
+                                    300_000L to stringResource(R.string.timeout_5m),
+                                    900_000L to stringResource(R.string.timeout_15m)
+                                ).forEach { (ms, label) ->
+                                    val selected = biometricLockTimeoutMs == ms
+                                    Surface(
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 40.dp)
+                                            .clickable { viewModel.setBiometricLockTimeout(ms) }
+                                            .testTag("bio_timeout_$ms")
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)) {
+                                            Text(
+                                                text = label,
+                                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsRowDivider()
+
+                    // Recents Privacy Blur (FLAG_SECURE)
+                    SettingsToggleRow(
+                        icon = Icons.Default.VisibilityOff,
+                        accent = Color(0xFF0EA5E9),
+                        title = stringResource(R.string.settings_privacy_blur_title),
+                        subtitle = stringResource(R.string.settings_privacy_blur_sub),
+                        checked = recentsPrivacyBlurEnabled,
+                        onCheckedChange = { viewModel.setRecentsPrivacyBlur(it) }
+                    )
                 }
 
                 // ================================================================
@@ -766,6 +966,124 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
                         onClick = null,
                         modifier = Modifier.testTag("share_to_expensepro_info_card")
                     )
+
+                    SettingsRowDivider()
+
+                    // Encrypted Backup (.epbak) & Full Data ZIP CSV Export (ALL users)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .testTag("encrypted_backup_card"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SettingsIconBadge(icon = Icons.Default.EnhancedEncryption, accent = Color(0xFF10B981))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.settings_encrypted_backup_title),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stringResource(R.string.settings_encrypted_backup_sub),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    exportPassphrase = ""
+                                    exportPassphraseConfirm = ""
+                                    showEncryptExportDialog = true
+                                },
+                                enabled = !isWorkingEncrypted && !isExportingZip,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 42.dp)
+                                    .testTag("export_epbak_button")
+                            ) {
+                                if (isWorkingEncrypted) {
+                                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                } else {
+                                    Icon(Icons.Default.Lock, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = stringResource(R.string.action_export_epbak),
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { encryptedOpenLauncher.launch(arrayOf("*/*")) },
+                                enabled = !isWorkingEncrypted && !isExportingZip,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, Color(0xFF10B981)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 42.dp)
+                                    .testTag("restore_epbak_button")
+                            ) {
+                                Icon(Icons.Default.LockOpen, null, tint = Color(0xFF10B981), modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = stringResource(R.string.action_restore_epbak),
+                                    color = Color(0xFF10B981),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val ts = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())
+                                zipCsvCreateLauncher.launch("ExpensePro_FullData_$ts.zip")
+                            },
+                            enabled = !isWorkingEncrypted && !isExportingZip,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 42.dp)
+                                .testTag("export_zip_csv_button")
+                        ) {
+                            if (isExportingZip) {
+                                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                            } else {
+                                Icon(Icons.Default.FolderZip, null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.action_export_zip_csv),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
 
                     // Admin-Only Local Backup & Restore (JSON)
                     if (isBackupAdmin) {
@@ -1019,6 +1337,145 @@ fun MoreScreen(viewModel: ExpenseViewModel) {
             dismissButton = {
                 TextButton(onClick = { pendingRestoreBundle = null }, enabled = !isRestoringBackup) {
                     Text(stringResource(R.string.action_cancel), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    if (showEncryptExportDialog) {
+        val mismatch = exportPassphraseConfirm.isNotEmpty() && exportPassphrase != exportPassphraseConfirm
+        val tooShort = exportPassphrase.isNotEmpty() && exportPassphrase.length < EncryptedBackupManager.MIN_PASSPHRASE_LENGTH
+        AlertDialog(
+            onDismissRequest = { showEncryptExportDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(stringResource(R.string.epbak_set_password_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.epbak_set_password_sub),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = exportPassphrase,
+                        onValueChange = { exportPassphrase = it },
+                        label = { Text(stringResource(R.string.epbak_password_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        isError = tooShort,
+                        supportingText = if (tooShort) {
+                            { Text("Minimum ${EncryptedBackupManager.MIN_PASSPHRASE_LENGTH} characters") }
+                        } else null,
+                        modifier = Modifier.fillMaxWidth().testTag("epbak_export_pass_input")
+                    )
+                    OutlinedTextField(
+                        value = exportPassphraseConfirm,
+                        onValueChange = { exportPassphraseConfirm = it },
+                        label = { Text(stringResource(R.string.epbak_confirm_password_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        isError = mismatch,
+                        supportingText = if (mismatch) {
+                            { Text("Passwords do not match") }
+                        } else null,
+                        modifier = Modifier.fillMaxWidth().testTag("epbak_export_pass_confirm_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingEncryptPassphrase = exportPassphrase
+                        showEncryptExportDialog = false
+                        val ts = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())
+                        encryptedCreateLauncher.launch("ExpensePro_Backup_$ts.epbak")
+                    },
+                    enabled = exportPassphrase.length >= EncryptedBackupManager.MIN_PASSPHRASE_LENGTH &&
+                        exportPassphrase == exportPassphraseConfirm,
+                    modifier = Modifier.testTag("epbak_export_confirm_btn")
+                ) {
+                    Text(stringResource(R.string.action_save_file))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEncryptExportDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    if (showDecryptImportDialog && pendingDecryptUri != null) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isWorkingEncrypted) {
+                    showDecryptImportDialog = false
+                    pendingDecryptUri = null
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text(stringResource(R.string.epbak_enter_password_title), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.epbak_enter_password_sub),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = importPassphrase,
+                        onValueChange = { importPassphrase = it },
+                        label = { Text(stringResource(R.string.epbak_password_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth().testTag("epbak_import_pass_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val uri = pendingDecryptUri ?: return@Button
+                        val pass = importPassphrase
+                        scope.launch {
+                            isWorkingEncrypted = true
+                            val res = EncryptedBackupManager.readEncryptedBackupFromUri(context, uri, pass)
+                            isWorkingEncrypted = false
+                            res.onSuccess { bundle ->
+                                showDecryptImportDialog = false
+                                pendingDecryptUri = null
+                                pendingRestoreBundle = bundle
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    err.message ?: "Wrong password or invalid .epbak file.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    },
+                    enabled = !isWorkingEncrypted && importPassphrase.isNotEmpty(),
+                    modifier = Modifier.testTag("epbak_import_decrypt_btn")
+                ) {
+                    if (isWorkingEncrypted) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                    } else {
+                        Text(stringResource(R.string.action_decrypt_preview))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDecryptImportDialog = false
+                        pendingDecryptUri = null
+                    },
+                    enabled = !isWorkingEncrypted
+                ) {
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

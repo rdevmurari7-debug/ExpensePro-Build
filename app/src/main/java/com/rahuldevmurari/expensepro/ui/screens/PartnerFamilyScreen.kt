@@ -27,8 +27,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rahuldevmurari.expensepro.R
 import com.rahuldevmurari.expensepro.data.model.FamilyInvite
+import com.rahuldevmurari.expensepro.data.model.TripSplitCalculator
 import com.rahuldevmurari.expensepro.ui.components.formatInr
 import com.rahuldevmurari.expensepro.ui.viewmodel.ExpenseViewModel
+import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 
 @Composable
@@ -66,24 +69,40 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
 
     val currentUid = profile.uid
     val isOwner = activeGroup != null && activeGroup?.ownerUid == currentUid
+    val activePolicy = activeGroup?.editDeletePolicy?.ifBlank { "ALL_MEMBERS" } ?: "ALL_MEMBERS"
+
+    var selectedMonthOffset by remember { mutableStateOf(0) }
+    val selectedCal = remember(selectedMonthOffset) {
+        Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, selectedMonthOffset)
+        }
+    }
+    val selectedYm = remember(selectedCal) {
+        SimpleDateFormat("yyyy-MM", Locale.US).format(selectedCal.time)
+    }
+    val selectedMonthLabel = remember(selectedCal) {
+        SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(selectedCal.time)
+    }
 
     val sharedTransactions = remember(transactions) {
         com.rahuldevmurari.expensepro.util.MoneyAndDateUtils.sortTransactionsDescending(
-            transactions.filter {
-                it.scope.equals("family", ignoreCase = true) || it.scope.equals("shared", ignoreCase = true)
-            }
+            transactions.filter { it.isFamilyScope }
         )
     }
-    val sharedIncome = remember(sharedTransactions) {
-        sharedTransactions.filter { it.type == "Income" }.sumOf { it.amount }
+    val monthSharedTransactions = remember(sharedTransactions, selectedYm) {
+        sharedTransactions.filter { it.date.startsWith(selectedYm) }
     }
-    val sharedExpense = remember(sharedTransactions) {
-        sharedTransactions.filter { it.type == "Expense" }.sumOf { it.amount }
+    val sharedIncome = remember(monthSharedTransactions) {
+        monthSharedTransactions.filter { it.type == "Income" && !it.isTransferEntry }.sumOf { it.amount }
+    }
+    val sharedExpense = remember(monthSharedTransactions) {
+        monthSharedTransactions.filter { it.type == "Expense" && !it.isTransferEntry }.sumOf { it.amount }
     }
     val familyNetBalance = remember(sharedIncome, sharedExpense) { sharedIncome - sharedExpense }
 
     val defaultHeadLabel = stringResource(R.string.family_role_owner)
-    val memberContributions = remember(sharedTransactions, activeGroup, userName, defaultHeadLabel) {
+    val memberContributions = remember(monthSharedTransactions, activeGroup, userName, defaultHeadLabel) {
         val map = linkedMapOf<String, Pair<Double, Double>>()
         val headName = userName.ifBlank { defaultHeadLabel }
         val groupMembers = activeGroup?.members.orEmpty()
@@ -95,13 +114,18 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
         } else {
             map[headName] = 0.0 to 0.0
         }
-        sharedTransactions.forEach { tx ->
+        monthSharedTransactions.filter { !it.isTransferEntry }.forEach { tx ->
             val who = tx.remarks.trim().ifBlank { headName }
             val cur = map[who] ?: (0.0 to 0.0)
             if (tx.type == "Income") map[who] = cur.first to (cur.second + tx.amount)
             else if (tx.type == "Expense") map[who] = (cur.first + tx.amount) to cur.second
         }
         map.entries.toList()
+    }
+    val familySettlementTransfers = remember(memberContributions) {
+        TripSplitCalculator.computeFamilySettlement(
+            memberContributions.associate { it.key to it.value.first }
+        )
     }
 
     val relationOptions = listOf(
@@ -256,6 +280,31 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { selectedMonthOffset -= 1 },
+                            modifier = Modifier.testTag("family_month_prev_btn")
+                        ) {
+                            Icon(Icons.Default.ChevronLeft, contentDescription = "Prev")
+                        }
+                        Text(
+                            text = selectedMonthLabel,
+                            color = Color(0xFF2563EB),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        IconButton(
+                            onClick = { selectedMonthOffset += 1 },
+                            modifier = Modifier.testTag("family_month_next_btn")
+                        ) {
+                            Icon(Icons.Default.ChevronRight, contentDescription = "Next")
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FamilyKpiTile(
@@ -276,6 +325,48 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
                             accent = Color(0xFF2563EB),
                             modifier = Modifier.weight(1f)
                         )
+                    }
+
+                    if (activeGroup != null) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.family_policy_title),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (activePolicy == "CREATOR_ONLY") R.string.family_policy_creator_only
+                                        else R.string.family_policy_all_members
+                                    ),
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (isOwner) {
+                                Switch(
+                                    checked = activePolicy == "CREATOR_ONLY",
+                                    onCheckedChange = { creatorOnly ->
+                                        val nextPolicy = if (creatorOnly) "CREATOR_ONLY" else "ALL_MEMBERS"
+                                        viewModel.updateFamilyEditDeletePolicy(nextPolicy) { ok, msg ->
+                                            Toast.makeText(
+                                                context,
+                                                if (ok) context.getString(R.string.family_policy_updated_toast) else msg,
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("family_policy_switch")
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -708,6 +799,117 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
             }
         }
 
+        // Monthly Settlement Card
+        item(key = "family_monthly_settlement_card") {
+            val isSettledThisMonth = activeGroup?.lastSettledMonth == selectedYm
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, if (isSettledThisMonth) Color(0xFF10B981).copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag("family_settlement_card")
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.family_settlement_title, selectedMonthLabel),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (isSettledThisMonth) {
+                            Surface(
+                                color = Color(0xFF10B981).copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.family_settled_badge),
+                                    color = Color(0xFF10B981),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (familySettlementTransfers.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.family_settlement_all_even),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        familySettlementTransfers.forEach { t ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.trip_settlement_line, t.from, t.to),
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = formatInr(t.amount),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF2563EB)
+                                )
+                            }
+                        }
+                    }
+
+                    if (activeGroup != null) {
+                        Button(
+                            onClick = {
+                                val note = if (familySettlementTransfers.isEmpty()) {
+                                    "All settled for $selectedMonthLabel"
+                                } else {
+                                    familySettlementTransfers.joinToString("; ") { "${it.from}→${it.to} ${formatInr(it.amount)}" }
+                                }
+                                viewModel.settleFamilyMonth(selectedYm, note) { ok, msg ->
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) context.getString(R.string.family_settled_toast, selectedMonthLabel) else msg,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            enabled = !isSettledThisMonth,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF10B981)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("family_settle_month_btn")
+                        ) {
+                            Icon(Icons.Default.CheckCircle, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(
+                                    if (isSettledThisMonth) R.string.family_settled_badge
+                                    else R.string.family_settle_month_btn
+                                ),
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Shared Family Transactions Header + List
         item(key = "shared_tx_header") {
             Row(
@@ -718,7 +920,7 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.family_shared_tx_header, sharedTransactions.size),
+                    text = stringResource(R.string.family_shared_tx_header, monthSharedTransactions.size),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -734,7 +936,7 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
             }
         }
 
-        if (sharedTransactions.isEmpty()) {
+        if (monthSharedTransactions.isEmpty()) {
             item(key = "empty_shared_tx") {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -766,8 +968,13 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
                 }
             }
         } else {
-            items(sharedTransactions, key = { "shared_${it.id}" }) { tx ->
+            items(monthSharedTransactions, key = { "shared_${it.id}" }) { tx ->
                 val addedBy = tx.remarks.ifBlank { userName.ifBlank { defaultHeadLabel } }
+                val isCreator = tx.remarks.isBlank() ||
+                    tx.remarks.equals(userName, ignoreCase = true) ||
+                    tx.remarks.equals(profile.displayName, ignoreCase = true)
+                val canModify = activePolicy != "CREATOR_ONLY" || isOwner || isCreator
+
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     shape = RoundedCornerShape(14.dp),
@@ -800,13 +1007,21 @@ fun PartnerScreen(viewModel: ExpenseViewModel) {
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
-                            OutlinedButton(
-                                onClick = { viewModel.toggleTransactionScope(tx) },
-                                shape = RoundedCornerShape(8.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.height(28.dp)
-                            ) {
-                                Text(stringResource(R.string.family_make_private_btn), fontSize = 10.sp)
+                            if (canModify) {
+                                OutlinedButton(
+                                    onClick = { viewModel.toggleTransactionScope(tx) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                    modifier = Modifier.heightIn(min = 36.dp)
+                                ) {
+                                    Text(stringResource(R.string.family_make_private_btn), fontSize = 10.sp)
+                                }
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.family_creator_locked_badge),
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
